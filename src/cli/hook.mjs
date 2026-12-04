@@ -1071,6 +1071,13 @@ function excludedByConfig(file) {
   return false;
 }
 // 키트가 빼 버리면 기능이 사라지는 것이 있는 문서. 제자리 대신 사본으로 보낸다
+// 문서에 흔히 붙는 단추(인쇄, 뒤로, 맨 위로, 창 닫기)만 하는 속성은 프로그램 신호가 아니다.
+// 모델이 보고서에 "인쇄 / PDF로 저장" 단추를 넣어도 문서로 본다. ensure는 on* 속성을 지우고 키트의 인쇄 단추를 쓴다
+const DOC_CALL = /^(?:(?:window\.)?print\(\)|(?:window\.)?history\.(?:back|go)\(-?1?\)|(?:window\.)?close\(\)|(?:window\.)?scrollTo\(\s*(?:0\s*,\s*0|\{\s*top\s*:\s*0\s*(?:,\s*behavior\s*:\s*['"]smooth['"]\s*)?\})\s*\)|(?:event\.)?preventDefault\(\)|return\s+false)$/;
+function isDocButton(value) {
+  const parts = String(value || '').split(';').map((s) => s.trim()).filter(Boolean);
+  return parts.length > 0 && parts.every((s) => DOC_CALL.test(s));
+}
 function hasOwnScript(source) {
   let hit = false;
   walk(parse(source), (n) => {
@@ -1078,7 +1085,7 @@ function hasOwnScript(source) {
     if (!isEl(n)) return true;
     if (n.tagName === 'script') hit = !/^dk-/.test(attr(n, 'id') || '');
     else if (['iframe', 'object', 'embed'].includes(n.tagName)) hit = true;
-    else hit = (n.attrs || []).some((a) => /^on/i.test(a.name) || isScriptAttr(a.name, a.value));
+    else hit = (n.attrs || []).some((a) => (/^on/i.test(a.name) && !isDocButton(a.value)) || isScriptAttr(a.name, a.value));
     return !hit;
   });
   return hit;
