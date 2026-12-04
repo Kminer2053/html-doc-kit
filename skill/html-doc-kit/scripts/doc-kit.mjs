@@ -13323,7 +13323,8 @@ var CELLAR_NODE = /^(.*)[\\/]Cellar[\\/]([^\\/]+)[\\/][^\\/]+[\\/]bin[\\/]node$/
 var isCellarNode = (p) => CELLAR_NODE.test(p);
 function stableNode(execPath, exists = fs5.existsSync) {
   const m2 = CELLAR_NODE.exec(execPath);
-  const opt = m2 && path4.join(m2[1], "opt", m2[2], "bin", "node");
+  const sep = execPath.includes("\\") ? "\\" : "/";
+  const opt = m2 && [m2[1], "opt", m2[2], "bin", "node"].join(sep);
   return opt && exists(opt) ? opt : execPath;
 }
 function nodeToken({ platform = process.platform, env = process.env, execPath = process.execPath, probe, readReg, exists } = {}) {

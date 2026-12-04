@@ -96,7 +96,9 @@ const CELLAR_NODE = /^(.*)[\\/]Cellar[\\/]([^\\/]+)[\\/][^\\/]+[\\/]bin[\\/]node
 export const isCellarNode = (p) => CELLAR_NODE.test(p);
 export function stableNode(execPath, exists = fs.existsSync) {
   const m = CELLAR_NODE.exec(execPath);
-  const opt = m && path.join(m[1], 'opt', m[2], 'bin', 'node');
+  // 받은 경로의 구분자를 그대로 쓴다(Windows에서 맥 경로를 다루는 시험이 역슬래시로 바뀌지 않게)
+  const sep = execPath.includes('\\') ? '\\' : '/';
+  const opt = m && [m[1], 'opt', m[2], 'bin', 'node'].join(sep);
   return opt && exists(opt) ? opt : execPath;
 }
 // 훅 명령의 첫 낱말. Windows에서 쓸 만한 node가 PATH에 없을 때만 따옴표 경로로 둔다. 다른 OS는 따옴표 경로다
