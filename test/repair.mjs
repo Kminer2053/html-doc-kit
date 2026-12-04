@@ -216,16 +216,18 @@ ok('15·51 type: slide를 적으면 장표', fs.readFileSync(ef('deck.html'), 'u
 // 가벼운 형태(1.4.0): 마크다운 auto 문서는 글꼴을 싣지 않는다. 쪽이 정해진 문서와 HTML 입력은 한글 전체를 싣는다
 const size = (f) => fs.statSync(f).size;
 const lite = (f) => has(f, '<meta name="doc-font" content="system">');
+// 1.8.0부터는 쓴 글자만 담아 크기로는 가를 수 없다. 담은 글꼴 조각이 있는지로 본다
+const embedded = (f) => has(f, 'data:font/woff2;base64,');
 ok('1.4.0 마크다운 auto 문서는 글꼴 없이 200KB 아래', size(ef('gfm.html')) < 200e3 && lite(ef('gfm.html')), String(size(ef('gfm.html'))));
-ok('1.4.0 마크다운 장표는 글꼴을 실음', size(ef('deck.html')) > 1e6 && !lite(ef('deck.html')), String(size(ef('deck.html'))));
+ok('1.4.0 마크다운 장표는 글꼴을 실음', embedded(ef('deck.html')) && !lite(ef('deck.html')), String(size(ef('deck.html'))));
 fs.writeFileSync(ef('fullmd.md'), '---\nfont: full\n---\n# 글꼴 실음\n\n본문\n');
 run('build', ef('fullmd.md'), '-o', ef('fullmd.html'), '--no-browser');
-ok('1.4.0 앞머리 font: full이면 마크다운도 글꼴을 실음', size(ef('fullmd.html')) > 1e6 && run('check', ef('fullmd.html'), '--no-browser').status === 0);
+ok('1.4.0 앞머리 font: full이면 마크다운도 글꼴을 실음', embedded(ef('fullmd.html')) && run('check', ef('fullmd.html'), '--no-browser').status === 0);
 run('build', ef('deck.md'), '-o', ef('deck_lite.html'), '--font', 'system', '--no-browser');
 ok('1.4.0 --font system이면 장표도 가벼운 형태', size(ef('deck_lite.html')) < 200e3 && lite(ef('deck_lite.html')) && run('check', ef('deck_lite.html'), '--no-browser').status === 0);
 fs.writeFileSync(ef('htmlin.html'), plain('', `<h1>${WORD}</h1>`));
 run('build', ef('htmlin.html'), '-o', ef('htmlin_out.html'), '--no-browser');
-ok('1.4.0 HTML 입력은 그대로 글꼴을 실음', size(ef('htmlin_out.html')) > 1e6 && !lite(ef('htmlin_out.html')));
+ok('1.4.0 HTML 입력은 그대로 글꼴을 실음', embedded(ef('htmlin_out.html')) && !lite(ef('htmlin_out.html')));
 const liteBody = path.join(EDGE, 'gfm.body.html');
 run('extract', ef('gfm.html'), '-o', liteBody);
 ok('1.4.0 extract가 가벼운 형태 표식을 남김', fs.readFileSync(liteBody, 'utf-8').includes('<meta name="doc-font" content="system">'));

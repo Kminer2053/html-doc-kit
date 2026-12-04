@@ -1204,10 +1204,95 @@
       return false; // 파일이 없어졌거나 읽을 수 없으면 쓰기 단계에서 처리한다
     }
   }
+  // ── 글꼴 채우기(1.8.0) ──
+  // 문서에는 처음 쓴 글자만 글꼴로 담겨 있다. 새로 친 글자는 이 PC의 글꼴로 보이므로, 저장할 때 물어서
+  // 인터넷에서 그 글자가 든 조각만 받아 넣는다. 거절하거나 받지 못해도 저장은 그대로 한다
+  // 키트 글꼴이 가진 글자 범위(src/cli/font.mjs의 RANGES와 같다)
+  const FONT_RANGES = [
+    [0x20, 0x7e], [0xa0, 0x17f], [0x1100, 0x11ff], [0x2000, 0x206f], [0x2070, 0x209f], [0x20a0, 0x20cf], [0x2100, 0x218f], [0x2190, 0x21ff],
+    [0x2200, 0x22ff], [0x2460, 0x24ff], [0x2500, 0x257f], [0x25a0, 0x26ff], [0x2700, 0x27bf], [0x3000, 0x303f], [0x3130, 0x318f],
+    [0x3200, 0x33ff], [0xac00, 0xd7a3], [0xff00, 0xffef],
+  ];
+  const FONT_CSS_URL = 'https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&display=block';
+  let fontDeclined = '';
+  const rangeOf = (text) =>
+    String(text)
+      .split(',')
+      .map((p) => /U\+([0-9a-f]+)(?:-([0-9a-f]+))?/i.exec(p))
+      .filter(Boolean)
+      .map((m) => [parseInt(m[1], 16), parseInt(m[2] || m[1], 16)]);
+  const inRanges = (ranges, cp) => ranges.some(([a, b]) => cp >= a && cp <= b);
+  const fontFaces = (css) =>
+    [...String(css).matchAll(/@font-face\s*\{([^{}]*)\}/g)].map(([, d]) => ({
+      weight: (/font-weight:\s*(\d+)/.exec(d) || [])[1],
+      data: /url\(\s*['"]?data:/.test(d),
+      url: (/url\(\s*['"]?(https:[^'")\s]+)/.exec(d) || [])[1],
+      range: (/unicode-range:\s*([^;}]+)/.exec(d) || [])[1],
+    }));
+  function missingGlyphs() {
+    const style = document.getElementById('dk-font-style');
+    if (!style) return null;
+    const faces = fontFaces(style.textContent).filter((f) => f.data);
+    // 가벼운 형태(글꼴 없음)이거나 1.7.x까지의 전체 글꼴이면 채울 것이 없다
+    if (!faces.length || faces.some((f) => !f.range)) return null;
+    const by = {400: [], 700: []};
+    faces.forEach((f) => by[f.weight] && by[f.weight].push(...rangeOf(f.range)));
+    const miss = new Set();
+    for (const ch of (doc.textContent || '') + JSON.stringify(book)) {
+      const cp = ch.codePointAt(0);
+      if (cp > 0x7e && inRanges(FONT_RANGES, cp) && (!inRanges(by[400], cp) || !inRanges(by[700], cp))) miss.add(ch);
+    }
+    return {style, miss: [...miss]};
+  }
+  async function fetchGlyphs(miss) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 30000);
+    try {
+      const res = await fetch(FONT_CSS_URL, {signal: ctl.signal});
+      if (!res.ok) throw new Error('css ' + res.status);
+      const cps = miss.map((c) => c.codePointAt(0));
+      const add = [];
+      for (const f of fontFaces(await res.text())) {
+        if (!f.url || !f.range || !(f.weight === '400' || f.weight === '700')) continue;
+        if (!cps.some((cp) => inRanges(rangeOf(f.range), cp))) continue;
+        const r = await fetch(f.url, {signal: ctl.signal});
+        if (!r.ok) throw new Error('font ' + r.status);
+        const bytes = new Uint8Array(await r.arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+        add.push(`@font-face{font-family:DocKitFull;src:url(data:font/woff2;base64,${btoa(bin)}) format("woff2");font-weight:${f.weight};font-display:block;unicode-range:${f.range.replace(/\s+/g, '')}}`);
+      }
+      return add;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function fillGlyphs() {
+    const found = missingGlyphs();
+    if (!found || !found.miss.length) return;
+    const key = found.miss.join('');
+    if (key === fontDeclined) return;
+    const shown = found.miss.slice(0, 12).join(' ') + (found.miss.length > 12 ? ' …' : '');
+    const act = await askModal(`문서 글꼴에 없는 글자 ${found.miss.length}자(${shown})가 있습니다. 그대로 저장하면 다른 PC에서는 이 글자만 다른 모양으로 보일 수 있습니다.`, [['fetch', '인터넷에서 받아 저장'], ['keep', '그대로 저장']]);
+    if (act !== 'fetch') {
+      fontDeclined = key;
+      return;
+    }
+    savedNote = '글자 받는 중…';
+    showStatus();
+    try {
+      const add = await fetchGlyphs(found.miss);
+      if (add.length) found.style.textContent += add.join('');
+    } catch (e) {
+      fontDeclined = key;
+      await askModal('인터넷에서 글자를 받지 못했습니다. 연결이 끊겼거나 회사망이 막고 있을 수 있습니다. 글꼴은 그대로 두고 저장합니다.', [['ok', '그대로 저장']]);
+    }
+  }
   async function save() {
     if (saving || modalOpen) return;
     saving = true;
     try {
+      await fillGlyphs();
       const rev = revision;
       const html = cleanHtml();
       if (window.showSaveFilePicker) {

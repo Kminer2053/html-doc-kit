@@ -10,6 +10,12 @@ npm test        # 전체 시험(수십 분)
 
 `src/`를 고친 뒤에는 꼭 `npm run build`를 다시 실행합니다. 설치되는 것은 빌드된 `skill/html-doc-kit/scripts/doc-kit.mjs` 하나입니다.
 
+## 글꼴(1.8.0)
+
+키트 글꼴의 원본은 `src/kit/fonts/full-{400,700}.woff2`(Noto Sans CJK KR 부분 집합)입니다. 여기서 `tools/make_install_fonts.py`(fontTools·brotli 필요)가 이름을 `DocKit Sans KR`로 바꾼 TTF를 brotli로 줄여 `src/kit/fonts/DocKitSansKR-{Regular,Bold}.ttf.br`로 만듭니다. 결과는 커밋해 두므로 글꼴을 바꿀 때만 다시 돌립니다.
+
+빌드는 이 TTF와 harfbuzzjs의 `harfbuzz-subset.wasm`을 실행 파일에 묶습니다. `install`은 TTF를 PC의 사용자 글꼴 폴더에 넣고, `build`·`ensure`는 문서에 쓴 글자만 잘라(`src/cli/font.mjs`) WOFF2로 담습니다. 편집기는 저장할 때 담긴 글꼴에 없는 글자를 Google Fonts(Noto Sans KR)에서 조각으로 받아 담을 수 있습니다. 시험은 `test/fonts.mjs`입니다.
+
 ## 버전 올리기
 
 키트 코드(`src/kit/`)나 명령(`src/cli/`)을 바꿔 내놓을 때는 `package.json`의 버전을 올리고 다시 빌드합니다. `src/kit/versions.json`에 버전별 해시가 쌓여, 옛 버전으로 만든 파일도 `check`를 통과합니다.

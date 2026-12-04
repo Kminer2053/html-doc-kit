@@ -6,6 +6,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {findChrome} from './browser.mjs';
 import {VERSION} from './core.mjs';
+import {STYLE_NAME, ttfOf} from './font.mjs';
 
 const START = '<!-- html-doc-kit:start -->';
 const END = '<!-- html-doc-kit:end -->';
@@ -175,6 +176,35 @@ const CURSOR_EXTRA = `- HTML 코드를 대화창에 출력하지 말고 작업 �
 const hookFile = (p, a) => ({claude: p.claudeSettings, codex: p.codexHooks, cursor: p.cursorHooks})[a];
 const instructionFile = (p, a) => ({claude: p.claudeMd, codex: p.codexMd, cursor: p.cursorRule})[a];
 const skillDir = (p, a) => (a === 'claude' ? p.claudeSkill : p.agentsSkill);
+// 1.8.0: 문서에는 쓴 글자만 담으므로, 브라우저에서 새로 친 글자가 같은 모양으로 보이도록 PC에 같은 글꼴(DocKit Sans KR)을 넣는다.
+// 사용자 글꼴 폴더라 관리자 권한이 필요 없다. Windows는 사용자 글꼴 목록(HKCU)에도 올린다(실제 홈일 때만)
+const FONT_FILES = [400, 700].map((w) => ({w, file: `DocKitSansKR-${STYLE_NAME[w]}.ttf`, reg: `DocKit Sans KR ${STYLE_NAME[w]} (TrueType)`}));
+export function fontDir({home = os.homedir(), platform = process.platform, env = process.env} = {}) {
+  if (platform === 'darwin') return path.join(home, 'Library', 'Fonts');
+  if (platform === 'win32') return path.join(samePath(home, os.homedir()) && env.LOCALAPPDATA ? env.LOCALAPPDATA : path.join(home, 'AppData', 'Local'), 'Microsoft', 'Windows', 'Fonts');
+  return path.join(home, '.local', 'share', 'fonts');
+}
+const regKey = 'HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts';
+export function installFonts({home = os.homedir(), platform = process.platform, env = process.env} = {}) {
+  const dir = fontDir({home, platform, env});
+  fs.mkdirSync(dir, {recursive: true});
+  for (const f of FONT_FILES) {
+    const to = path.join(dir, f.file);
+    const data = ttfOf(f.w);
+    if (!fs.existsSync(to) || !fs.readFileSync(to).equals(data)) fs.writeFileSync(to, data);
+    if (platform === 'win32' && samePath(home, os.homedir())) spawnSync('reg', ['add', regKey, '/v', f.reg, '/t', 'REG_SZ', '/d', to, '/f'], {stdio: 'ignore', windowsHide: true});
+  }
+  return dir;
+}
+export function uninstallFonts({home = os.homedir(), platform = process.platform, env = process.env} = {}) {
+  const dir = fontDir({home, platform, env});
+  for (const f of FONT_FILES) {
+    fs.rmSync(path.join(dir, f.file), {force: true});
+    if (platform === 'win32' && samePath(home, os.homedir())) spawnSync('reg', ['delete', regKey, '/v', f.reg, '/f'], {stdio: 'ignore', windowsHide: true});
+  }
+}
+export const fontsInstalled = (o = {}) => FONT_FILES.every((f) => fs.existsSync(path.join(fontDir(o), f.file)));
+
 // 설정 파일을 못 읽어도 점검과 제거는 계속한다. 이 에이전트에 우리 훅이 있는지만 본다
 function hooksOf(p, a) {
   try {
@@ -248,6 +278,12 @@ export function install({home = os.homedir(), agents = ALL_AGENTS, platform = pr
     fs.writeFileSync(p.cursorRule, `---\ndescription: HTML 문서를 만들 때 html-doc-kit을 쓴다\nalwaysApply: true\n---\n${rules(p.bin)}\n${CURSOR_EXTRA}\n`);
     done.push(AGENT_NAMES.cursor);
   }
+  try {
+    installFonts({home, platform, env});
+  } catch (e) {
+    // 글꼴을 못 넣어도 키트는 돈다(새로 친 글자만 PC 글꼴로 보인다). doctor가 알린다
+    done.fontError = e.message;
+  }
   return done;
 }
 
@@ -273,7 +309,12 @@ export function uninstall({home = os.homedir(), agents = ALL_AGENTS} = {}) {
   if (agents.includes('codex')) dropBlock(p.codexMd);
   if (agents.includes('cursor')) fs.rmSync(p.cursorRule, {force: true});
   if (!isInstalled(p, 'codex') && !isInstalled(p, 'cursor')) fs.rmSync(p.agentsSkill, {recursive: true, force: true});
-  if (!ALL_AGENTS.some((a) => isInstalled(p, a))) fs.rmSync(p.bin, {force: true});
+  if (!ALL_AGENTS.some((a) => isInstalled(p, a))) {
+    fs.rmSync(p.bin, {force: true});
+    try {
+      uninstallFonts({home});
+    } catch {}
+  }
   return agents.map((a) => AGENT_NAMES[a]);
 }
 
@@ -323,6 +364,7 @@ export function doctor({home = os.homedir(), agents, platform = process.platform
   const chrome = findChrome();
   say(chrome ? true : null, chrome ? `브라우저 시험: ${chrome}` : '브라우저를 찾지 못해 C6이 미실행됩니다');
   say(fs.existsSync(p.bin), `실행 파일 ${p.bin} (키트 ${VERSION})`);
+  if (fs.existsSync(p.bin)) say(fontsInstalled({home, platform, env}) ? true : null, fontsInstalled({home, platform, env}) ? `글꼴 DocKit Sans KR ${fontDir({home, platform, env})}` : '글꼴 DocKit Sans KR이 이 PC에 없습니다. 브라우저에서 새로 친 글자가 다른 글꼴로 보입니다. install을 다시 실행하세요');
   const hasRules = (a) => {
     const f = instructionFile(p, a);
     return fs.existsSync(f) && fs.readFileSync(f, 'utf-8').includes('html-doc-kit');

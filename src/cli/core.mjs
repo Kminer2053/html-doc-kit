@@ -7,7 +7,8 @@ import markedAlert from 'marked-alert';
 import markedFootnote from 'marked-footnote';
 import {addClass, attr, bodyOf, byId, classes, delAttr, find, findAll, findOuter, hasAttr, headOf, htmlOf, inner, isEl, isScriptAnimation, isScriptAttr, parse, readHtml, remove, serialize, setAttr, textOf, walk} from './html.mjs';
 import {fixViewportUnits, scopeCss} from './css.mjs';
-import {BASE_CSS, FONT_CSS, FONT_LITE_CSS, KIT_CSS, KIT_JS, VERSION} from './assets.gen.mjs';
+import {BASE_CSS, FONT_LITE_CSS, KIT_CSS, KIT_JS, VERSION} from './assets.gen.mjs';
+import {fontCss} from './font.mjs';
 
 export const SIZES = {
   slide: {w: 1920, h: 1080},
@@ -396,7 +397,7 @@ function joinPages(trees) {
   trees.forEach((t) => findAll(t, (c) => /^h[1-6]$/.test(c.tagName) && !attr(c, 'id')).forEach((h) => setAttr(h, 'id', uniq(slugOf(textOf(h))))));
 }
 
-// 글꼴 선택(--font, 앞머리 font:, <meta name="doc-font">). system은 글꼴을 싣지 않는 가벼운 형태, full은 한글 전체 내장
+// 글꼴 선택(--font, 앞머리 font:, <meta name="doc-font">). system은 글꼴을 싣지 않는 가벼운 형태, full은 문서에 쓴 글자를 담은 글꼴(1.8.0부터)
 export function fontChoice(v) {
   const f = String(v || '').trim().toLowerCase();
   return f === 'system' || f === 'full' ? {font: f} : {};
@@ -437,12 +438,14 @@ export function assemble({pages, css, docTitle, docId, rev, base, extraBook, pla
   const plain = wantPlain ?? !css.replace(/@font-face\s*\{[^}]*\}/gi, '').trim();
   const pageCss = [...sizes].map(([n, s]) => (s.h ? `@page ${n}{size:${s.w}px ${s.h}px;margin:0}` : `@page ${n}{size:A4;margin:0}`)).join('');
   const book = JSON.stringify({title, pages: bookPages, ...(extraBook || {})}).replace(/</g, '\\u003c');
+  // 1.8.0: 문서에 쓴 글자만 담는다(본문, 쪽 제목·메모, 문서 스타일의 content 글자까지)
+  const fontText = lite ? '' : [title, sections.join('').replace(/<[^>]*>/g, ' ').replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(Number(d))).replace(/&nbsp;/g, '\u00a0'), JSON.stringify(bookPages), JSON.stringify(extraBook || {}), css, plain ? BASE_CSS : ''].join('\n');
   return `<!doctype html>
 <html lang="ko" data-doc-kit="${VERSION}" data-doc-id="${esc(docId)}" data-doc-rev="${rev}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="doc-kit-version" content="${VERSION}">${lite ? '<meta name="doc-font" content="system">' : ''}<style id="dk-page-sizes">${pageCss}</style><style id="dk-doc-style">${css}</style></head>
 <body><div id="dk-workspace"><div id="dk-viewport"><main id="dk-document"${plain ? ' data-dk-plain=""' : ''}>${sections.join('')}</main></div></div>
 <script id="dk-book" type="application/json">${book}</script><script id="dk-base" type="application/json">${base || ''}</script>
-<style id="dk-base-style">${BASE_CSS}</style><style id="dk-kit-style">${KIT_CSS}</style><style id="dk-font-style">${lite ? FONT_LITE_CSS : FONT_CSS}</style><script id="dk-kit-code">${KIT_JS}</script>
+<style id="dk-base-style">${BASE_CSS}</style><style id="dk-kit-style">${KIT_CSS}</style><style id="dk-font-style">${lite ? FONT_LITE_CSS : fontCss(fontText)}</style><script id="dk-kit-code">${KIT_JS}</script>
 </body></html>
 `;
 }
@@ -601,4 +604,4 @@ export function extractBody(source, warn, baseDir = '.') {
   });
   return {body, assets};
 }
-export {VERSION, KIT_JS, KIT_CSS, FONT_CSS, BASE_CSS, delAttr};
+export {VERSION, KIT_JS, KIT_CSS, BASE_CSS, delAttr};

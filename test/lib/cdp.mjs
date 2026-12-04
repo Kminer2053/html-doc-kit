@@ -63,6 +63,11 @@ export async function open(width = 1920, height = 1166) {
   await send('Page.enable');
   await send('Runtime.enable');
   await send('Page.setBypassCSP', {enabled: true}).catch(() => {});
+  // 1.8.0: 새로 친 글자가 담긴 글꼴에 없으면 저장 전에 묻는다. 글꼴을 보지 않는 시험은 '그대로 저장'으로 넘긴다
+  // (글꼴 시험은 window.__dkKeepFonts=false로 끈다)
+  await send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `new MutationObserver(()=>{if(window.__dkKeepFonts===false)return;const k=document.querySelector('.dk-modal button[data-a="keep"]');if(k)k.click()}).observe(document,{childList:true,subtree:true})`,
+  });
   await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
   // 저장 전 확인 창이 시험을 막지 않게 자동으로 넘긴다
   const nav = async (file, hash = '') => {

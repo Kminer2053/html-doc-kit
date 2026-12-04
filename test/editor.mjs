@@ -102,8 +102,9 @@ await scenario('입력·메모·제목·저장·다시 열기', '#15', async () 
   check('글자 입력', (await b.ev(`${p}.innerText`)).includes('뷁쀍테스트'));
   check('상태 표시 저장 안 됨', (await status()) === '저장 안 됨', await status());
   await sleep(400);
-  const faces = await b.ev(`[...document.fonts].filter(f=>f.family==='DocKitFull').map(f=>f.weight+':'+f.status).join(',')`);
-  check('새 글자에 예비 글꼴 사용', faces.includes('400:loaded'), faces);
+  // 1.8.0: 문서에는 쓴 글자만 담는다. 새로 친 글자는 설치 때 PC에 넣은 같은 글꼴(local 자리)로 보인다
+  const faces = await b.ev(`[...document.fonts].filter(f=>f.family==='DocKitFull').map(f=>f.weight+':'+f.unicodeRange).join(',')`);
+  check('새 글자는 PC에 설치한 같은 글꼴로(1.8.0)', /400:U\+0-10FFFF/i.test(faces) && /700:U\+0-10FFFF/i.test(faces), faces.slice(0, 120));
 
   // 2. 칸 안에서는 단축키가 듣지 않음
   const idx0 = await state('index');
@@ -151,7 +152,10 @@ await scenario('입력·메모·제목·저장·다시 열기', '#15', async () 
   // 12. 저장 경로
   await b.ev('dkKit.go(14);1');
   await b.ev(`(()=>{window.__w=[];window.__picks=0;window.showSaveFilePicker=async(o)=>{window.__picks++;window.__name=o.suggestedName;return {createWritable:async()=>({write:async(x)=>window.__w.push(x),close:async()=>{}})}};return 1})()`);
-  await b.ev(`document.querySelector('#dk-save').click();new Promise(r=>setTimeout(r,200))`);
+  await b.ev(`window.__dkKeepFonts=false;document.querySelector('#dk-save').click();new Promise(r=>setTimeout(r,200))`);
+  // 새로 친 글자(뷁쀍)가 담긴 글꼴에 없어 저장 전에 묻는다(1.8.0). 여기서는 그대로 저장한다
+  check('새 글자가 있으면 저장 전에 묻는다', await b.ev(`/뷁/.test((document.querySelector('.dk-modal')||{}).textContent||'')`));
+  await b.ev(`(document.querySelector('.dk-modal button[data-a="keep"]')||{click(){}}).click();window.__dkKeepFonts=true;new Promise(r=>setTimeout(r,200))`);
   check('저장 → 저장됨 표시', (await status()).startsWith('저장됨'), (await status()) + ' / ' + (await b.ev(`window.__name`)));
   await caretEnd(p);
   await b.type('!');

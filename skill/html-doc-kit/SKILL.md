@@ -1,7 +1,7 @@
 ---
 name: html-doc-kit
 description: 사람이 읽는 HTML 문서(보고서, 장표, 발표 자료, 회의록, 소개 자료, 정리 문서)를 만들거나 고칠 때 쓴다. 결과 파일에 뷰어와 편집기를 넣어 브라우저에서 바로 고치고 저장할 수 있게 한다. "HTML 보고서", "HTML 장표", "회의록을 html로"처럼 문서가 분명하면 바로 쓰고, 그냥 "HTML로 만들어줘"처럼 문서인지 애매하면 먼저 넣을지 묻는다. 게임·계산기 같은 단독 실행 프로그램, 웹앱·웹사이트의 HTML에는 쓰지 않는다.
-license: MIT. 내장 글꼴은 SIL OFL 1.1 (assets/OFL.txt)
+license: MIT. 내장 글꼴은 SIL OFL 1.1 (assets/OFL.txt), 글자 자르기는 harfbuzzjs·HarfBuzz (assets/HARFBUZZ-LICENSE.txt)
 compatibility: Node 22 이상. 브라우저 시험에는 Chrome 또는 Edge를 쓰며 없으면 건너뛴다.
 ---
 
@@ -30,7 +30,7 @@ compatibility: Node 22 이상. 브라우저 시험에는 Chrome 또는 Edge를 �
 
 ## 키트로 만든 파일 고치기
 
-완성 파일은 키트 코드가 들어 있어 70KB가 넘고, 글꼴을 실은 장표·A4는 2MB가 넘습니다. **통째로 읽거나 직접 고치지 마세요.**
+완성 파일은 키트 코드가 들어 있어 70KB가 넘고, 글꼴을 실은 장표·A4는 수백 KB입니다. **통째로 읽거나 직접 고치지 마세요.**
 
 1. `doc-kit extract 파일.html` (`-o`를 쓰지 마세요. `.doc-kit/` 폴더에 저장하고 경로를 알려 줍니다)
 2. 알려 준 본문 파일을 고칩니다. `dk-asset:번호`는 그림 자리이니 그대로 둡니다. 문서 제목은 맨 위 `<title>`을 고칩니다.
