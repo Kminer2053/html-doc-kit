@@ -218,9 +218,23 @@ function pickPages(body) {
   if (found.length) return {nodes: found, how: classes(found[0]).includes('slide') ? 'slide' : 'page'};
   const top = find(body, (c) => c.tagName === 'main') || body;
   found = top.childNodes.filter((c) => c.tagName === 'section' || c.tagName === 'article');
-  if (found.length >= 2) return {nodes: found, how: 'section'};
-  return {nodes: [], how: 'whole'};
+  if (found.length < 2) return {nodes: [], how: 'whole'};
+  // 구획 밖에 글자·표·그림(머리말, 안내문 등)이 있으면 한 줄로 이어 읽는 보고서다.
+  // 쪽으로 떼면 머리말이 맨 끝 쪽으로 밀리고 바깥 틀(main)의 여백·바탕을 잃으므로 통째로 한 쪽에 둔다
+  const own = new Set(found);
+  let outside = false;
+  walk(body, (c) => {
+    if (outside || own.has(c) || ['nav', 'button', 'select', 'style', 'script', 'template'].includes(c.tagName)) return false;
+    if ((c.nodeName === '#text' && c.value.trim()) || ['img', 'svg', 'table', 'video', 'canvas'].includes(c.tagName)) outside = true;
+    return true;
+  });
+  if (outside) return {nodes: [], how: 'whole'};
+  // 구획만 있으면 한 구획이 한 쪽이다. main 같은 바깥 틀은 쪽마다 그대로 둘러 원래 여백·바탕을 지킨다
+  const frame = [];
+  for (let n = top; n && n !== body; n = n.parentNode) frame.unshift(n);
+  return {nodes: found, how: 'section', frame};
 }
+const openTag = (n) => `<${n.tagName}${(n.attrs || []).map((a) => ` ${a.name}="${esc(a.value)}"`).join('')}>`;
 
 function notesOf(node) {
   let notes = attr(node, 'data-notes') || '';
@@ -255,7 +269,8 @@ export function pagesFromHtml(source, baseDir, opts, warn) {
   const type = opts.type || metaOf(head, 'doc-type');
   const titleTag = head && find(head, (c) => c.tagName === 'title');
   let docTitle = opts.title || (titleTag ? textOf(titleTag).trim() : '');
-  const {nodes, how} = pickPages(body);
+  const {nodes, how, frame = []} = pickPages(body);
+  const framed = (html) => frame.map(openTag).join('') + html + frame.map((n) => `</${n.tagName}>`).reverse().join('');
   const out = [];
   const kind = type || (how === 'slide' ? 'slide' : 'auto');
   if (how === 'whole') {
@@ -273,7 +288,7 @@ export function pagesFromHtml(source, baseDir, opts, warn) {
       const wrapper = hasAttr(n, 'data-dk-src');
       if (!wrapper) addClass(n, 'dk-source-page', 'active');
       remove(n);
-      out.push({html: wrapper ? inner(n) : serialize({nodeName: '#document-fragment', childNodes: [n]}), kind: own || kind, notes, key, seconds, title, w, h, fromSource: !wrapper});
+      out.push({html: wrapper ? inner(n) : framed(serialize({nodeName: '#document-fragment', childNodes: [n]})), kind: own || kind, notes, key, seconds, title, w, h, fromSource: !wrapper});
     }
     // 쪽 밖에 남은 글자는 버리지 않고 마지막 쪽으로 둔다
     findAll(body, (c) => ['nav', 'button', 'select'].includes(c.tagName)).forEach(remove);

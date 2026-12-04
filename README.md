@@ -8,7 +8,7 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 ![Node 22+](https://img.shields.io/badge/Node-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![에이전트](https://img.shields.io/badge/에이전트-Claude%20Code·Codex·Cursor-5E35B1)
 ![출력](https://img.shields.io/badge/출력-HTML%20한%20파일-267A68)
-![키트](https://img.shields.io/badge/키트-1.7.0-2563EB)
+![키트](https://img.shields.io/badge/키트-1.7.1-2563EB)
 ![확인](https://img.shields.io/badge/확인-macOS·Windows-6B7280)
 [![License: MIT](https://img.shields.io/badge/License-MIT-EAB308)](LICENSE)
 
@@ -119,6 +119,7 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 
 | 버전 | 바뀐 것 |
 |---|---|
+| **1.7.1** | 이미 있는 HTML에 키트를 넣을 때 `<main>` 안에 머리말과 구획이 함께 있으면 쪽으로 쪼개지 않고 원래 모양(여백·바탕·머리말 위치) 그대로 한 쪽에 둡니다. 구획만 있으면 쪽으로 나누되 쪽마다 `<main>` 틀을 둘러 여백을 지킵니다 |
 | **1.7.0** | 링크 다듬기: 편집이 켜져 있어도 문서 안 링크를 한 번 누르면 옮겨 갑니다. 긴 문서 안에서 목차로 아래 제목에 간 때도 돌아가기 단추로 보던 자리에 돌아옵니다. 마크다운 제목에는 `#제목-글자` 주소가 저절로 붙고, 각주 번호는 쪽을 넘어 이어집니다 |
 | **1.6.0** | 돌아가기: 목차·질문 목록 같은 문서 안 링크로 다른 쪽에 간 뒤, 화면 왼쪽 아래 단추나 Backspace·Alt+←·브라우저 뒤로가기로 원래 쪽에 돌아옵니다. 여러 번 건너가도 차례로 되짚습니다 |
 | **1.5.0** | 찾기: ⌘F·Ctrl+F로 모든 쪽에서 낱말을 찾아 칠하고, Enter·Shift+Enter로 쪽을 넘나들며 옮겨 갑니다. 고치는 중에도 다시 셉니다 |
