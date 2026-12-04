@@ -41,5 +41,12 @@
   "base": "cd6402a6bc4124e1a213cc73ede27870",
   "font": "3246a760debddd5b214f0bcae6a8edfc",
   "fontLite": "d298904f68d86a3eb32e606325107956"
+ },
+ "1.5.0": {
+  "code": "febb56302879481940ecc9f2d55fcfdf",
+  "style": "0efe87c95b64dd6d5ed75e4d450d3800",
+  "base": "cd6402a6bc4124e1a213cc73ede27870",
+  "font": "3246a760debddd5b214f0bcae6a8edfc",
+  "fontLite": "d298904f68d86a3eb32e606325107956"
  }
 }

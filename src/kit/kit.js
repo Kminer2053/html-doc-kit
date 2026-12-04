@@ -22,8 +22,8 @@
   const OVER_TOLERANCE = 3; // 처음 값보다 이만큼(px) 더 넘치거나 겹쳐야 경고한다
   const BIG_IMAGE = 200000; // 이보다 큰 새 그림은 임시 저장에 넣지 않는다(저장 공간이 모자라 글까지 못 남긴다)
   const MANY_HOSTS = 200; // 칸이 이보다 많은 쪽은 겹침을 재지 않는다(입력이 느려진다)
-  const HINT_ON = '글자를 눌러 바로 고칩니다 · 그림은 끌어서 옮깁니다 · Esc 글자에서 나오기 · ⌘S/Ctrl+S 저장 · ⌘P 인쇄 · 글자 밖에서 ← → 이동 · N 메모 · R 연속 읽기 · F 전체화면 · E 편집 끄기';
-  const HINT_OFF = '← → 이동 · Space 다음 · R 연속 읽기 · N 메모 · F 전체화면 · E 편집 켜기';
+  const HINT_ON = '글자를 눌러 바로 고칩니다 · 그림은 끌어서 옮깁니다 · Esc 글자에서 나오기 · ⌘S/Ctrl+S 저장 · ⌘F 찾기 · ⌘P 인쇄 · 글자 밖에서 ← → 이동 · N 메모 · R 연속 읽기 · F 전체화면 · E 편집 끄기';
+  const HINT_OFF = '← → 이동 · Space 다음 · ⌘F 찾기 · R 연속 읽기 · N 메모 · F 전체화면 · E 편집 켜기';
 
   const book = JSON.parse($('#dk-book').textContent || '{}');
   book.pages = book.pages || [];
@@ -73,7 +73,7 @@
   bar.setAttribute('aria-label', '문서 조작');
   bar.innerHTML =
     '<button id="dk-prev" aria-label="이전 쪽">←</button><button id="dk-next" aria-label="다음 쪽">→</button><span id="dk-position" aria-live="polite"></span>' +
-    '<select id="dk-picker" aria-label="쪽 선택"></select><button id="dk-read" aria-pressed="false">읽기 R</button><button id="dk-notes" aria-pressed="false">메모 N</button>' +
+    '<select id="dk-picker" aria-label="쪽 선택"></select><button id="dk-find" aria-pressed="false" title="찾기 (⌘F 또는 Ctrl+F)">찾기</button><button id="dk-read" aria-pressed="false">읽기 R</button><button id="dk-notes" aria-pressed="false">메모 N</button>' +
     '<button id="dk-full">전체화면 F</button><time id="dk-elapsed">00:00</time><button id="dk-start">시작</button><button id="dk-reset">초기화</button>' +
     '<button id="dk-edit" aria-pressed="true" title="편집 켜고 끄기">편집 켜짐 E</button><button id="dk-save" title="저장 (⌘S 또는 Ctrl+S)">저장</button><button id="dk-print" title="인쇄 (⌘P 또는 Ctrl+P)">인쇄</button><button id="dk-pdf" title="PDF로 저장">PDF</button><span id="dk-status" aria-live="polite"></span>';
   document.body.prepend(bar);
@@ -211,6 +211,157 @@
     else if (e.code === 'KeyF') full();
     else hit = false;
     if (hit) e.preventDefault();
+  });
+
+  // ── 찾기 ──
+  // 모든 쪽에서 낱말을 찾아 칠한다. 칠하기는 문서 요소를 바꾸지 않는 Highlight API로 해서 편집·저장에 남지 않는다
+  const finder = document.createElement('div');
+  finder.className = 'dk-ui dk-find';
+  finder.hidden = true;
+  finder.setAttribute('role', 'search');
+  finder.innerHTML =
+    '<input id="dk-find-input" type="text" placeholder="문서에서 찾기" aria-label="찾을 낱말" autocomplete="off" spellcheck="false"><span id="dk-find-count" aria-live="polite"></span>' +
+    '<button data-f="prev" title="이전 (Shift+Enter)" aria-label="이전 찾은 곳">↑</button><button data-f="next" title="다음 (Enter)" aria-label="다음 찾은 곳">↓</button><button data-f="close" title="닫기 (Esc)" aria-label="찾기 닫기">✕</button>';
+  document.body.append(finder);
+  const findInput = $('#dk-find-input');
+  const findCount = $('#dk-find-count');
+  const canPaint = typeof Highlight === 'function' && !!(window.CSS && CSS.highlights);
+  let hits = [];
+  let hitAt = -1;
+  let findTimer = 0;
+  // 쪽마다 글자 마디를 이어 붙여 찾는다(굵게 같은 서식으로 쪼개진 낱말도 찾는다)
+  function searchAll(word) {
+    const out = [];
+    const needle = word.toLowerCase();
+    if (!needle) return out;
+    pages.forEach((page, pi) => {
+      const nodes = [];
+      let text = '';
+      const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (n.parentElement.closest('style,script,template,.dk-ui')) continue;
+        nodes.push([n, text.length]);
+        text += n.nodeValue;
+      }
+      const hay = text.toLowerCase();
+      if (hay.length !== text.length) return; // 소문자로 바꾸며 길이가 달라지는 글자가 있으면 자리 계산이 어긋난다
+      const at = (pos, end) => {
+        let i = nodes.length - 1;
+        while (i > 0 && (nodes[i][1] > pos || (end && nodes[i][1] === pos))) i--;
+        return [nodes[i][0], pos - nodes[i][1]];
+      };
+      for (let k = hay.indexOf(needle); k !== -1; k = hay.indexOf(needle, k + needle.length)) {
+        const r = document.createRange();
+        r.setStart(...at(k, false));
+        r.setEnd(...at(k + needle.length, true));
+        out.push({page: pi, range: r});
+      }
+    });
+    return out;
+  }
+  function paint() {
+    if (!canPaint) return;
+    CSS.highlights.delete('dk-find');
+    CSS.highlights.delete('dk-find-now');
+    if (!hits.length) return;
+    CSS.highlights.set('dk-find', new Highlight(...hits.map((h) => h.range)));
+    if (hitAt >= 0) CSS.highlights.set('dk-find-now', new Highlight(hits[hitAt].range));
+  }
+  function showCount() {
+    const word = findInput.value;
+    findCount.textContent = !word ? '' : hits.length ? hitAt + 1 + ' / ' + hits.length : '없음';
+    finder.classList.toggle('dk-none', !!word && !hits.length);
+  }
+  // 찾은 곳이 있는 쪽으로 가서 화면 안에 보이게 한다
+  function reveal() {
+    const h = hits[hitAt];
+    if (!h) return;
+    if (h.page !== index) go(h.page);
+    const r = h.range.getBoundingClientRect();
+    const v = viewport.getBoundingClientRect();
+    if (r.height && (r.top < v.top + 30 || r.bottom > v.bottom - 30)) viewport.scrollTop += r.top - v.top - v.height / 3;
+    if (r.width && (r.left < v.left || r.right > v.right)) viewport.scrollLeft += r.left - v.left - v.width / 3;
+    if (!canPaint) {
+      const s = getSelection();
+      s.removeAllRanges();
+      s.addRange(h.range);
+    }
+  }
+  function runFind(keepPlace) {
+    const before = hits[hitAt];
+    hits = searchAll(findInput.value);
+    hitAt = -1;
+    if (hits.length) {
+      // 고치는 중에 다시 찾을 때는 보던 자리를 지킨다. 새로 찾을 때는 지금 쪽부터
+      if (keepPlace && before) hitAt = Math.max(0, hits.findIndex((h) => h.page > before.page || (h.page === before.page && h.range.compareBoundaryPoints(Range.START_TO_START, before.range) >= 0)));
+      if (hitAt < 0) hitAt = Math.max(0, hits.findIndex((h) => h.page >= index));
+    }
+    paint();
+    showCount();
+    if (!keepPlace) reveal();
+  }
+  function stepFind(d) {
+    if (!hits.length) return;
+    hitAt = (hitAt + d + hits.length) % hits.length;
+    paint();
+    showCount();
+    reveal();
+  }
+  function openFind() {
+    finder.hidden = false;
+    $('#dk-find').setAttribute('aria-pressed', 'true');
+    // 고른 글자가 있으면 그 글자를 찾는다
+    const picked = String(getSelection()).trim();
+    if (picked && picked.length < 80 && !picked.includes('\n')) findInput.value = picked;
+    findInput.focus();
+    findInput.select();
+    if (findInput.value) runFind(false);
+  }
+  function closeFind() {
+    finder.hidden = true;
+    $('#dk-find').setAttribute('aria-pressed', 'false');
+    hits = [];
+    hitAt = -1;
+    paint();
+    showCount();
+    if (document.activeElement === findInput) findInput.blur();
+  }
+  $('#dk-find').onclick = () => (finder.hidden ? openFind() : closeFind());
+  findInput.addEventListener('input', () => {
+    clearTimeout(findTimer);
+    findTimer = setTimeout(() => runFind(false), 120);
+  });
+  findInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      clearTimeout(findTimer);
+      if (hits.length && findInput.value) stepFind(e.shiftKey ? -1 : 1);
+      else runFind(false);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeFind();
+    }
+  });
+  finder.addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.f === 'close') closeFind();
+    else stepFind(b.dataset.f === 'prev' ? -1 : 1);
+  });
+  // 글자를 고치면 찾은 자리가 어긋나므로 다시 찾는다(화면은 움직이지 않는다)
+  doc.addEventListener('input', () => {
+    if (finder.hidden || !findInput.value) return;
+    clearTimeout(findTimer);
+    findTimer = setTimeout(() => runFind(true), 250);
+  });
+  document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.code === 'KeyF') {
+      e.preventDefault();
+      openFind();
+    } else if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === 'KeyG' && !finder.hidden) {
+      e.preventDefault();
+      stepFind(e.shiftKey ? -1 : 1);
+    }
   });
 
   // ── 고칠 수 있는 자리 찾기 ──
