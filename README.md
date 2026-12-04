@@ -8,7 +8,7 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 ![Node 22+](https://img.shields.io/badge/Node-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![에이전트](https://img.shields.io/badge/에이전트-Claude%20Code·Codex·Cursor-5E35B1)
 ![출력](https://img.shields.io/badge/출력-HTML%20한%20파일-267A68)
-![키트](https://img.shields.io/badge/키트-1.5.0-2563EB)
+![키트](https://img.shields.io/badge/키트-1.6.0-2563EB)
 ![확인](https://img.shields.io/badge/확인-macOS·Windows-6B7280)
 [![License: MIT](https://img.shields.io/badge/License-MIT-EAB308)](LICENSE)
 
@@ -74,7 +74,7 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 
 | 구분 | 기능 |
 |---|---|
-| **뷰어** | 쪽 이동(단추, ← →, Space, PageUp/Down, Home, End) · 쪽 목록 · 찾기(⌘F/Ctrl+F, 모든 쪽에서 찾아 칠하고 Enter로 다음 곳으로) · 연속 읽기(R) · 발표 메모(N) · 전체화면(F) · 경과 시간 · 창에 맞춘 배율 · 인쇄·PDF 저장 단추(편집 표시 없이 쪽별로, ⌘P도 같음) |
+| **뷰어** | 쪽 이동(단추, ← →, Space, PageUp/Down, Home, End) · 쪽 목록 · 찾기(⌘F/Ctrl+F, 모든 쪽에서 찾아 칠하고 Enter로 다음 곳으로) · 돌아가기(문서 안 링크로 옮긴 뒤 단추·Backspace·브라우저 뒤로가기로 원래 쪽에) · 연속 읽기(R) · 발표 메모(N) · 전체화면(F) · 경과 시간 · 창에 맞춘 배율 · 인쇄·PDF 저장 단추(편집 표시 없이 쪽별로, ⌘P도 같음) |
 | **편집기** | 모든 글자와 표 칸 고치기 · 편집 켜고 끄기(E) · 서식 막대(굵게, 크기, 색, 지우기) · 발표 메모 고치기 · 그림 바꾸기와 끌어서 옮기기 · 넘침 경고 |
 | **저장** | Chrome·Edge는 처음 고른 파일에 이어서 덮어쓰고, 파일이 밖에서 바뀌었으면 먼저 묻습니다. 그 밖의 브라우저는 내려받기로 저장합니다. 저장하지 않고 닫으면 고친 본문과 메모를 임시 저장에서 되살립니다 |
 | **쪽 형태** | `slide`, `a4`, `a4-landscape`, `auto` |
