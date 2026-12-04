@@ -304,6 +304,7 @@ export function pagesFromMarkdown(source, baseDir, opts, warn) {
   const splitter = kind === 'auto' ? /^\s*<!--\s*page\s*-->\s*$/m : /^\s*(?:---|<!--\s*page\s*-->)\s*$/m;
   const chunks = text.split(splitter).map((c) => c.trim()).filter(Boolean);
   const parts = [];
+  const trees = [];
   let cssAll = '';
   for (const chunk of chunks.length ? chunks : ['']) {
     const nm = /^(?:Notes|메모):\s*$/m.exec(chunk);
@@ -311,11 +312,73 @@ export function pagesFromMarkdown(source, baseDir, opts, warn) {
     const notes = nm ? chunk.slice(nm.index + nm[0].length).trim() : '';
     const tree = parse(`<body>${marked.parse(bodyMd)}</body>`);
     cssAll += sanitize(tree, baseDir, warn);
-    parts.push({html: inner(bodyOf(tree)), kind, notes, key: '', fromSource: false});
+    trees.push(tree);
+    parts.push({kind, notes, key: '', fromSource: false});
   }
+  joinPages(trees);
+  trees.forEach((t, i) => (parts[i].html = inner(bodyOf(t))));
   // 마크다운은 기본 모양을 바탕으로 쓴다. 본문에 넣은 <style>은 그 위에 덧붙이는 조정으로 본다
   // 글꼴: 쪽 길이가 자유로운 auto 문서는 싣지 않는다(PC 글꼴로 줄이 바뀌어도 넘치지 않는다). 쪽이 정해진 장표·A4는 한글 전체를 싣는다
   return {pages: parts, css: cssAll, docTitle: opts.title || meta.title || '', plain: true, ...fontChoice(opts.font || meta.font || (kind === 'auto' ? 'system' : 'full'))};
+}
+
+// 쪽마다 따로 렌더한 마크다운을 한 문서로 잇는다.
+// 각주: 번호를 앞 쪽에서 이어 매기고, 다른 쪽과 겹치는 id(footnote-1, footnote-label 등)는 뒤에 -2, -3을 붙인다.
+// 제목: id가 없는 h1~h6에 제목 글자로 만든 id를 붙인다(GitHub 방식). [가는 말](#제목-글자)로 이어진다
+const FN_KEEP = (n) => isEl(n) && (hasAttr(n, 'data-footnote-ref') || hasAttr(n, 'data-footnote-backref'));
+export function slugOf(text) {
+  return text.trim().toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
+}
+function joinPages(trees) {
+  const taken = new Set();
+  const notesOf = (t) => findAll(t, (c) => c.tagName === 'section' && hasAttr(c, 'data-footnotes'));
+  const fnEls = (t) => {
+    const out = findAll(t, (c) => c.tagName === 'a' && hasAttr(c, 'data-footnote-ref'));
+    notesOf(t).forEach((s) => out.push(...findAll(s, (c) => !!attr(c, 'id'))));
+    return out;
+  };
+  // 사람이 직접 쓴 id를 먼저 잡아 둔다. 자동으로 붙이는 id는 이것을 피한다
+  trees.forEach((t) => {
+    const made = new Set(fnEls(t));
+    findAll(t, (c) => !!attr(c, 'id') && !made.has(c)).forEach((c) => taken.add(attr(c, 'id')));
+  });
+  const uniq = (base) => {
+    let id = base || '제목';
+    for (let k = 2; taken.has(id); k++) id = `${base || '제목'}-${k}`;
+    taken.add(id);
+    return id;
+  };
+  let offset = 0;
+  trees.forEach((t) => {
+    const rename = new Map();
+    fnEls(t).forEach((c) => {
+      const id = attr(c, 'id');
+      const next = uniq(id);
+      if (next !== id) rename.set(id, next);
+      setAttr(c, 'id', next);
+    });
+    findAll(t, FN_KEEP).forEach((a) => {
+      const href = attr(a, 'href') || '';
+      if (rename.has(href.slice(1))) setAttr(a, 'href', '#' + rename.get(href.slice(1)));
+      const by = attr(a, 'aria-describedby');
+      if (by && rename.has(by)) setAttr(a, 'aria-describedby', rename.get(by));
+      if (hasAttr(a, 'data-footnote-backref')) setAttr(a, 'aria-label', '본문으로 돌아가기');
+      // 쪽 안 번호(1, 2…)에 앞 쪽까지의 각주 수를 더한다
+      if (hasAttr(a, 'data-footnote-ref') && offset) {
+        const tx = (a.childNodes || []).find((c) => c.nodeName === '#text' && /^\d+$/.test(c.value.trim()));
+        if (tx) tx.value = String(Number(tx.value.trim()) + offset);
+      }
+    });
+    let count = 0;
+    notesOf(t).forEach((s) => {
+      const ol = find(s, (c) => c.tagName === 'ol');
+      if (!ol) return;
+      if (offset) setAttr(ol, 'start', String(offset + 1));
+      count += findAll(ol, (c) => c.tagName === 'li' && c.parentNode === ol).length;
+    });
+    offset += count;
+  });
+  trees.forEach((t) => findAll(t, (c) => /^h[1-6]$/.test(c.tagName) && !attr(c, 'id')).forEach((h) => setAttr(h, 'id', uniq(slugOf(textOf(h))))));
 }
 
 // 글꼴 선택(--font, 앞머리 font:, <meta name="doc-font">). system은 글꼴을 싣지 않는 가벼운 형태, full은 한글 전체 내장
