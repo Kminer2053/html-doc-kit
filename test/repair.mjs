@@ -1382,11 +1382,16 @@ ok('제거: 기존 설정만 남음', cl2.theme === 'dark' && JSON.stringify(cl2
       obj: plain('', '<h1>글</h1><object data="a.pdf"></object>'),
       emb: plain('', '<h1>글</h1><embed src="a.swf">'),
       comment: plain('', '<h1>글</h1><!-- <script>옛코드()</script> --><p>&lt;script&gt;는 글자</p>'),
+      // 1.7.2: 모델이 보고서에 넣은 인쇄·뒤로 단추는 문서로 본다(Cursor CLI 실측에서 키트 없이 남았던 경우)
+      printbtn: plain('', '<h1>분기 보고서</h1><p>본문</p><a class="btn" href="#" onclick="window.print();return false;">인쇄 / PDF로 저장</a><button onclick="history.back()">뒤로</button><button onclick="window.scrollTo({top:0,behavior:\'smooth\'})">맨 위로</button>'),
+      mixed: plain('', '<h1>글</h1><button onclick="window.print();send()">인쇄</button>'),
     };
     const files = Object.fromEntries(Object.entries(kinds).map(([k, v]) => [k, s2.write(`${k}.html`, v)]));
     const o2 = s2.stop();
     ok('43 on*, iframe, object, embed는 그대로 두고 묻기', ['onclick', 'frame', 'obj', 'emb'].every((k) => !hasKit(files[k]) && !fs.existsSync(path.join(s2.dir, `${k}_편집용.html`)) && o2.includes(`${k}.html`)) && /"decision":"block"/.test(o2), o2);
     ok('43 주석·글자 속 script는 스크립트가 아님', hasKit(files.comment));
+    ok('1.7.2 인쇄·뒤로·맨 위로 단추만 있는 보고서는 키트를 넣고 on* 속성을 지움', hasKit(files.printbtn) && !/onclick=/.test(fs.readFileSync(files.printbtn, 'utf8')), o2);
+    ok('1.7.2 인쇄에 다른 호출이 섞이면 그대로 묻기', !hasKit(files.mixed) && o2.includes('mixed.html'), o2);
 
     const s3 = session();
     s3.prompt();
