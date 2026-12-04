@@ -8,7 +8,7 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 ![Node 22+](https://img.shields.io/badge/Node-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![에이전트](https://img.shields.io/badge/에이전트-Claude%20Code·Codex·Cursor-5E35B1)
 ![출력](https://img.shields.io/badge/출력-HTML%20한%20파일-267A68)
-![키트](https://img.shields.io/badge/키트-1.7.1-2563EB)
+![키트](https://img.shields.io/badge/키트-1.7.2-2563EB)
 ![확인](https://img.shields.io/badge/확인-macOS·Windows-6B7280)
 [![License: MIT](https://img.shields.io/badge/License-MIT-EAB308)](LICENSE)
 
@@ -18,16 +18,15 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 
 <sub>21초 소개 영상 · 미리보기는 소리 없이 저절로 돕니다 · 눌러서 음악이 있는 영상 보기</sub>
 
-<a href="docs/media/html-doc-kit-usage.mp4"><img src="docs/media/usage-poster.jpg" width="400" alt="전체 사용법 영상의 한 장면: 찾기와 돌아가기"></a>
+<a href="docs/media/html-doc-kit-features.mp4"><img src="docs/media/features-poster.jpg" width="400" alt="기능 소개 영상 표지: html-doc-kit, HTML 문서에 뷰어와 편집기를 항상 넣어 주는 스킬"></a>
 
-<sub><b>전체 사용법 영상(4분 9초, 내레이션·자막)</b><br>설치 → 에이전트에게 요청 → 보기·고치기·저장 → 자동 복구와 묻기 → 문서 형태 → 찾기·돌아가기 → 예시 문서 → 자동 업데이트</sub>
+<sub><b>기능 소개 영상(1분 33초, 내레이션·자막)</b><br>요청하면 키트가 입힘 → 눌러서 고치고 ⌘S 저장 → 서식 막대 → ⌘F 모든 쪽 찾기 → 링크와 돌아가기 → 장표 발표·인쇄 → 장표·A4·마크다운 → 지침을 어겨도 훅이 고침 → 예시 문서 3종</sub>
 
 </div>
 
 ---
 
-> [!IMPORTANT]
-> **확인 범위(2026-11-08):** macOS에서 Claude Code·Codex는 낮은 등급 모델로 11개 요청 모두 뷰어·편집기가 든 파일이 나왔고, Cursor는 앱에서 훅이 도는 것을 확인했습니다. 만든 파일은 Chrome·Safari에서 보이기·고치기·저장을 확인했습니다. Windows 10(PowerShell 5.1·Git Bash)에서 설치·명령·훅과 Claude Code·Codex·Cursor CLI 실행을 확인했습니다(2026-11-08, 키트 없이 직접 쓴 HTML도 훅이 고침). Windows의 Chrome·Edge에서도 열기·고치기·저장을 자동으로 확인했고, Chrome에서는 사람이 진짜 저장 창으로 같은 파일 덮어쓰기와 그림 끌기까지 확인했습니다. Cursor 앱으로 만든 보고서도 통과했습니다([Windows 시험 안내](docs/WINDOWS_TEST.md)). 자세한 실측은 [실측 표](test/probe/RESULTS.md)에 있습니다.
+> macOS·Windows에서 Claude Code·Codex·Cursor에 실제로 요청을 보내 확인했습니다. 기록은 [실측 표](test/probe/RESULTS.md)에 있습니다.
 
 ## 이런 분께 좋습니다
 
@@ -115,26 +114,14 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 | **저장** | Chrome·Edge는 처음 고른 파일에 이어서 덮어쓰고, 파일이 밖에서 바뀌었으면 먼저 묻습니다. 그 밖의 브라우저는 내려받기로 저장합니다. 저장하지 않고 닫으면 고친 본문과 메모를 임시 저장에서 되살립니다 |
 | **쪽 형태** | `slide`, `a4`, `a4-landscape`, `auto` |
 
-**최근에 들어온 기능**
-
-| 버전 | 바뀐 것 |
-|---|---|
-| **1.7.1** | 이미 있는 HTML에 키트를 넣을 때 `<main>` 안에 머리말과 구획이 함께 있으면 쪽으로 쪼개지 않고 원래 모양(여백·바탕·머리말 위치) 그대로 한 쪽에 둡니다. 구획만 있으면 쪽으로 나누되 쪽마다 `<main>` 틀을 둘러 여백을 지킵니다 |
-| **1.7.0** | 링크 다듬기: 편집이 켜져 있어도 문서 안 링크를 한 번 누르면 옮겨 갑니다. 긴 문서 안에서 목차로 아래 제목에 간 때도 돌아가기 단추로 보던 자리에 돌아옵니다. 마크다운 제목에는 `#제목-글자` 주소가 저절로 붙고, 각주 번호는 쪽을 넘어 이어집니다 |
-| **1.6.0** | 돌아가기: 목차·질문 목록 같은 문서 안 링크로 다른 쪽에 간 뒤, 화면 왼쪽 아래 단추나 Backspace·Alt+←·브라우저 뒤로가기로 원래 쪽에 돌아옵니다. 여러 번 건너가도 차례로 되짚습니다 |
-| **1.5.0** | 찾기: ⌘F·Ctrl+F로 모든 쪽에서 낱말을 찾아 칠하고, Enter·Shift+Enter로 쪽을 넘나들며 옮겨 갑니다. 고치는 중에도 다시 셉니다 |
-| **1.4.0** | 가벼운 마크다운 문서: 마크다운 보고서는 글꼴을 싣지 않아 약 2MB에서 약 70KB로 줄었습니다 |
-
-> [!TIP]
-> 편집이 켜져 있어도 문서 안 링크는 한 번 누르면 옮겨 갑니다. 링크 글자를 고치려면 같은 문단의 다른 글자를 먼저 눌러 커서를 둔 뒤 링크를 누릅니다.
+버전마다 바뀐 것은 [릴리스 노트](https://github.com/Kminer2053/html-doc-kit/releases)에 있습니다.
 
 ---
 
 ## 왜 만들었나
 
-- **장표 하나에 묶인 편집기를 모든 문서로** — 사내 발표 장표를 편집용으로 만들며 생긴 뷰어와 편집기를, 앞으로 시키는 모든 HTML 문서에 기본으로 넣기 위해 만들었습니다.
+- **한 장표의 편집기를 모든 문서로** — 발표 장표 하나에 붙어 있던 뷰어와 편집기를, 에이전트에게 시키는 모든 HTML 문서에 기본으로 넣기 위해 만들었습니다.
 - **모델은 본문만, 뷰어·편집기는 키트가** — 모델이 뷰어·편집기 코드를 쓰지 않으니 낮은 등급 모델에서도 빠지지 않습니다.
-- **지침을 어겨도 복구** — 모델이 HTML을 직접 써도 작업이 끝날 때 훅이 키트를 넣도록 설계했습니다(예외는 [주의할 점](#주의할-점)).
 
 | 보통의 방식 | html-doc-kit |
 |---|---|
@@ -246,7 +233,7 @@ node skill/html-doc-kit/scripts/doc-kit.mjs check 결과.html   # -> 종료 코�
 
 ## 훅이 건드리는 파일
 
-모델이 지침을 어기고 HTML을 직접 썼을 때 작업이 끝나며 훅이 하는 일입니다. 1.2.0부터는 **문서가 분명할 때만** 넣고, 애매하면 묻습니다.
+모델이 지침을 어기고 HTML을 직접 썼을 때 작업이 끝나며 훅이 하는 일입니다. **문서가 분명할 때만** 넣고, 애매하면 묻습니다.
 
 - **고치는 근거는 둘뿐** — 에이전트가 그 경로에 썼다는 직접 증거(도구의 파일 경로, 셸 명령의 쓰기 대상)가 있거나, 쓰기가 있었던 턴에 작업 폴더에서 바뀐 파일일 때만 고칩니다. 그 밖은 `확인 필요`로 알리기만 합니다.
 - **문서 요청으로 만든 평범한 HTML** — 제자리에서 입히고, 원본은 `.doc-kit/backup/`에 둡니다. 문서인지는 요청 글(보고서·장표·회의록 같은 낱말)로 가늠합니다.
@@ -287,15 +274,13 @@ node skill/html-doc-kit/scripts/doc-kit.mjs check 결과.html   # -> 종료 코�
 
 **웹앱이나 웹사이트의 HTML도 바꾸나요?** 아닙니다. 웹 프레임워크·빌드 설정이 있는 프로젝트와 앱 폴더는 건드리지 않고 이유만 알립니다.
 
-**모델이 스킬을 안 쓰고 HTML을 직접 쓰면요?** 문서 요청이었으면 작업이 끝날 때 훅이 키트를 넣습니다. 문서인지 애매하면 넣을지 묻습니다. 끝난 뒤 `check`가 0이면 완성입니다.
-
 **HTML이면 무조건 들어가나요?** 아닙니다. 게임·계산기 같은 단독 실행 프로그램이나 웹앱에는 넣지 않고, 애매하면 먼저 묻습니다.
 
 **파일 크기는 얼마나 되나요?** 마크다운으로 쓴 보고서(`auto`)는 약 70KB입니다. 글꼴을 싣지 않고 PC의 한글 글꼴(맥은 Apple SD 산돌고딕 Neo, Windows는 맑은 고딕)로 보입니다. 장표·A4와 HTML로 만든 문서는 받는 PC와 상관없이 같은 모양·줄바꿈이 되도록 한글 글꼴 전체를 실어 약 2MB입니다. 마크다운 앞머리에 `font: full`(글꼴 싣기)이나 `font: system`(가볍게)을 적어 바꿀 수 있습니다.
 
-**새 버전은 어떻게 받나요?** 설치한 키트가 쓸 때마다(한 시간에 한 번) 확인해 스스로 업데이트합니다. 끄려면 `DOC_KIT_NO_UPDATE=1`입니다.
+**새 버전은 어떻게 받나요?** 설치한 키트가 쓸 때마다(한 시간에 한 번) 확인해 스스로 업데이트합니다. 끄려면 `DOC_KIT_NO_UPDATE=1`입니다. 1.2.0보다 예전에 설치했으면 자동 업데이트가 없으니 저장소를 새로 받아 `install`을 한 번 다시 실행하세요.
 
-**Windows에서도 되나요?** 됩니다. Windows 10에서 설치, 명령, 훅(Git Bash·PowerShell·cmd), Claude Code·Codex·Cursor CLI 실행을 확인했습니다. 훅은 Node 22 이상이 시스템 PATH에 있으면 어느 셸에서나 돌고, 없으면 `doctor`가 알려 줍니다. Codex 앱만 깔아 `codex` 명령이 없으면 훅 승인은 앱 안의 `codex.exe`에 `--no-daemon`을 붙여 실행해 합니다(`doctor`가 경로를 알려 줌). Chrome에서 진짜 저장 창으로 덮어쓰기와 그림 끌기를 확인했고, Cursor 앱으로 만든 보고서도 통과했습니다. Chrome은 `AppData` 아래(임시 폴더 포함)에는 저장을 막으니, 고칠 문서는 문서 폴더 같은 곳에 두세요. [Windows 시험 안내](docs/WINDOWS_TEST.md)로 직접 시험할 수 있습니다.
+**Windows에서도 되나요?** 됩니다. Windows 10에서 설치·훅과 세 에이전트, Chrome·Edge의 고치기·저장을 확인했습니다. Chrome은 `AppData` 아래(임시 폴더 포함)에는 저장을 막으니 고칠 문서는 문서 폴더 같은 곳에 두세요. Codex 앱만 깔았을 때의 훅 승인 방법은 [Windows 시험 안내](docs/WINDOWS_TEST.md)에 있습니다.
 
 **PDF·한글 파일도 바꿔 주나요?** 아닙니다. 지금은 다른 포맷을 HTML로 바꾸는 기능을 지원하지 않습니다.
 
@@ -314,10 +299,11 @@ html-doc-kit/
 │   ├── kit/                   # 뷰어·편집기 코드와 글꼴, 버전별 해시
 │   └── cli/                   # 명령·설치·훅
 ├── test/                      # 회귀·편집기·복구 시험, 에이전트 실측
-├── reference/                 # 원래 장표 검증에서 옮겨 온 회귀 목록
+├── reference/                 # 회귀 목록
 ├── tools/                     # 번들러, 글꼴 생성, 릴리스 가드
 ├── docs/
 │   ├── HOOKS.md               # 훅이 건드리는 파일과 남는 한계
+│   ├── DEVELOPMENT.md         # 버전 올리기와 릴리스 절차
 │   ├── WINDOWS_TEST.md        # Windows 시험 안내
 │   ├── examples/              # 가명 데이터로 만든 예시 문서 3종
 │   └── media/                 # 사용 설명 영상과 화면
@@ -334,9 +320,7 @@ npm run build   # src → skill/html-doc-kit/scripts/doc-kit.mjs
 npm test        # 전체 시험(수십 분)
 ```
 
-키트 코드(`src/kit/`)를 바꿔 내놓을 때는 `package.json`의 버전을 올립니다. `src/kit/versions.json`에 버전별 해시가 쌓여 옛 파일도 `check`를 통과합니다.
-
-릴리스할 때는 `v<버전>` 태그(예: `git tag v1.0.0`)를 붙이고, `npm run pack`으로 만든 `dist/html-doc-kit-skill.tar.gz`를 릴리스에 첨부합니다(설치된 키트의 업데이트가 이 파일을 받습니다. 없으면 저장소 소스 묶음을 받습니다). 태그가 생긴 뒤로는 키트 코드가 태그 때와 다르면 `npm run build`가 "버전을 올린 뒤 다시 빌드하세요"로 멈춥니다(`tools/release-guard.mjs`). 같은 버전 번호로 해시가 바뀌면 이미 나간 파일이 모두 `check` C2에서 실패하기 때문입니다.
+키트를 고쳐 내놓는 절차는 [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md)에 있습니다.
 
 ---
 
@@ -346,7 +330,7 @@ npm test        # 전체 시험(수십 분)
 |---|---|
 | **[docs/HOOKS.md](docs/HOOKS.md)** | 훅이 건드리는 파일과 남는 한계 |
 | **[docs/WINDOWS_TEST.md](docs/WINDOWS_TEST.md)** | Windows 시험 안내(에이전트에 붙여 넣을 프롬프트) |
-| **[test/REGRESSION_STATUS.md](test/REGRESSION_STATUS.md)** | 회귀 목록 이행 현황 |
+| **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)** | 버전 올리기와 릴리스 절차 |
 | **[test/probe/RESULTS.md](test/probe/RESULTS.md)** | 세 에이전트 실측 |
 | **[skill/html-doc-kit/references/input.md](skill/html-doc-kit/references/input.md)** | 본문 표기법 |
 
@@ -354,7 +338,7 @@ npm test        # 전체 시험(수십 분)
 
 ## 크레딧 & 라이선스
 
-사내 발표 장표를 편집용으로 만들며 생긴 뷰어·편집기에서 출발해 분리한 스킬입니다. 기여는 언제든 환영합니다. 이슈나 PR을 열어 주세요.
+발표 장표용 뷰어·편집기에서 출발해 분리한 스킬입니다. 기여는 언제든 환영합니다. 이슈나 PR을 열어 주세요.
 
 [MIT License](LICENSE)로 배포합니다. 내장 글꼴(Noto Sans CJK KR 부분 집합)은 SIL Open Font License 1.1을 따르며 전문은 [`skill/html-doc-kit/assets/OFL.txt`](skill/html-doc-kit/assets/OFL.txt)에 있습니다.
 
