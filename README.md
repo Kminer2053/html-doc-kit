@@ -18,9 +18,9 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 
 <sub>21초 소개 영상 · 미리보기는 소리 없이 저절로 돕니다 · 눌러서 음악이 있는 영상 보기</sub>
 
-<a href="docs/media/html-doc-kit-usage.mp4"><img src="docs/media/usage-poster.jpg" width="400" alt="전체 사용법 영상의 한 장면: 찾기와 돌아가기"></a>
+<a href="docs/media/html-doc-kit-features.mp4"><img src="docs/media/features-poster.jpg" width="400" alt="기능 소개 영상 표지: html-doc-kit, HTML 문서에 뷰어와 편집기를 항상 넣어 주는 스킬"></a>
 
-<sub><b>전체 사용법 영상(4분 9초, 내레이션·자막)</b><br>설치 → 에이전트에게 요청 → 보기·고치기·저장 → 자동 복구와 묻기 → 문서 형태 → 찾기·돌아가기 → 예시 문서 → 자동 업데이트</sub>
+<sub><b>기능 소개 영상(1분 33초, 내레이션·자막)</b><br>요청하면 키트가 입힘 → 눌러서 고치고 ⌘S 저장 → 서식 막대 → ⌘F 모든 쪽 찾기 → 링크와 돌아가기 → 장표 발표·인쇄 → 장표·A4·마크다운 → 지침을 어겨도 훅이 고침 → 예시 문서 3종</sub>
 
 </div>
 
