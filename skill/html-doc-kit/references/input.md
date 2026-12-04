@@ -41,7 +41,7 @@ Notes:
 </section>
 ```
 
-- 쪽: `data-page`가 있는 요소, 없으면 `class="slide"`나 `class="page"`, 없으면 맨 위 `<section>` 2개 이상, 없으면 전체가 한 쪽입니다.
+- 쪽: `data-page`가 있는 요소, 없으면 `class="slide"`나 `class="page"`, 없으면 맨 위(또는 `<main>` 바로 아래) `<section>` 2개 이상, 없으면 전체가 한 쪽입니다. 구획 밖에 머리말·안내문 같은 내용이 있으면 이어 읽는 보고서로 보고 전체를 한 쪽에 둡니다. `<main>` 안 구획을 쪽으로 나눌 때는 쪽마다 `<main>` 틀을 그대로 둘러 여백과 바탕을 지킵니다.
 - 쪽 속성: `data-title`, `data-notes`, `data-key`(핵심 문장), `data-seconds`, `data-type`, `data-w`·`data-h`(px).
 - 스타일은 `<style>`에 씁니다. 쪽 안에만 적용됩니다. 스타일이 없으면 기본 모양이 입혀집니다. 마크다운 본문은 `<style>`을 덧붙여도 기본 모양 위에 얹히니 표 글자 크기 같은 조정만 쓰세요. HTML 본문에 스타일을 쓰면 기본 모양 없이 그 스타일만 씁니다.
 - `vw`·`vh`는 창이 아니라 쪽 크기 기준으로 바뀝니다. `background:url(그림.png)`와 `<svg><image href="그림.png">`의 로컬 그림도 파일 안에 들어갑니다.

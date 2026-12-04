@@ -11,7 +11,7 @@ const run = (...args) => spawnSync('node', args, {stdio: 'inherit', cwd}).status
 if (run('tools/bundle.mjs')) process.exit(1);
 let failed = 0;
 let goldenSkipped = false;
-for (const t of ['test/golden.mjs', 'test/editor.mjs', 'test/forms.mjs', 'test/regress.mjs', 'test/windows.mjs', 'test/windows-install.mjs', 'test/repair.mjs', 'test/update.mjs', 'test/find.mjs', 'test/back.mjs', 'test/links.mjs']) {
+for (const t of ['test/golden.mjs', 'test/editor.mjs', 'test/forms.mjs', 'test/regress.mjs', 'test/windows.mjs', 'test/windows-install.mjs', 'test/repair.mjs', 'test/update.mjs', 'test/find.mjs', 'test/back.mjs', 'test/links.mjs', 'test/pages.mjs']) {
   console.log(`\n== ${t}`);
   if (t === 'test/golden.mjs') {
     // 원본 장표가 없어 건너뛰었는지 알려고 출력을 받아 그대로 보여 준다
