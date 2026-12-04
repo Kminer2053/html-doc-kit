@@ -12,7 +12,7 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 ![확인](https://img.shields.io/badge/확인-macOS·Windows-6B7280)
 [![License: MIT](https://img.shields.io/badge/License-MIT-EAB308)](LICENSE)
 
-[바로 시작](#5분-시작) · [사용 예시](#이렇게-씁니다-초간단-3단계) · [결과물](#결과물은-이렇게-생겼습니다) · [예시 문서](#예시-문서-가명-데이터) · [문서](#문서)
+[바로 시작](#5분-시작) · [사용 예시](#이렇게-씁니다-초간단-3단계) · [결과물과 예시 문서](#결과물은-이렇게-생겼습니다) · [문서](#문서)
 
 <a href="docs/media/html-doc-kit-launch.mp4"><img src="docs/media/launch-preview.gif" width="800" alt="html-doc-kit 21초 소개: 키트 없는 HTML은 눌러도 안 고쳐짐, 키트를 넣은 문서는 눌러서 고치고 ⌘S로 저장, ⌘F로 모든 쪽 찾기, 링크로 건너갔다 돌아가기, 예시 문서 3종"></a>
 
@@ -61,20 +61,52 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 
 ## 결과물은 이렇게 생겼습니다
 
-결과는 HTML 한 파일이고, 저장한 파일도 같은 기능을 가진 HTML 한 파일입니다. 마크다운 보고서는 PC의 한글 글꼴로 보여 약 70KB이고, 장표·A4는 어느 PC에서나 같은 줄바꿈이 되도록 한글 글꼴을 실어 약 2MB입니다. 아래는 키트 1.6.0으로 만든 파일을 Chrome으로 연 실제 화면입니다.
+결과는 HTML 한 파일이고, 저장한 파일도 같은 기능을 가진 HTML 한 파일입니다. 설치도 서버도 없이 브라우저로 열면 넘겨 보고, 고치고, 저장합니다. 아래는 이 저장소의 키트로 만든 [예시 문서](#예시-문서-가명-데이터) 세 개를 Chrome으로 연 실제 화면입니다.
 
-**보고서(마크다운, `auto`)**: 길이 제한 없이 한 쪽으로 이어집니다. 알림 상자, 표 정렬, 할 일 목록 같은 GitHub 마크다운 문법이 그대로 모양을 갖춥니다. 본보기 원본: [`docs/samples/report.md`](docs/samples/report.md)
+<img src="docs/media/showcase.jpg" width="880" alt="예시 문서 세 개를 연 브라우저 창: 가운데 어두운 바탕에 앰버색 2026이 큰 발표 장표, 왼쪽 원문과 대본을 나란히 둔 보고대본, 오른쪽 흰 바탕의 마크다운 핸드북">
 
-<img src="docs/media/type-report.jpg" width="880" alt="마크다운으로 쓴 보고서를 연 화면: 알림 상자, 오른쪽 정렬된 숫자 표, 번호 목록">
+| 찾기 ⌘F | 발표 메모 N | 그 자리에서 고치기 |
+|---|---|---|
+| <img src="docs/media/feat-find.jpg" width="290" alt="핸드북에서 센터를 찾아 28곳을 노랗게 칠하고 지금 곳은 주황으로 보인 화면"> | <img src="docs/media/feat-notes.jpg" width="290" alt="사건 연표 차트 장표 오른쪽에 발표 메모를 띄운 화면"> | <img src="docs/media/feat-edit.jpg" width="290" alt="문단에 글을 더 치고 낱말을 골라 굵게·크기·색 서식 막대를 띄운 화면, 막대에 저장 안 됨"> |
+| 모든 쪽에서 낱말을 찾아 칠하고, Enter로 쪽을 넘나들며 옮겨 갑니다 | 장표 옆에 메모를 띄워 보며 발표합니다. 메모도 고칠 수 있습니다 | 글자를 누르면 고치고, 고른 글자는 굵게·크기·색을 바꿉니다. ⌘S·Ctrl+S로 저장합니다 |
 
-| 발표 장표(`slide`) | A4 문서(`a4`) |
+### 예시 문서 (가명 데이터)
+
+모두 이 저장소의 키트로 만들어 `check`가 "완성"으로 판정한 파일입니다. 회사·기관·사람·숫자는 모두 지어낸 것입니다. 파일 화면에서 내려받기(Download raw file)로 받아 브라우저로 열면 바로 넘겨 보고 고치고 저장할 수 있습니다.
+
+#### 1. 원문 보며 읽는 보고대본 + 예상 질의응답 (`slide`, 12쪽)
+
+가상의 「누리시 디지털행정과」가 시의회 상임위원회에 2027년 업무를 보고하는 자료입니다. 왼쪽에 보고서 원문 쪽, 오른쪽에 그대로 읽을 대본과 시간 배분을 두었습니다. 대본의 밑줄 글이나 원문의 노란 띠를 누르면 예상 질문 카드로 가고, 카드의 **↩ 원문** 단추나 **돌아가기**로 읽던 쪽에 돌아옵니다. 문서 안 링크 78개가 모두 제 쪽으로 가는지 시험했습니다.
+
+| 원문 + 대본 | 예상 질문 카드 |
 |---|---|
-| <img src="docs/media/type-slide.jpg" width="430" alt="16:9 발표 장표를 연 화면"> | <img src="docs/media/type-a4.jpg" width="430" alt="A4 보고서를 연 화면: 표와 막대 차트"> |
-| 1920×1080 쪽을 창에 맞춰 보여 줍니다. ← →로 넘기고 발표 메모(N)를 띄웁니다 | A4 크기로 고정된 쪽입니다. 인쇄·PDF도 같은 모양으로 나옵니다 |
+| <img src="docs/media/ex-briefing-script.jpg" width="430" alt="왼쪽에 보고서 원문 쪽, 오른쪽에 읽을 대본. 원문과 대본에 질문 번호가 달린 노란 표시"> | <img src="docs/media/ex-briefing-qa.jpg" width="430" alt="두 개의 질문 카드: 질문, 답변, 근거 표, 답할 때 주의할 점"> |
 
-**고치는 중**: 글자를 누르면 그 자리에서 고칩니다(주황 테두리). 막대에 "저장 안 됨"이 뜨고, ⌘S·Ctrl+S로 저장합니다.
+파일: [`docs/examples/briefing-qa/briefing-qa.html`](docs/examples/briefing-qa/briefing-qa.html) (약 640KB, 원문 쪽 그림 5장 포함)
 
-<img src="docs/media/type-edit.jpg" width="880" alt="알림 상자 문장을 고치는 중인 화면">
+#### 2. 발표 장표 (`slide`, 16쪽)
+
+가상의 리서치사가 가상 도시의 공공자전거 10년 기록을 정리한 관측 리포트입니다. [design-pick](https://github.com/epoko77-ai/design-diversity) 스킬의 디자인 팩 가운데 `deck-observatory-timeline`(인디고 블랙 바탕, 앰버 한 색, 1px 계측선)을 골라 그 명세대로 본문을 쓰고 키트로 입혔습니다. 스크립트 없이 CSS만으로 쪽에 들어가면 시간 막대가 첫 해부터 마지막 해까지 지나가며 곡선과 숫자가 함께 움직이고, 인쇄할 때는 마지막 상태로 멈춥니다. 선 차트, 작은 차트 묶음, 점 타일 지도, 누적 막대, 사건 연표, 전망 띠까지 16쪽 모두 발표 메모(N)가 있고, 목차에서 각 구간으로 건너갑니다.
+
+| 표지 | 사건 연표 차트 |
+|---|---|
+| <img src="docs/media/ex-deck-cover.jpg" width="430" alt="어두운 바탕에 앰버색 거대 연도 2026, 오른쪽에 제목과 지표 표, 아래에 시간 막대가 있는 표지"> | <img src="docs/media/ex-deck-chart.jpg" width="430" alt="월별 대여 곡선 위에 다섯 사건을 세로선으로 표시한 연표 차트"> |
+
+파일: [`docs/examples/pitch-deck/pitch-deck.html`](docs/examples/pitch-deck/pitch-deck.html) (약 2.2MB, 한글 글꼴 포함) · 본문: [`deck.body.html`](docs/examples/pitch-deck/deck.body.html)
+
+#### 3. 마크다운을 대신하는 구조화 문서 (`auto`, 9쪽)
+
+가상의 「한결물류」 신규 입사자 온보딩 핸드북입니다. `.md` 파일 하나로 쓰고 `build`만 했습니다. 첫 쪽의 요약 상자와 목차 표에서 장·절로 바로 가고, 표 10개(숫자 열 오른쪽 정렬), 알림 상자 다섯 종류, 단계 목록, 코드 블록, 각주, 자주 묻는 질문과 변경 이력을 담았습니다. 글꼴을 싣지 않아 약 100KB입니다.
+
+| 첫 쪽: 요약과 목차 | 본문: 표와 알림 상자 |
+|---|---|
+| <img src="docs/media/ex-handbook-top.jpg" width="430" alt="핸드북 첫 쪽: 제목, 문서 정보, 바쁘면 이것만 보세요 상자, 목차 표"> | <img src="docs/media/ex-handbook-body.jpg" width="430" alt="핸드북 본문: 시스템별 발급 기간 표와 중요 알림 상자, 왼쪽 아래 돌아가기 단추"> |
+
+파일: [`docs/examples/handbook/handbook.html`](docs/examples/handbook/handbook.html) · 원본: [`handbook.md`](docs/examples/handbook/handbook.md)
+
+### 기능 전체
+
+마크다운 보고서는 PC의 한글 글꼴로 보여 약 70KB이고, 장표·A4는 어느 PC에서나 같은 줄바꿈이 되도록 한글 글꼴을 실어 약 2MB입니다.
 
 | 구분 | 기능 |
 |---|---|
@@ -94,42 +126,6 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 
 > [!TIP]
 > 편집이 켜져 있어도 문서 안 링크는 한 번 누르면 옮겨 갑니다. 링크 글자를 고치려면 같은 문단의 다른 글자를 먼저 눌러 커서를 둔 뒤 링크를 누릅니다.
-
----
-
-## 예시 문서 (가명 데이터)
-
-모두 이 저장소의 키트로 만들어 `check`가 "완성"으로 판정한 파일입니다. 회사·기관·사람·숫자는 모두 지어낸 것입니다. 파일 화면에서 내려받기(Download raw file)로 받아 브라우저로 열면 바로 넘겨 보고 고치고 저장할 수 있습니다.
-
-### 1. 원문 보며 읽는 보고대본 + 예상 질의응답 (`slide`, 12쪽)
-
-가상의 「누리시 디지털행정과」가 시의회 상임위원회에 2027년 업무를 보고하는 자료입니다. 왼쪽에 보고서 원문 쪽, 오른쪽에 그대로 읽을 대본과 시간 배분을 두었습니다. 대본의 밑줄 글이나 원문의 노란 띠를 누르면 예상 질문 카드로 가고, 카드의 **↩ 원문** 단추나 1.6.0의 **돌아가기**로 읽던 쪽에 돌아옵니다. 문서 안 링크 78개가 모두 제 쪽으로 가는지 시험했습니다.
-
-| 원문 + 대본 | 예상 질문 카드 |
-|---|---|
-| <img src="docs/media/ex-briefing-script.jpg" width="430" alt="왼쪽에 보고서 원문 쪽, 오른쪽에 읽을 대본. 원문과 대본에 질문 번호가 달린 노란 표시"> | <img src="docs/media/ex-briefing-qa.jpg" width="430" alt="두 개의 질문 카드: 질문, 답변, 근거 표, 답할 때 주의할 점"> |
-
-파일: [`docs/examples/briefing-qa/briefing-qa.html`](docs/examples/briefing-qa/briefing-qa.html) (약 640KB, 원문 쪽 그림 5장 포함)
-
-### 2. 발표 장표 (`slide`, 16쪽)
-
-가상의 리서치사가 가상 도시의 공공자전거 10년 기록을 정리한 관측 리포트입니다. [design-pick](https://github.com/epoko77-ai/design-diversity) 스킬의 디자인 팩 가운데 `deck-observatory-timeline`(인디고 블랙 바탕, 앰버 한 색, 1px 계측선)을 골라 그 명세대로 본문을 쓰고 키트로 입혔습니다. 스크립트 없이 CSS만으로 쪽에 들어가면 시간 막대가 첫 해부터 마지막 해까지 지나가며 곡선과 숫자가 함께 움직이고, 인쇄할 때는 마지막 상태로 멈춥니다. 선 차트, 작은 차트 묶음, 점 타일 지도, 누적 막대, 사건 연표, 전망 띠까지 16쪽 모두 발표 메모(N)가 있고, 목차에서 각 구간으로 건너갑니다.
-
-| 표지 | 사건 연표 차트 |
-|---|---|
-| <img src="docs/media/ex-deck-cover.jpg" width="430" alt="어두운 바탕에 앰버색 거대 연도 2026, 오른쪽에 제목과 지표 표, 아래에 시간 막대가 있는 표지"> | <img src="docs/media/ex-deck-chart.jpg" width="430" alt="월별 대여 곡선 위에 다섯 사건을 세로선으로 표시한 연표 차트"> |
-
-파일: [`docs/examples/pitch-deck/pitch-deck.html`](docs/examples/pitch-deck/pitch-deck.html) (약 2.2MB, 한글 글꼴 포함) · 본문: [`deck.body.html`](docs/examples/pitch-deck/deck.body.html)
-
-### 3. 마크다운을 대신하는 구조화 문서 (`auto`, 9쪽)
-
-가상의 「한결물류」 신규 입사자 온보딩 핸드북입니다. `.md` 파일 하나로 쓰고 `build`만 했습니다. 첫 쪽의 요약 상자와 목차 표에서 장·절로 바로 가고, 표 10개(숫자 열 오른쪽 정렬), 알림 상자 다섯 종류, 단계 목록, 코드 블록, 각주, 자주 묻는 질문과 변경 이력을 담았습니다. 글꼴을 싣지 않아 약 100KB입니다.
-
-| 첫 쪽: 요약과 목차 | 본문: 표와 알림 상자 |
-|---|---|
-| <img src="docs/media/ex-handbook-top.jpg" width="430" alt="핸드북 첫 쪽: 제목, 문서 정보, 바쁘면 이것만 보세요 상자, 목차 표"> | <img src="docs/media/ex-handbook-body.jpg" width="430" alt="핸드북 본문: 시스템별 발급 기간 표와 중요 알림 상자, 왼쪽 아래 돌아가기 단추"> |
-
-파일: [`docs/examples/handbook/handbook.html`](docs/examples/handbook/handbook.html) · 원본: [`handbook.md`](docs/examples/handbook/handbook.md)
 
 ---
 

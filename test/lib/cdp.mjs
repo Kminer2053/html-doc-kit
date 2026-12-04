@@ -15,7 +15,7 @@ export const BG_FLAGS = ['--disable-background-timer-throttling', '--disable-ren
 export const FRAME_EXPR = 'new Promise(r=>{let n=0;const one=(k)=>{let done=false;const go=()=>{if(done)return;done=true;k()};requestAnimationFrame(go);setTimeout(go,100)};one(()=>one(()=>r(true)))})';
 
 export async function open(width = 1920, height = 1166) {
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'ax2030-ed-'));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-kit-cdp-'));
   const args = ['--headless=new', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', '--hide-scrollbars', ...BG_FLAGS, '--remote-debugging-port=0', 'about:blank'];
   const proc = spawn(CHROME, args, {stdio: 'ignore'});
   let port = null;
