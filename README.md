@@ -282,7 +282,7 @@ node skill/html-doc-kit/scripts/doc-kit.mjs check 결과.html   # -> 종료 코�
 
 **새 버전은 어떻게 받나요?** 설치한 키트가 쓸 때마다(한 시간에 한 번) 확인해 스스로 업데이트합니다. 끄려면 `DOC_KIT_NO_UPDATE=1`입니다. 1.2.0보다 예전에 설치했으면 자동 업데이트가 없으니 저장소를 새로 받아 `install`을 한 번 다시 실행하세요.
 
-**Windows에서도 되나요?** 됩니다. Windows 10에서 설치·훅과 세 에이전트, Chrome·Edge의 고치기·저장을 확인했습니다. Chrome은 `AppData` 아래(임시 폴더 포함)에는 저장을 막으니 고칠 문서는 문서 폴더 같은 곳에 두세요. Codex 앱만 깔았을 때의 훅 승인 방법은 [Windows 시험 안내](docs/WINDOWS_TEST.md)에 있습니다.
+**Windows에서도 되나요?** 됩니다. Windows 10에서 설치·훅과 세 에이전트, Chrome·Edge의 고치기·저장을 확인했습니다. 글꼴은 관리자 권한 없이 사용자 글꼴 폴더에 들어갑니다. Chrome은 `AppData` 아래(임시 폴더 포함)에는 저장을 막으니 고칠 문서는 문서 폴더 같은 곳에 두세요. Codex 앱만 깔았을 때의 훅 승인 방법은 [Windows 시험 안내](docs/WINDOWS_TEST.md)에 있습니다.
 
 **PDF·한글 파일도 바꿔 주나요?** 아닙니다. 지금은 다른 포맷을 HTML로 바꾸는 기능을 지원하지 않습니다.
 
