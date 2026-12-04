@@ -80,6 +80,14 @@
   const foot = document.createElement('div');
   foot.className = 'dk-ui dk-foot';
   document.body.append(foot);
+  // 문서 안 링크로 옮기기 전에 보던 쪽들. trail[d]는 깊이 d+1로 옮기기 전 쪽
+  const trail = [];
+  let depth = 0;
+  const backBtn = document.createElement('button');
+  backBtn.className = 'dk-ui dk-back';
+  backBtn.hidden = true;
+  backBtn.title = '링크를 누르기 전 쪽으로 (Backspace 또는 Alt+←)';
+  document.body.append(backBtn);
   const speaker = document.createElement('aside');
   speaker.className = 'dk-ui dk-speaker';
   speaker.hidden = true;
@@ -132,8 +140,9 @@
     $('#dk-next').disabled = index === pages.length - 1;
     fillNotes();
     try {
-      history.replaceState(null, '', '#' + (index + 1));
+      history.replaceState(history.state, '', '#' + (index + 1));
     } catch (e) {}
+    showBack();
     document.title = book.pages[index].id + ' · ' + book.pages[index].title + (book.title ? ' | ' + book.title : '');
   }
   function go(n) {
@@ -209,6 +218,7 @@
     else if (e.code === 'KeyN') toggleNotes();
     else if (e.code === 'KeyR') toggleRead();
     else if (e.code === 'KeyF') full();
+    else if (e.key === 'Backspace' && depth) goBack();
     else hit = false;
     if (hit) e.preventDefault();
   });
@@ -997,9 +1007,45 @@
     const hit = findAnchor(a.getAttribute('href').slice(1), false);
     if (!hit) return;
     e.preventDefault();
+    jump(hit);
+  });
+
+  // ── 돌아가기 ──
+  // 문서 안 링크로 쪽을 옮길 때만 방문 기록을 하나 남긴다. 화살표로 넘기는 쪽은 기록하지 않는다(뒤로가기가 한 쪽씩 되감기지 않게).
+  // 브라우저 뒤로가기(⌘[·Alt+←), 돌아가기 단추, Backspace로 링크를 누른 쪽으로 돌아온다
+  function showBack() {
+    const i = trail[depth - 1];
+    backBtn.hidden = !(depth > 0 && pages[i] && i !== index);
+    if (!backBtn.hidden) backBtn.textContent = '↩ ' + (i + 1) + '쪽으로 돌아가기 · ' + book.pages[i].title;
+  }
+  function jump(hit) {
+    if (hit.i !== index) {
+      trail.length = depth;
+      trail.push(index);
+      depth++;
+      try {
+        history.pushState({dkDepth: depth}, '', '#' + (hit.i + 1));
+      } catch (e) {}
+    }
     go(hit.i);
     scrollToAnchor(hit);
+  }
+  function goBack() {
+    if (!depth) return;
+    // 기록을 남겼으면 브라우저 기록으로 되돌린다(앞으로가기도 맞게). 기록을 못 남기는 곳에서는 직접 옮긴다
+    if (history.state && history.state.dkDepth === depth) history.back();
+    else {
+      depth--;
+      go(trail[depth]);
+    }
+  }
+  addEventListener('popstate', (e) => {
+    depth = Math.min((e.state && e.state.dkDepth) || 0, trail.length);
+    const n = Number(location.hash.slice(1));
+    if (n >= 1 && n <= pages.length) go(n - 1);
+    else showBack();
   });
+  backBtn.onclick = goBack;
 
   // ── 연속 읽기 ──
   // 보고 있는 쪽을 현재 쪽으로 삼는다(메모가 다른 쪽에 들어가지 않게)
