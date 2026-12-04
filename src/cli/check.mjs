@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import {attr, byId, classes, find, findAll, htmlOf, isScriptAnimation, isScriptAttr, parse, walk} from './html.mjs';
 import {HASHES, VERSION} from './assets.gen.mjs';
 import {scopeCss} from './css.mjs';
+import {isKitFontCss, missingOf} from './font.mjs';
 
 export const sha = (s) => crypto.createHash('sha256').update(s.replace(/\r\n?/g, '\n')).digest('hex').slice(0, 32);
 const textIn = (n) => (n ? n.childNodes.map((c) => c.value || '').join('') : null);
@@ -66,8 +67,11 @@ export function inspect(source) {
   for (const [k, id] of Object.entries(parts)) {
     const t = textIn(byId(tree, id));
     if (t === null || (future && !t.trim())) errors.push(`C2 키트 부품이 없습니다: ${id}`);
-    // 글꼴 부품은 한글 전체를 실은 판과 싣지 않은 가벼운 판(1.4.0부터) 둘 중 하나다
-    else if (hashes && sha(t) !== hashes[k] && !(k === 'font' && hashes.fontLite && sha(t) === hashes.fontLite)) errors.push(`C2 키트 코드가 바뀌었습니다: ${id}`);
+    // 글꼴 부품은 한글 전체를 실은 판과 싣지 않은 가벼운 판(1.4.0부터) 둘 중 하나다.
+    // 1.8.0부터는 문서에 쓴 글자만 담아 문서마다 내용이 달라, 키트가 만드는 모양(local 면 + data: woff2 면)인지로 본다
+    else if (hashes && k === 'font' && hashes.font === 'subset') {
+      if (!(hashes.fontLite && sha(t) === hashes.fontLite) && !isKitFontCss(t)) errors.push(`C2 키트 코드가 바뀌었습니다: ${id}`);
+    } else if (hashes && sha(t) !== hashes[k] && !(k === 'font' && hashes.fontLite && sha(t) === hashes.fontLite)) errors.push(`C2 키트 코드가 바뀌었습니다: ${id}`);
   }
   if (!byId(tree, 'dk-book') || !byId(tree, 'dk-base') || !byId(tree, 'dk-document') || !byId(tree, 'dk-viewport')) errors.push('C3 필수 요소가 없습니다');
   // 부품이 겹치면 해시가 맞아도 뒤의 부품이 앞의 것을 덮어쓴다
@@ -113,6 +117,16 @@ export function inspect(source) {
     }
     return true;
   });
-  return {errors: [...new Set(errors)], version, pages: pages.length, newer: future && !errors.length};
+  // 담긴 글꼴에 없는 글자(브라우저에서 새로 친 글자 등). 판정은 바꾸지 않고 경고와 ensure의 채우기에 쓴다
+  let missing = [];
+  if (!errors.length && !future) {
+    const texts = [];
+    walk(byId(tree, 'dk-document'), (c) => {
+      if (c.nodeName === '#text') texts.push(c.value);
+      return !['script', 'style'].includes(c.tagName);
+    });
+    missing = missingOf(texts.join('') + (textIn(book) || ''), textIn(byId(tree, 'dk-font-style')) || '');
+  }
+  return {errors: [...new Set(errors)], version, pages: pages.length, newer: future && !errors.length, missing};
 }
 export {VERSION};

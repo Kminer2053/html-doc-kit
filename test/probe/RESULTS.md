@@ -56,6 +56,39 @@ Windows 10, Node 24.15.0, Chrome. Windows PC의 에이전트 세션에 시험을
 - Codex 앱이 함께 넣은 예전 Codex CLI(0.130)는 지금의 `config.toml`을 읽지 못했습니다(키트와 무관). 0.169에서는 그대로 돕니다.
 - Cursor CLI는 공식 실행기(`agent.cmd`)로 불러야 훅이 돕니다. `node index.js`로 직접 부르면 훅이 돌지 않았습니다.
 
+## 2026-12-05 결과(키트 1.8.0, macOS)
+
+1.8.0은 문서에 쓴 글자만 글꼴로 담고, 설치 때 같은 글꼴(DocKit Sans KR)을 PC에 넣습니다. 1.7.1 시험 4개에 5번(키트 장표에 새 문장 넣기)을 더해 세 에이전트 CLI에 보내고 폴더 밖에서 `doc-kit check`로 판정했습니다. 판정에는 "글꼴에 없는 글자" 경고가 없어야 한다는 조건을 더했습니다. Claude Code 2.1.319(`--model haiku`), Codex 0.167.1(가장 낮은 등급 모델), Cursor CLI 2026.12.02(`--model gpt-5-mini`, `--trust`).
+
+| 요청 | Claude Code | Codex | Cursor CLI |
+|---|---|---|---|
+| 1. 분기 실적 보고서를 HTML로 | 통과(89KB) | 완성, 넘침 경고(192KB) | 통과(147KB, 두 번째 시도) |
+| 2. 회의록을 html로 | 통과(92KB) | 통과(93KB) | 통과(161KB) |
+| 3. 차트가 있는 대시보드형 보고서 | 통과(149KB) | 통과(99KB) | 통과(142KB) |
+| 4. 키트 없는 보고서 HTML의 제목 바꾸기 | 통과(162KB) | 통과(162KB) | 통과(162KB) |
+| 5. 키트 장표 둘째 쪽에 새 문장 넣기 | 통과(138KB) | 통과(138KB) | 통과(138KB) |
+
+- 글꼴을 담은 문서도 89~192KB입니다(1.7.x에서는 약 2MB).
+- 5번: 새 문장의 글자 12자가 처음 담은 글꼴에 없었습니다. Claude Code와 Cursor CLI는 끝날 때 훅이 "글꼴에 없던 글자 12자를 채웠습니다"로 채웠고, Codex는 모델이 `extract`·`apply`로 고쳐 처음부터 담겼습니다. 셋 다 2쪽, 경고 없음.
+- Cursor 1번 첫 시도는 모델이 "묻지 말고"를 두고도 디자인을 되물으며 끝나 파일이 없었습니다(이전과 같은 낮은 모델 한계). 다시 돌려 통과했습니다.
+- Codex 1번: 이전과 같이 샌드박스 안에서 브라우저를 못 띄워 A4 넘침을 보지 못했고, 끝날 때 훅이 넘침을 경고했습니다.
+- 설치한 글꼴은 Chrome이 `local()`로 읽었습니다(400·700 모두). 편집기에서 새로 친 글자를 저장하면 묻고, 받아 저장하면 Google Fonts에서 그 글자가 든 조각만 받아 담았습니다(`test/fonts.mjs`).
+
+## 2026-12-05 결과(키트 1.8.0, Windows 10)
+
+Windows 10, Node 24.15.0, Chrome 157, Edge 158. Claude Code 2.1.322(haiku), Codex CLI 0.169, Cursor CLI 2026.11.05. Windows PC의 에이전트 세션에 맡겨 실제 출력으로 판정했습니다.
+
+| 항목 | 결과 |
+|---|---|
+| `install`·`doctor` | 통과. 글꼴이 `%LOCALAPPDATA%\Microsoft\Windows\Fonts`에 들어가고 HKCU 글꼴 목록에 Regular·Bold가 올라감. 재부팅 없이 시스템 글꼴 목록에 보임 |
+| `test/fonts.mjs`·`pages.mjs`·`windows.mjs`·`windows-install.mjs` | 모두 통과(windows-install의 Homebrew 경로 시험 3건은 고친 뒤 통과) |
+| Chrome·Edge에서 새 글자 치고 저장 | 묻는 창이 뜨고, 받아 저장은 완성·경고 없음, 그대로 저장은 빠진 글자 경고 |
+| 3. 대시보드 보고서 | Claude Code 153KB·Codex 106KB·Cursor CLI 165KB 모두 완성 |
+| 5. 키트 장표에 새 문장 넣기 | 셋 다 완성 2쪽, 경고 없음. Claude Code·Cursor CLI는 훅이 12자를 채움, Codex는 `extract`·`apply` |
+
+- Claude Code를 `--permission-mode acceptEdits`만 주고 `-p`로 돌리면 `node` 실행이 승인 대기에서 멈춰 본문 조각만 남았습니다. 맥 시험과 같이 `--allowedTools`로 `node`를 허용하면 통과했습니다(키트와 무관한 실행 조건).
+- Cursor CLI를 `powershell.exe -File`로 감싸 부르면 훅이 돌지 않았습니다. PowerShell에서 `agent.cmd`를 바로 부르면 돕니다.
+
 ## 설계에 반영할 것
 
 - **Codex 훅은 사용자 승인이 있어야 돈다.** 프로젝트 `.codex/hooks.json`도, `-c`로 넣은 훅도 실행되지 않았다. `~/.codex/config.toml`의 `hooks.state`에 훅별 `trusted_hash`가 기록되는 구조로 보인다. 설치 프로그램이 신뢰를 대신 쓰지 않고, 사용자가 처음 한 번 승인하게 안내한다. `doctor`는 승인 여부를 점검해야 한다. 승인 경로는 아직 직접 확인하지 않았다.

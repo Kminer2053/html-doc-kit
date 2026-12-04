@@ -193,6 +193,10 @@ export async function ensure(file, opts = {}) {
     warn(`파일의 키트(${report.version})가 설치된 키트(${VERSION})보다 새것이라 건드리지 않았습니다`);
     return {file, warnings, notices, c6: {status: 'skip', reason: '더 새 버전', warnings: []}, changed: false};
   }
+  // 1.8.0: 담긴 글꼴에 없는 글자가 있으면(브라우저에서 새로 친 글자) 다시 입혀 그 글자까지 담는다
+  const fill = !report.errors.length && (report.missing || []).length > 0;
+  if (fill) notices.push(`글꼴에 없던 글자 ${report.missing.length}자를 채웠습니다: ${report.missing.slice(0, 10).join('')}${report.missing.length > 10 ? '…' : ''}`);
+  if (fill) opts = {...opts, force: true};
   let c6 = null;
   if (!report.errors.length && !opts.force && !opts.noBrowser) c6 = await browserCheck(file);
   if (!report.errors.length && !opts.force && (opts.noBrowser || c6.status !== 'fail' || c6.blame === 'env')) {
@@ -211,7 +215,7 @@ export async function ensure(file, opts = {}) {
   const saved = inPlace && opts.backup !== false ? backup(file) : null;
   fs.writeFileSync(to, done.html);
   remember(to, done.html);
-  return {file: to, warnings: [...warnings, ...done.c6.warnings], notices, c6: done.c6, changed: true, repaired: report.errors, backup: saved};
+  return {file: to, warnings: [...warnings, ...done.c6.warnings], notices, c6: done.c6, changed: true, repaired: report.errors, ...(fill ? {filled: report.missing} : {}), backup: saved};
 }
 
 export async function check(file, opts = {}) {
@@ -224,7 +228,8 @@ export async function check(file, opts = {}) {
   const errors = [...report.errors];
   if (c6.status === 'fail') errors.push(`C6 ${c6.reason}`);
   const inputFor = errors.length ? inputOf(file) : null;
-  return {file, status: errors.length ? 'incomplete' : 'complete', errors, warnings: [...readWarnings, ...(c6.warnings || [])], c6, pages: report.pages, version: report.version, ...(inputFor ? {inputFor} : {})};
+  const fontWarn = (report.missing || []).length ? [`글꼴에 없는 글자 ${report.missing.length}자(${report.missing.slice(0, 10).join('')}${report.missing.length > 10 ? '…' : ''})가 다른 PC에서 다른 글꼴로 보일 수 있습니다. ensure를 실행하면 채웁니다`] : [];
+  return {file, status: errors.length ? 'incomplete' : 'complete', errors, warnings: [...readWarnings, ...fontWarn, ...(c6.warnings || [])], c6, pages: report.pages, version: report.version, ...(inputFor ? {inputFor} : {})};
 }
 
 export function extract(file, output) {

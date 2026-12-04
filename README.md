@@ -8,7 +8,7 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 ![Node 22+](https://img.shields.io/badge/Node-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![에이전트](https://img.shields.io/badge/에이전트-Claude%20Code·Codex·Cursor-5E35B1)
 ![출력](https://img.shields.io/badge/출력-HTML%20한%20파일-267A68)
-![키트](https://img.shields.io/badge/키트-1.7.2-2563EB)
+![키트](https://img.shields.io/badge/키트-1.8.0-2563EB)
 ![확인](https://img.shields.io/badge/확인-macOS·Windows-6B7280)
 [![License: MIT](https://img.shields.io/badge/License-MIT-EAB308)](LICENSE)
 
@@ -91,7 +91,7 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 |---|---|
 | <img src="docs/media/ex-deck-cover.jpg" width="430" alt="어두운 바탕에 앰버색 거대 연도 2026, 오른쪽에 제목과 지표 표, 아래에 시간 막대가 있는 표지"> | <img src="docs/media/ex-deck-chart.jpg" width="430" alt="월별 대여 곡선 위에 다섯 사건을 세로선으로 표시한 연표 차트"> |
 
-파일: [`docs/examples/pitch-deck/pitch-deck.html`](docs/examples/pitch-deck/pitch-deck.html) (약 2.2MB, 한글 글꼴 포함) · 본문: [`deck.body.html`](docs/examples/pitch-deck/deck.body.html)
+파일: [`docs/examples/pitch-deck/pitch-deck.html`](docs/examples/pitch-deck/pitch-deck.html) (약 350KB, 쓴 글자만 글꼴로 담음. 1.7.x에서는 2.2MB) · 본문: [`deck.body.html`](docs/examples/pitch-deck/deck.body.html)
 
 #### 3. 마크다운을 대신하는 구조화 문서 (`auto`, 9쪽)
 
@@ -105,13 +105,13 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 
 ### 기능 전체
 
-마크다운 보고서는 PC의 한글 글꼴로 보여 약 70KB이고, 장표·A4는 어느 PC에서나 같은 줄바꿈이 되도록 한글 글꼴을 실어 약 2MB입니다.
+마크다운 보고서는 PC의 한글 글꼴로 보여 약 70KB이고, 장표·A4는 어느 PC에서나 같은 줄바꿈이 되도록 문서에 쓴 글자만 글꼴로 담아 보통 150~400KB입니다.
 
 | 구분 | 기능 |
 |---|---|
 | **뷰어** | 쪽 이동(단추, ← →, Space, PageUp/Down, Home, End) · 쪽 목록 · 찾기(⌘F/Ctrl+F, 모든 쪽에서 찾아 칠하고 Enter로 다음 곳으로) · 돌아가기(문서 안 링크로 옮긴 뒤 단추·Backspace·브라우저 뒤로가기로 원래 쪽·자리에) · 연속 읽기(R) · 발표 메모(N) · 전체화면(F) · 경과 시간 · 창에 맞춘 배율 · 인쇄·PDF 저장 단추(편집 표시 없이 쪽별로, ⌘P도 같음) |
 | **편집기** | 모든 글자와 표 칸 고치기 · 편집 켜고 끄기(E) · 서식 막대(굵게, 크기, 색, 지우기) · 발표 메모 고치기 · 그림 바꾸기와 끌어서 옮기기 · 넘침 경고 |
-| **저장** | Chrome·Edge는 처음 고른 파일에 이어서 덮어쓰고, 파일이 밖에서 바뀌었으면 먼저 묻습니다. 그 밖의 브라우저는 내려받기로 저장합니다. 저장하지 않고 닫으면 고친 본문과 메모를 임시 저장에서 되살립니다 |
+| **저장** | Chrome·Edge는 처음 고른 파일에 이어서 덮어쓰고, 파일이 밖에서 바뀌었으면 먼저 묻습니다. 그 밖의 브라우저는 내려받기로 저장합니다. 저장하지 않고 닫으면 고친 본문과 메모를 임시 저장에서 되살립니다. 새로 친 글자가 담긴 글꼴에 없으면 저장 전에 묻고, 고르면 그 글자가 든 글꼴 조각만 받아 담습니다 |
 | **쪽 형태** | `slide`, `a4`, `a4-landscape`, `auto` |
 
 버전마다 바뀐 것은 [릴리스 노트](https://github.com/Kminer2053/html-doc-kit/releases)에 있습니다.
@@ -261,7 +261,7 @@ node skill/html-doc-kit/scripts/doc-kit.mjs check 결과.html   # -> 종료 코�
 
 ## 내 파일은 어떻게 되나요?
 
-- **모두 이 컴퓨터에서 돕니다** — 키트는 외부로 아무것도 보내지 않습니다. 완성 판정의 브라우저 시험도 이 컴퓨터의 Chrome이나 Edge를 띄워 돌립니다.
+- **모두 이 컴퓨터에서 돕니다** — 키트는 외부로 아무것도 보내지 않습니다. 완성 판정의 브라우저 시험도 이 컴퓨터의 Chrome이나 Edge를 띄워 돌립니다. 하나뿐인 예외는 편집기에서 새로 친 글자를 저장할 때 **인터넷에서 받아 저장**을 고른 경우입니다. 그때만 Google Fonts에서 그 글자가 든 글꼴 조각을 받아 담습니다. 문서 내용은 보내지 않습니다.
 - **원본은 남깁니다** — 훅이 제자리에서 고친 파일의 원본은 `.doc-kit/backup/`에, 설치가 고친 에이전트 설정의 원본은 `*.doc-kit-bak`에 있습니다.
 - **끄는 방법** — 파일 하나는 `<meta name="doc-kit" content="off">`, 폴더는 `.doc-kit.json`의 `exclude`, 전부는 `uninstall`입니다.
 
@@ -276,11 +276,13 @@ node skill/html-doc-kit/scripts/doc-kit.mjs check 결과.html   # -> 종료 코�
 
 **HTML이면 무조건 들어가나요?** 아닙니다. 게임·계산기 같은 단독 실행 프로그램이나 웹앱에는 넣지 않고, 애매하면 먼저 묻습니다.
 
-**파일 크기는 얼마나 되나요?** 마크다운으로 쓴 보고서(`auto`)는 약 70KB입니다. 글꼴을 싣지 않고 PC의 한글 글꼴(맥은 Apple SD 산돌고딕 Neo, Windows는 맑은 고딕)로 보입니다. 장표·A4와 HTML로 만든 문서는 받는 PC와 상관없이 같은 모양·줄바꿈이 되도록 한글 글꼴 전체를 실어 약 2MB입니다. 마크다운 앞머리에 `font: full`(글꼴 싣기)이나 `font: system`(가볍게)을 적어 바꿀 수 있습니다.
+**파일 크기는 얼마나 되나요?** 마크다운으로 쓴 보고서(`auto`)는 약 70KB입니다. 글꼴을 싣지 않고 PC의 한글 글꼴(맥은 Apple SD 산돌고딕 Neo, Windows는 맑은 고딕)로 보입니다. 장표·A4와 HTML로 만든 문서는 받는 PC와 상관없이 같은 모양·줄바꿈이 되도록 글꼴을 싣되, 문서에 쓴 글자만 담아 보통 150~400KB입니다(1.7.x까지는 글꼴 전체를 실어 약 2MB). 마크다운 앞머리에 `font: full`(글꼴 싣기)이나 `font: system`(가볍게)을 적어 바꿀 수 있습니다.
+
+**쓴 글자만 담으면, 나중에 새로 친 글자는 어떻게 되나요?** 설치할 때 같은 글꼴(DocKit Sans KR)을 PC의 사용자 글꼴 폴더에 넣어 두므로, 브라우저에서 새로 친 글자도 이 PC에서는 같은 모양으로 보입니다. 저장할 때 담긴 글꼴에 없는 글자가 있으면 편집기가 묻습니다. **인터넷에서 받아 저장**을 고르면 그 글자가 든 조각만 받아 담고, **그대로 저장**하면 다른 PC에서 그 글자만 다른 글꼴로 보일 수 있습니다. 에이전트가 고친 파일은 훅의 `ensure`가 빠진 글자를 알아서 채웁니다. 글꼴은 관리자 권한 없이 들어가고 `uninstall`로 빠집니다.
 
 **새 버전은 어떻게 받나요?** 설치한 키트가 쓸 때마다(한 시간에 한 번) 확인해 스스로 업데이트합니다. 끄려면 `DOC_KIT_NO_UPDATE=1`입니다. 1.2.0보다 예전에 설치했으면 자동 업데이트가 없으니 저장소를 새로 받아 `install`을 한 번 다시 실행하세요.
 
-**Windows에서도 되나요?** 됩니다. Windows 10에서 설치·훅과 세 에이전트, Chrome·Edge의 고치기·저장을 확인했습니다. Chrome은 `AppData` 아래(임시 폴더 포함)에는 저장을 막으니 고칠 문서는 문서 폴더 같은 곳에 두세요. Codex 앱만 깔았을 때의 훅 승인 방법은 [Windows 시험 안내](docs/WINDOWS_TEST.md)에 있습니다.
+**Windows에서도 되나요?** 됩니다. Windows 10에서 설치·훅과 세 에이전트, Chrome·Edge의 고치기·저장을 확인했습니다. 글꼴은 관리자 권한 없이 사용자 글꼴 폴더에 들어갑니다. Chrome은 `AppData` 아래(임시 폴더 포함)에는 저장을 막으니 고칠 문서는 문서 폴더 같은 곳에 두세요. Codex 앱만 깔았을 때의 훅 승인 방법은 [Windows 시험 안내](docs/WINDOWS_TEST.md)에 있습니다.
 
 **PDF·한글 파일도 바꿔 주나요?** 아닙니다. 지금은 다른 포맷을 HTML로 바꾸는 기능을 지원하지 않습니다.
 
@@ -294,7 +296,7 @@ html-doc-kit/
 │   ├── SKILL.md               # 에이전트가 읽는 지침
 │   ├── references/input.md    # 본문 표기법
 │   ├── scripts/doc-kit.mjs    # 빌드된 단일 실행 파일
-│   └── assets/OFL.txt         # 내장 글꼴 라이선스
+│   └── assets/                # 내장 글꼴(OFL.txt)·글자 자르기(HARFBUZZ-LICENSE.txt) 라이선스
 ├── src/
 │   ├── kit/                   # 뷰어·편집기 코드와 글꼴, 버전별 해시
 │   └── cli/                   # 명령·설치·훅
@@ -340,7 +342,7 @@ npm test        # 전체 시험(수십 분)
 
 발표 장표용 뷰어·편집기에서 출발해 분리한 스킬입니다. 기여는 언제든 환영합니다. 이슈나 PR을 열어 주세요.
 
-[MIT License](LICENSE)로 배포합니다. 내장 글꼴(Noto Sans CJK KR 부분 집합)은 SIL Open Font License 1.1을 따르며 전문은 [`skill/html-doc-kit/assets/OFL.txt`](skill/html-doc-kit/assets/OFL.txt)에 있습니다.
+[MIT License](LICENSE)로 배포합니다. 내장 글꼴(Noto Sans CJK KR 부분 집합, 설치 이름 DocKit Sans KR)은 SIL Open Font License 1.1을 따르며 전문은 [`skill/html-doc-kit/assets/OFL.txt`](skill/html-doc-kit/assets/OFL.txt)에 있습니다. 문서에 쓴 글자만 잘라 담는 데는 [harfbuzzjs](https://github.com/harfbuzz/harfbuzzjs)(MIT)와 그 안의 [HarfBuzz](https://github.com/harfbuzz/harfbuzz)(Old MIT)를 쓰며 고지는 [`skill/html-doc-kit/assets/HARFBUZZ-LICENSE.txt`](skill/html-doc-kit/assets/HARFBUZZ-LICENSE.txt)에 있습니다.
 
 실행 파일에는 [parse5](https://github.com/inikulin/parse5), [marked](https://github.com/markedjs/marked), [marked-alert](https://github.com/bent10/marked-extensions), [marked-footnote](https://github.com/bent10/marked-extensions)(모두 MIT)가 묶여 들어갑니다. 마크다운 기본 모양은 [github-markdown-css](https://github.com/sindresorhus/github-markdown-css)와 [Tailwind Typography](https://github.com/tailwindlabs/tailwindcss-typography)의 간격·표 처리, W3C [한국어 조판 요구사항](https://www.w3.org/International/klreq/)을 참고했습니다(코드는 가져오지 않음).
 
