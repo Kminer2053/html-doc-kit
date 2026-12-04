@@ -80,13 +80,14 @@
   const foot = document.createElement('div');
   foot.className = 'dk-ui dk-foot';
   document.body.append(foot);
-  // 문서 안 링크로 옮기기 전에 보던 쪽들. trail[d]는 깊이 d+1로 옮기기 전 쪽
+  // 문서 안 링크로 옮기기 전에 보던 곳들. trail[d]는 깊이 d+1로 옮기기 전 자리({i 쪽, top 스크롤}), landed[d]는 옮긴 뒤 자리
   const trail = [];
+  const landed = [];
   let depth = 0;
   const backBtn = document.createElement('button');
   backBtn.className = 'dk-ui dk-back';
   backBtn.hidden = true;
-  backBtn.title = '링크를 누르기 전 쪽으로 (Backspace 또는 Alt+←)';
+  backBtn.title = '링크를 누르기 전 자리로 (Backspace 또는 Alt+←)';
   document.body.append(backBtn);
   const speaker = document.createElement('aside');
   speaker.className = 'dk-ui dk-speaker';
@@ -998,37 +999,64 @@
   }
   // 고정 크기 쪽은 쪽 전체가 보이므로 쪽 안을 밀지 않는다(밀면 쪽 모양이 어긋난다)
   const scrollToAnchor = (hit) => {
-    if (hit && hit.el && !pageHeight(pages[hit.i])) hit.el.scrollIntoView({block: 'start'});
+    if (!hit || !hit.el || pageHeight(pages[hit.i])) return;
+    hit.el.scrollIntoView({block: 'start'});
+    viewport.scrollTop = Math.max(0, viewport.scrollTop - 24); // 제목이 화면 맨 위에 붙지 않게 조금 띄운다
   };
+  // 편집 중에도 링크를 한 번 누르면 옮긴다. 이미 그 글자 칸 안에서 고치던 중이면(커서가 있었으면) 글자를 고친다.
+  // 그래서 링크 글자를 고치려면 같은 문단을 한 번 누른 뒤 링크를 누른다. ⌘·Ctrl을 누르면 언제나 옮긴다
+  let downHost = null;
+  document.addEventListener('mousedown', (e) => {
+    downHost = hostOf(document.activeElement);
+  }, true);
   document.addEventListener('click', (e) => {
-    if (editing && !e.metaKey && !e.ctrlKey) return; // 편집 중에는 눌러서 글자를 고친다
     const a = e.target.closest && e.target.closest('a[href^="#"],area[href^="#"]');
     if (!a || !doc.contains(a)) return;
+    if (editing && !e.metaKey && !e.ctrlKey) {
+      const h = hostOf(a);
+      const sel = getSelection();
+      if (h && (downHost === h || (sel.rangeCount && !sel.isCollapsed && h.contains(sel.anchorNode)))) return;
+    }
     const hit = findAnchor(a.getAttribute('href').slice(1), false);
     if (!hit) return;
     e.preventDefault();
+    if (hostOf(document.activeElement)) document.activeElement.blur();
     jump(hit);
   });
 
   // ── 돌아가기 ──
   // 문서 안 링크로 쪽을 옮길 때만 방문 기록을 하나 남긴다. 화살표로 넘기는 쪽은 기록하지 않는다(뒤로가기가 한 쪽씩 되감기지 않게).
   // 브라우저 뒤로가기(⌘[·Alt+←), 돌아가기 단추, Backspace로 링크를 누른 쪽으로 돌아온다
+  // 긴 쪽(auto) 안에서 옮겨도 기록한다. 그때는 '아까 보던 곳으로' 돌아가 스크롤 자리까지 되살린다
   function showBack() {
-    const i = trail[depth - 1];
-    backBtn.hidden = !(depth > 0 && pages[i] && i !== index);
-    if (!backBtn.hidden) backBtn.textContent = '↩ ' + (i + 1) + '쪽으로 돌아가기 · ' + book.pages[i].title;
+    const t = trail[depth - 1];
+    const same = t && landed[depth - 1] && landed[depth - 1].i === t.i;
+    backBtn.hidden = !(depth > 0 && t && pages[t.i] && (t.i !== index || same));
+    if (!backBtn.hidden) backBtn.textContent = t.i === index ? '↩ 아까 보던 곳으로 돌아가기' : '↩ ' + (t.i + 1) + '쪽으로 돌아가기 · ' + book.pages[t.i].title;
+  }
+  const here = () => ({i: index, top: viewport.scrollTop});
+  function moveTo(pos) {
+    if (!pos || !pages[pos.i]) return;
+    if (pos.i !== index) go(pos.i);
+    viewport.scrollTop = pos.top;
+    showBack();
   }
   function jump(hit) {
-    if (hit.i !== index) {
-      trail.length = depth;
-      trail.push(index);
+    // 고정 크기 쪽은 쪽 전체가 보이므로 같은 쪽 안 이동은 기록하지 않는다
+    const sameMove = hit.i === index && hit.el && !pageHeight(pages[hit.i]);
+    const record = hit.i !== index || sameMove;
+    if (record) {
+      trail.length = landed.length = depth;
+      trail.push(here());
       depth++;
       try {
         history.pushState({dkDepth: depth}, '', '#' + (hit.i + 1));
       } catch (e) {}
     }
-    go(hit.i);
+    if (hit.i !== index || !sameMove) go(hit.i);
     scrollToAnchor(hit);
+    if (record) landed[depth - 1] = here();
+    showBack();
   }
   function goBack() {
     if (!depth) return;
@@ -1036,12 +1064,16 @@
     if (history.state && history.state.dkDepth === depth) history.back();
     else {
       depth--;
-      go(trail[depth]);
+      moveTo(trail[depth]);
     }
   }
   addEventListener('popstate', (e) => {
+    const was = depth;
     depth = Math.min((e.state && e.state.dkDepth) || 0, trail.length);
     const n = Number(location.hash.slice(1));
+    // 주소의 쪽 번호가 기록과 맞을 때만 기록된 자리로 간다(주소를 손으로 고친 때는 그 쪽으로)
+    const pos = depth < was ? trail[depth] : depth > was ? landed[depth - 1] : null;
+    if (pos && pos.i === n - 1) return moveTo(pos);
     if (n >= 1 && n <= pages.length) go(n - 1);
     else showBack();
   });

@@ -66,11 +66,11 @@ check('화살표로 넘긴 쪽은 기록하지 않음', (await idx()) === 2 && (
 await b.key('Backspace', 'Backspace', 8);
 await sleep(200);
 check('기록이 없으면 Backspace는 아무것도 안 함', (await idx()) === 2);
-// 편집 중에 그냥 누르면 링크로 가지 않고, ⌘·Ctrl을 누르면 간다(1.5.0과 같음)
+// 1.7.0부터 편집 중에도 링크를 그냥 누르면 간다(편집 시험은 links.mjs)
 await ev('dkKit.go(0)');
 await click('a[href="#qa"]', false);
 await sleep(200);
-check('편집 중 그냥 누르면 쪽이 그대로', (await idx()) === 0);
+check('편집 중 그냥 눌러도 링크로 감', (await idx()) === 3);
 check('저장 내용에 돌아가기 단추가 없음', await ev(`!new DOMParser().parseFromString(dkKit.cleanHtml(),'text/html').querySelector('.dk-back')`));
 
 await b.close();
