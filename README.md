@@ -14,9 +14,13 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 
 [바로 시작](#5분-시작) · [사용 예시](#이렇게-씁니다-초간단-3단계) · [결과물](#결과물은-이렇게-생겼습니다) · [예시 문서](#예시-문서-가명-데이터) · [문서](#문서)
 
-<a href="docs/media/html-doc-kit-usage.mp4"><img src="docs/media/usage-preview.gif" width="800" alt="html-doc-kit 사용 장면 미리보기: 에이전트에게 요청, 빌드, 보기, 고치기, 저장, 마크다운 문서"></a>
+<a href="docs/media/html-doc-kit-launch.mp4"><img src="docs/media/launch-preview.gif" width="800" alt="html-doc-kit 21초 소개: 키트 없는 HTML은 눌러도 안 고쳐짐, 키트를 넣은 문서는 눌러서 고치고 ⌘S로 저장, ⌘F로 모든 쪽 찾기, 링크로 건너갔다 돌아가기, 예시 문서 3종"></a>
 
-<sub>미리보기는 소리 없이 저절로 돕니다 · 눌러서 내레이션이 있는 전체 영상(3분 4초) 보기<br>설치 → 에이전트에게 요청 → 보기·고치기·저장 → 자동 복구와 묻기 → 문서 형태·마크다운 → 자동 업데이트</sub>
+<sub>21초 소개 영상 · 미리보기는 소리 없이 저절로 돕니다 · 눌러서 음악이 있는 영상 보기</sub>
+
+<a href="docs/media/html-doc-kit-usage.mp4"><img src="docs/media/usage-poster.jpg" width="400" alt="전체 사용법 영상의 한 장면: 찾기와 돌아가기"></a>
+
+<sub><b>전체 사용법 영상(4분 9초, 내레이션·자막)</b><br>설치 → 에이전트에게 요청 → 보기·고치기·저장 → 자동 복구와 묻기 → 문서 형태 → 찾기·돌아가기 → 예시 문서 → 자동 업데이트</sub>
 
 </div>
 
