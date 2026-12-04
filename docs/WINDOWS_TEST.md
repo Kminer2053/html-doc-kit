@@ -1,6 +1,12 @@
 # Windows 시험 안내
 
-html-doc-kit은 macOS에서만 확인했습니다. 아래 프롬프트를 Windows PC의 코딩 에이전트(Claude Code, Codex, Cursor 중 하나)에 그대로 붙여 넣으면 설치부터 시험, 결과 보고까지 진행합니다. 브라우저에서 직접 고치고 저장해 보는 단계만 사람이 합니다.
+html-doc-kit은 macOS와 Windows 10에서 확인했습니다([실측 표](../test/probe/RESULTS.md)). 다른 Windows PC에서 직접 확인하려면 아래 프롬프트를 Windows PC의 코딩 에이전트(Claude Code, Codex, Cursor 중 하나)에 그대로 붙여 넣으면 설치부터 시험, 결과 보고까지 진행합니다. 브라우저에서 직접 고치고 저장해 보는 단계만 사람이 합니다.
+
+## Windows에서 알아 둘 것
+
+- **훅은 Node 22 이상이 시스템 PATH에 있어야** Git Bash·PowerShell·cmd 어디서나 돕니다. 없으면 `doctor`가 알려 줍니다.
+- **Codex 앱만 깔아 `codex` 명령이 없으면** 훅 승인은 앱 안의 `codex.exe`에 `--no-daemon`을 붙여 실행해 합니다. `doctor`가 그 경로를 알려 줍니다.
+- **Chrome은 `AppData` 아래(임시 폴더 포함)에는 저장을 막습니다.** 고칠 문서는 문서 폴더 같은 곳에 두세요.
 
 ## 붙여 넣을 프롬프트
 
