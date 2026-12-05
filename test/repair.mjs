@@ -799,9 +799,10 @@ ok('묻기: 이미 물은 파일은 다시 묻지 않음', !stc.stdout.includes(
     const sidX = {session_id: id, conversation_id: id, cwd: dir, workspace_roots: [dir]};
     hook(agent, 'prompt', {...sidX, prompt});
     const f = path.join(dir, name);
-    fs.writeFileSync(f, plain('', `<h1>${WORD}</h1>`));
+    const {html, event = 'stop', ...stopExtra} = extra;
+    fs.writeFileSync(f, html || plain('', `<h1>${WORD}</h1>`));
     hook(agent, 'post', agent === 'cursor' ? {...sidX, file_path: f} : {...sidX, tool_name: 'Write', tool_input: {file_path: f}});
-    return {f, out: hook(agent, 'stop', {...sidX, ...extra}).stdout};
+    return {f, out: hook(agent, event, {...sidX, ...stopExtra}).stdout};
   };
   const game = turn('claude', 'ia', '간단한 블록 쌓기 게임을 HTML로 만들어줘', 'game.html');
   ok('묻기: 게임 요청이면 넣지 않고 모델에게 묻게 함', !fs.readFileSync(game.f, 'utf-8').includes('data-doc-kit') && /"decision":"block"/.test(game.out) && game.out.includes('game.html') && game.out.includes('ensure'), game.out);
@@ -822,6 +823,36 @@ ok('묻기: 이미 물은 파일은 다시 묻지 않음', !stc.stdout.includes(
   ok('묻기: Codex도 decision:block으로 물음', /"decision":"block"/.test(cx.out) && cx.out.includes('timer.html'), cx.out);
   const cu = turn('cursor', 'if', '퀴즈 페이지 만들어줘', 'quiz.html');
   ok('묻기: Cursor는 followup_message로 물음', cu.out.includes('followup_message') && cu.out.includes('quiz.html') && cu.out.includes('묻고') && !cu.out.includes('calc.html'), cu.out);
+
+  // 1.8.1: 고정 크기 쪽(A4)에서 내용이 넘치면 끝날 때 한 번 모델에게 돌려보내 쪽을 나누게 한다
+  const tall = `<!doctype html><html><head><title>넘침</title><meta name="doc-type" content="a4"></head><body><section data-page><h1>${WORD}</h1>${Array.from({length: 70}, (_, i) => `<p>${WORD} 문단 ${i + 1}</p>`).join('')}</section></body></html>`;
+  const ov = turn('claude', 'oa', '분기 실적 보고서를 HTML로 작성해줘', 'tall.html', {html: tall});
+  const ovJson = JSON.parse(ov.out || '{}');
+  ok('넘침: 끝날 때 모델에게 돌려보냄(decision:block)', ovJson.decision === 'block' && /1쪽 \d+px 넘침/.test(ovJson.reason) && ovJson.reason.includes('extract') && ovJson.reason.includes('지우거나 줄이지 말고'), ov.out);
+  ok('넘침: 사람에게는 돌려보냈다고만 알림', /돌려보냈습니다/.test(ovJson.systemMessage || '') && !/넘습니다/.test(ovJson.systemMessage || ''), ov.out);
+  ok('넘침: 키트는 넣음', run('check', ov.f).status === 0);
+  // 모델이 고쳤지만 아직 넘치면: 이어 가는 중(stop_hook_active)이라 다시 막지 않고 경고만
+  const sidO = {session_id: 'oa', cwd: path.join(proj, 'ask', 'oa')};
+  const later = new Date(Date.now() + 5000);
+  fs.utimesSync(ov.f, later, later);
+  hook('claude', 'post', {...sidO, tool_name: 'Bash', tool_input: {command: `node doc-kit.mjs apply x "${ov.f}"`}});
+  const ov2 = JSON.parse(hook('claude', 'stop', {...sidO, stop_hook_active: true}).stdout || '{}');
+  ok('넘침: 이어 가는 중이면 다시 막지 않고 경고만', !ov2.decision && /넘습니다/.test(ov2.systemMessage || ''), JSON.stringify(ov2));
+  // 다음 턴에 또 넘쳐도 같은 파일은 다시 돌려보내지 않는다
+  hook('claude', 'prompt', {...sidO, prompt: '표 하나 더 넣어줘'});
+  const later2 = new Date(Date.now() + 10000);
+  fs.utimesSync(ov.f, later2, later2);
+  hook('claude', 'post', {...sidO, tool_name: 'Write', tool_input: {file_path: ov.f}});
+  const ov3 = JSON.parse(hook('claude', 'stop', sidO).stdout || '{}');
+  ok('넘침: 같은 파일은 세션에 한 번만 돌려보냄', !ov3.decision && /넘습니다/.test(ov3.systemMessage || ''), JSON.stringify(ov3));
+  const ovx = JSON.parse(turn('codex', 'ob', '분기 실적 보고서를 HTML로 작성해줘', 'tall.html', {html: tall}).out || '{}');
+  ok('넘침: Codex도 decision:block으로 돌려보냄', ovx.decision === 'block' && ovx.reason.includes('extract'), JSON.stringify(ovx).slice(0, 300));
+  const ovc = turn('cursor', 'oc', '분기 실적 보고서를 HTML로 작성해줘', 'tall.html', {html: tall});
+  ok('넘침: Cursor는 followup_message로 돌려보냄', ovc.out.includes('followup_message') && ovc.out.includes('extract'), ovc.out.slice(0, 300));
+  const ove = turn('cursor', 'od', '분기 실적 보고서를 HTML로 작성해줘', 'tall.html', {html: tall, event: 'end'});
+  ok('넘침: Cursor CLI 끝(end)은 돌려보낼 길이 없어 조용히 기록만', ove.out.trim() === '{}', ove.out);
+  const okDoc = turn('claude', 'oe', '분기 실적 보고서를 HTML로 작성해줘', 'fit.html');
+  ok('넘침: 넘치지 않는 문서는 돌려보내지 않음', !okDoc.out.includes('decision'), okDoc.out);
 }
 hook('claude', 'prompt', sid);
 const inb = path.join(proj, 'in_body.html');
@@ -1206,6 +1237,16 @@ ok('제거: 기존 설정만 남음', cl2.theme === 'dark' && JSON.stringify(cl2
     s.prompt();
     run('extract', kitDoc);
     const bodyFile = path.join(s.dir, '.doc-kit', 'r.body.html');
+    // apply 뒤 다시 extract만 하면 본문 파일이 더 새로워도 내용이 같아 알리지 않는다
+    s.prompt();
+    run('extract', kitDoc);
+    fs.utimesSync(bodyFile, new Date(), new Date(Date.now() + 5000));
+    hk('claude', 'post', {session_id: `s${n}`, cwd: s.dir, tool_name: 'Edit', tool_input: {file_path: bodyFile}});
+    const same = s.stop();
+    ok('5 다시 extract만 했으면 apply 필요를 알리지 않음', !same.includes('apply가 필요합니다'), same);
+    s.prompt();
+    fs.writeFileSync(bodyFile, fs.readFileSync(bodyFile, 'utf-8').replace('</section>', '<p>고친 문단</p>\n</section>'));
+    fs.utimesSync(bodyFile, new Date(), new Date(Date.now() + 10000));
     hk('claude', 'post', {session_id: `s${n}`, cwd: s.dir, tool_name: 'Edit', tool_input: {file_path: bodyFile}});
     const o2 = s.stop();
     ok('5 본문을 고치고 apply를 잊으면 알림', o2.includes('apply가 필요합니다'), o2);
