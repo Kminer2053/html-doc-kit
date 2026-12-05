@@ -1237,6 +1237,16 @@ ok('제거: 기존 설정만 남음', cl2.theme === 'dark' && JSON.stringify(cl2
     s.prompt();
     run('extract', kitDoc);
     const bodyFile = path.join(s.dir, '.doc-kit', 'r.body.html');
+    // apply 뒤 다시 extract만 하면 본문 파일이 더 새로워도 내용이 같아 알리지 않는다
+    s.prompt();
+    run('extract', kitDoc);
+    fs.utimesSync(bodyFile, new Date(), new Date(Date.now() + 5000));
+    hk('claude', 'post', {session_id: `s${n}`, cwd: s.dir, tool_name: 'Edit', tool_input: {file_path: bodyFile}});
+    const same = s.stop();
+    ok('5 다시 extract만 했으면 apply 필요를 알리지 않음', !same.includes('apply가 필요합니다'), same);
+    s.prompt();
+    fs.writeFileSync(bodyFile, fs.readFileSync(bodyFile, 'utf-8').replace('</section>', '<p>고친 문단</p>\n</section>'));
+    fs.utimesSync(bodyFile, new Date(), new Date(Date.now() + 10000));
     hk('claude', 'post', {session_id: `s${n}`, cwd: s.dir, tool_name: 'Edit', tool_input: {file_path: bodyFile}});
     const o2 = s.stop();
     ok('5 본문을 고치고 apply를 잊으면 알림', o2.includes('apply가 필요합니다'), o2);

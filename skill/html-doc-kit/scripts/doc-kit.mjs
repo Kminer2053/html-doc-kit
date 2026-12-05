@@ -14704,12 +14704,22 @@ function hasTemplateDirective(source) {
   return /\{%[\s\S]{0,500}?%\}|<%[\s\S]{0,2000}?%>|\{\{[#>/^][\s\S]{0,200}?\}\}/.test(s);
 }
 var newerThanFile = (a3, b) => (statOf(a3)?.mtimeMs ?? 0) > (statOf(b)?.mtimeMs ?? Infinity);
+function bodyDiffers(bodyFile, target) {
+  const norm = (s) => s.replace(/^\uFEFF?<!--[\s\S]*?-->/, "").replace(/\s+/g, " ").trim();
+  try {
+    const { body } = extractBody(readHtml(target), () => {
+    }, path6.dirname(target));
+    return norm(fs7.readFileSync(bodyFile, "utf8")) !== norm(body);
+  } catch {
+    return true;
+  }
+}
 async function handleFile(file, cwd, intent) {
   const parts = path6.resolve(file).split(path6.sep);
   if (parts.includes(".doc-kit")) {
     const m2 = /^(.+)\.body\.html$/.exec(path6.basename(file));
     const target = inputOf(file) || m2 && path6.join(path6.dirname(path6.dirname(path6.resolve(file))), `${m2[1]}.html`);
-    const stale = target && fs7.existsSync(target) && newerThanFile(file, target);
+    const stale = target && fs7.existsSync(target) && newerThanFile(file, target) && (!m2 || bodyDiffers(file, target));
     return { file, kind: "skip", note: stale ? `apply\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4: ${file}\uC758 \uC218\uC815\uC774 ${target}\uC5D0 \uC544\uC9C1 \uC5C6\uC2B5\uB2C8\uB2E4` : null };
   }
   const source = readHtml(file);

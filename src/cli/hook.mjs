@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {inspect, isOff} from './check.mjs';
 import {attr, isEl, isScriptAttr, parse, readHtml, walk} from './html.mjs';
+import {extractBody} from './core.mjs';
 import {ensure, inputOf} from './ops.mjs';
 
 const HOME = () => process.env.DOC_KIT_HOME || os.homedir();
@@ -1097,6 +1098,16 @@ function hasTemplateDirective(source) {
   return /\{%[\s\S]{0,500}?%\}|<%[\s\S]{0,2000}?%>|\{\{[#>/^][\s\S]{0,200}?\}\}/.test(s);
 }
 const newerThanFile = (a, b) => (statOf(a)?.mtimeMs ?? 0) > (statOf(b)?.mtimeMs ?? Infinity);
+// 본문 파일이 완성 파일보다 새로워도 내용이 같으면(apply 뒤에 다시 extract한 경우) 반영할 것이 없다
+function bodyDiffers(bodyFile, target) {
+  const norm = (s) => s.replace(/^\uFEFF?<!--[\s\S]*?-->/, '').replace(/\s+/g, ' ').trim();
+  try {
+    const {body} = extractBody(readHtml(target), () => {}, path.dirname(target));
+    return norm(fs.readFileSync(bodyFile, 'utf8')) !== norm(body);
+  } catch {
+    return true;
+  }
+}
 
 // intent: 요청 글로 가늠한 것('doc'·'app'·'none'). 요청 글을 받지 못한 실행(Cursor CLI 등)은 undefined이고 문서로 본다
 export async function handleFile(file, cwd, intent) {
@@ -1105,7 +1116,7 @@ export async function handleFile(file, cwd, intent) {
     // 키트의 작업 파일은 입히지 않는다. 본문을 고치고 apply를 잊었으면 알린다
     const m = /^(.+)\.body\.html$/.exec(path.basename(file));
     const target = inputOf(file) || (m && path.join(path.dirname(path.dirname(path.resolve(file))), `${m[1]}.html`));
-    const stale = target && fs.existsSync(target) && newerThanFile(file, target);
+    const stale = target && fs.existsSync(target) && newerThanFile(file, target) && (!m || bodyDiffers(file, target));
     return {file, kind: 'skip', note: stale ? `apply가 필요합니다: ${file}의 수정이 ${target}에 아직 없습니다` : null};
   }
   const source = readHtml(file);
