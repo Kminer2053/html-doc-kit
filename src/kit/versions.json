@@ -83,5 +83,12 @@
   "base": "3f4ac90d827e6f87d7acea825b6952c7",
   "font": "subset",
   "fontLite": "d298904f68d86a3eb32e606325107956"
+ },
+ "1.8.1": {
+  "code": "d91639fe38aa8dbb2e7c30dd4bffadd7",
+  "style": "73f6972e277ca38e129690e553cd09ce",
+  "base": "3f4ac90d827e6f87d7acea825b6952c7",
+  "font": "subset",
+  "fontLite": "d298904f68d86a3eb32e606325107956"
  }
 }

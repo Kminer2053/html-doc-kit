@@ -1161,8 +1161,33 @@ export function askReason(asks) {
   ].join('\n');
 }
 
+// 1.8.1: 고정 크기 쪽(장표·A4)에서 내용이 쪽 높이를 넘으면 넘친 아래가 잘려 보이지 않는다.
+// 끝날 때 이런 파일이 있으면 한 번 모델에게 돌려보내 넘친 부분을 새 쪽으로 나누게 한다(같은 파일은 세션에 한 번)
+const OVERFLOW = /^(\d+)쪽 내용이 쪽 높이를 (\d+)px 넘습니다$/;
+export function overflowsOf(results, sent = []) {
+  const out = [];
+  for (const r of results) {
+    if (!r.result || sent.includes(r.file)) continue;
+    const pages = [...new Set(r.result.warnings || [])].map((w) => OVERFLOW.exec(w)).filter(Boolean).map((m) => ({page: Number(m[1]), px: Number(m[2])}));
+    if (pages.length) out.push({file: r.file, pages});
+  }
+  return out;
+}
+export function overflowReason(overflows) {
+  const cli = selfCli();
+  return [
+    'html-doc-kit: 아래 문서에서 쪽 내용이 쪽 높이를 넘어, 넘친 아래 부분이 잘려 보이지 않습니다. 이번 응답을 끝내기 전에 고치세요.',
+    ...overflows.map((o) => `- ${o.file}: ${o.pages.map((p) => `${p.page}쪽 ${p.px}px`).join(', ')} 넘침`),
+    '내용을 지우거나 줄이지 말고, 넘친 부분(표·문단 단위)을 새 쪽으로 옮겨 쪽을 나누세요. 키트 파일은 통째로 읽거나 직접 고치지 마세요.',
+    `1. node "${cli}" extract "<파일>" 로 본문을 꺼냅니다.`,
+    '2. 본문에서 넘친 쪽의 <section data-page …>를 둘로 나눕니다. 넘친 높이만큼의 내용을 바로 뒤 새 <section data-page>로 옮기고, 원래 쪽의 속성(class·style)은 새 쪽에도 그대로 둡니다.',
+    `3. node "${cli}" apply "<본문 파일>" "<파일>" 로 넣고 node "${cli}" check "<파일>" 로 확인합니다. 브라우저를 띄울 수 없어 넘침을 확인하지 못해도 넘친 높이를 보고 넉넉히 나누면 됩니다.`,
+    '고친 뒤 사용자에게는 쪽을 나눴다고 한 줄로 알리세요.',
+  ].join('\n');
+}
+
 // 사람에게 보여 줄 줄을 만든다. urgent는 그냥 넘어가면 안 되는 내용이다(Cursor는 이것만 메시지로 낸다)
-function describe(results, state, extra) {
+function describe(results, state, extra, fixing = []) {
   const lines = [];
   let urgent = 0;
   const important = (m) => {
@@ -1176,7 +1201,11 @@ function describe(results, state, extra) {
     if (r.kind === 'ask') important(`${r.file}: ${r.reason} 뷰어·편집기를 넣지 않았습니다. 넣으려면 ${ensureLine(r)}`);
     if (r.note && r.kind !== 'skip') important(r.note);
     (res?.notices || []).forEach(important);
-    const warnings = [...new Set(res?.warnings || [])];
+    let warnings = [...new Set(res?.warnings || [])];
+    if (fixing.includes(r.file)) {
+      warnings = warnings.filter((w) => !OVERFLOW.test(w));
+      lines.push(`${r.file}: 쪽 넘침을 고치도록 모델에게 돌려보냈습니다`);
+    }
     warnings.slice(0, WARNINGS_PER_FILE).forEach((w) => important(`경고(${path.basename(r.file)}): ${w}`));
     if (warnings.length > WARNINGS_PER_FILE) important(`경고(${path.basename(r.file)}): 외 ${warnings.length - WARNINGS_PER_FILE}건`);
     const c6 = res?.c6;
@@ -1190,7 +1219,7 @@ function describe(results, state, extra) {
   return {lines, urgent};
 }
 
-export async function runStop(state, cwd) {
+export async function runStop(state, cwd, opts = {}) {
   const began = Date.now();
   const base = state.start ?? began;
   // 훑을 구간: 이번 턴(시작부터 지금까지)과, 끝날 때 훅이 돌지 못한 지난 턴들(시작부터 마지막 도구 사용까지).
@@ -1330,9 +1359,11 @@ export async function runStop(state, cwd) {
     }
   }
   if (pending.length) extra.push(`시간이 모자라 다음 턴 끝에 다시 봅니다: ${pending.slice(0, SKIP_NOTES_MAX).join(', ')}${pending.length > SKIP_NOTES_MAX ? ` 외 ${pending.length - SKIP_NOTES_MAX}개` : ''}`);
-  const {lines, urgent} = describe(results, state, extra);
+  // 돌려보낼 길이 있을 때만(fixable) 넘침을 모델에게 맡긴다. 세션에서 이미 돌려보낸 파일은 사람에게 경고만 한다
+  const overflows = opts.fixable ? overflowsOf(results, state.fixed || []) : [];
+  const {lines, urgent} = describe(results, state, extra, overflows.map((o) => o.file));
   const asks = results.filter((r) => r.kind === 'ask');
-  return {results, lines, urgent, pending, handled, asks, failed: results.filter((r) => r.kind === 'error' || r.result?.c6?.status === 'fail')};
+  return {results, lines, urgent, pending, handled, asks, overflows, failed: results.filter((r) => r.kind === 'error' || r.result?.c6?.status === 'fail')};
 }
 
 export async function hook(agent, event) {
@@ -1398,9 +1429,11 @@ export async function hook(agent, event) {
       }
       const s = loaded || {start: Date.now() - 600000, paths: []};
       const cwd = s.cwd || cwdOf(input);
-      const {lines, urgent, failed, pending, handled, asks} = await runStop(s, cwd);
-      // 물은 파일과 요청의 성격은 세션 동안 이어 간다
-      const keep = {...(s.intent ? {intent: s.intent} : {}), asked: [...new Set([...(s.asked || []), ...asks.map((r) => r.file)])].slice(-50)};
+      // 넘침을 모델에게 돌려보낼 수 있는 때: 끝(stop)이고, 이미 훅 때문에 이어 가는 중이 아닐 때. Cursor CLI의 end는 길이 없다
+      const fixable = event === 'stop' && !input.stop_hook_active;
+      const {lines, urgent, failed, pending, handled, asks, overflows} = await runStop(s, cwd, {fixable});
+      // 물은 파일, 넘침을 돌려보낸 파일과 요청의 성격은 세션 동안 이어 간다
+      const keep = {...(s.intent ? {intent: s.intent} : {}), asked: [...new Set([...(s.asked || []), ...asks.map((r) => r.file)])].slice(-50), fixed: [...new Set([...(s.fixed || []), ...overflows.map((o) => o.file)])].slice(-50)};
       // 모두 처리한 뒤에야 기준 시각을 옮긴다. 처리 못 한 파일이 있으면 그대로 두어 다음에 다시 찾는다
       store(f, pending.length ? {...s, ...keep, cwd, open: false, gaps: [], paths: pending, unknown: [], maybe: [], notes: [], done: {...s.done, ...handled}} : {start: Date.now(), turnAt: s.turnAt, cwd, open: false, active: false, paths: [], done: handled, ...keep});
       if (lines.length) note(lines.join(' / '));
@@ -1411,17 +1444,19 @@ export async function hook(agent, event) {
       // 묻는 파일은 모델에게 넘겨 사용자에게 묻게 한다(Claude Code·Codex는 decision:block, Cursor는 followup_message).
       // 이미 훅 때문에 이어 가는 중이면(stop_hook_active) 다시 막지 않고 사용자에게 알리기만 한다
       const ask = asks.length && !input.stop_hook_active;
-      const other = ask ? lines.filter((l) => !asks.some((r) => l.startsWith(`${r.file}: `))) : lines;
+      const fix = overflows.length > 0;
+      const other = ask ? lines.filter((l) => !asks.some((r) => l.startsWith(`${r.file}: ${r.reason}`))) : lines;
+      const reason = [ask ? askReason(asks) : '', fix ? overflowReason(overflows) : ''].filter(Boolean).join('\n\n');
       const message = other.length ? 'html-doc-kit: ' + other.join('\n') : '';
       if (agent === 'cursor') {
         // Cursor는 끝날 때 사용자에게 바로 보여 줄 길이 없어 모델을 거쳐 전한다. 평범한 완료는 조용히 넘긴다
         const tell = message && (urgent || failed.length) ? `${message}\n위 내용을 사용자에게 그대로 알려 주세요. 파일을 직접 고치지 마세요.` : '';
-        const parts = [tell, ask ? askReason(asks) : ''].filter(Boolean);
+        const parts = [tell, reason].filter(Boolean);
         process.stdout.write(parts.length ? JSON.stringify({followup_message: parts.join('\n')}) : '{}');
         return;
       }
-      if (ask || message) {
-        process.stdout.write(JSON.stringify({...(ask ? {decision: 'block', reason: askReason(asks)} : {}), ...(message ? {systemMessage: message} : {})}));
+      if (reason || message) {
+        process.stdout.write(JSON.stringify({...(reason ? {decision: 'block', reason} : {}), ...(message ? {systemMessage: message} : {})}));
         return;
       }
     }
