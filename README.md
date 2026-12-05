@@ -14,13 +14,9 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 
 [바로 시작](#5분-시작) · [사용 예시](#이렇게-씁니다-초간단-3단계) · [결과물과 예시 문서](#결과물은-이렇게-생겼습니다) · [문서](#문서)
 
-<a href="docs/media/html-doc-kit-launch.mp4"><img src="docs/media/launch-preview.gif" width="800" alt="html-doc-kit 21초 소개: 키트 없는 HTML은 눌러도 안 고쳐짐, 키트를 넣은 문서는 눌러서 고치고 ⌘S로 저장, ⌘F로 모든 쪽 찾기, 링크로 건너갔다 돌아가기, 예시 문서 3종"></a>
+https://github.com/user-attachments/assets/296cbfc6-51db-434e-8e7b-6471c58b9ccd
 
-<sub>21초 소개 영상 · 미리보기는 소리 없이 저절로 돕니다 · 눌러서 음악이 있는 영상 보기</sub>
-
-<a href="docs/media/html-doc-kit-features.mp4"><img src="docs/media/features-poster.jpg" width="400" alt="기능 소개 영상 표지: html-doc-kit, HTML 문서에 뷰어와 편집기를 항상 넣어 주는 스킬"></a>
-
-<sub><b>기능 소개 영상(1분 33초, 내레이션·자막)</b><br>요청하면 키트가 입힘 → 눌러서 고치고 ⌘S 저장 → 서식 막대 → ⌘F 모든 쪽 찾기 → 링크와 돌아가기 → 장표 발표·인쇄 → 장표·A4·마크다운 → 지침을 어겨도 훅이 고침 → 예시 문서 3종</sub>
+<sub><b>소개 영상(1분 33초, 내레이션·자막)</b><br>요청하면 키트가 입힘 → 눌러서 고치고 ⌘S 저장 → 서식 막대 → ⌘F 모든 쪽 찾기 → 링크와 돌아가기 → 장표 발표·인쇄 → 장표·A4·마크다운 → 지침을 어겨도 훅이 고침 → 예시 문서 3종</sub>
 
 </div>
 
