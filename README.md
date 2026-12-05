@@ -8,7 +8,7 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 ![Node 22+](https://img.shields.io/badge/Node-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![에이전트](https://img.shields.io/badge/에이전트-Claude%20Code·Codex·Cursor-5E35B1)
 ![출력](https://img.shields.io/badge/출력-HTML%20한%20파일-267A68)
-![키트](https://img.shields.io/badge/키트-1.8.0-2563EB)
+![키트](https://img.shields.io/badge/키트-1.8.1-2563EB)
 ![확인](https://img.shields.io/badge/확인-macOS·Windows-6B7280)
 [![License: MIT](https://img.shields.io/badge/License-MIT-EAB308)](LICENSE)
 
@@ -238,6 +238,7 @@ node skill/html-doc-kit/scripts/doc-kit.mjs check 결과.html   # -> 종료 코�
 - **고치는 근거는 둘뿐** — 에이전트가 그 경로에 썼다는 직접 증거(도구의 파일 경로, 셸 명령의 쓰기 대상)가 있거나, 쓰기가 있었던 턴에 작업 폴더에서 바뀐 파일일 때만 고칩니다. 그 밖은 `확인 필요`로 알리기만 합니다.
 - **문서 요청으로 만든 평범한 HTML** — 제자리에서 입히고, 원본은 `.doc-kit/backup/`에 둡니다. 문서인지는 요청 글(보고서·장표·회의록 같은 낱말)로 가늠합니다.
 - **애매하거나 프로그램인 HTML** — 그냥 "HTML로 만들어줘", 게임·계산기·웹앱 요청, 자체 스크립트가 있는 파일은 건드리지 않고(사본도 만들지 않고) 에이전트가 "뷰어·편집기를 넣을까요?"라고 묻게 합니다. 원하면 그때 넣고, 한 세션에서 같은 파일을 두 번 묻지 않습니다.
+- **장표·A4의 쪽 넘침** — 쪽 크기가 정해진 문서에서 내용이 넘쳐 아래가 잘리면, 끝날 때 모델에게 돌려보내 내용을 지우지 않고 새 쪽으로 나누게 합니다. 한 파일은 한 세션에 한 번만 돌려보냅니다.
 - **건드리지 않는 곳** — 웹앱·웹사이트 프로젝트의 앱 폴더, 템플릿 파일, git이 무시하는 파일, 바탕화면·다운로드·문서 폴더(직접 쓴 증거가 없을 때), `.doc-kit.json`의 `exclude`, `<meta name="doc-kit" content="off">`가 든 파일. 모두 이유를 알립니다.
 
 상세: [`docs/HOOKS.md`](docs/HOOKS.md)
@@ -250,7 +251,7 @@ node skill/html-doc-kit/scripts/doc-kit.mjs check 결과.html   # -> 종료 코�
 
 - **작업 폴더 밖·점 폴더** — 스크립트가 안에서 정한 경로에 쓴 HTML은 찾지 못할 수 있습니다.
 - **코드 프로젝트의 앱 폴더** — `build/`, `dist/`, `public/`에 생긴 HTML은 문서여도 알리기만 합니다. 문서이면 `ensure`를 직접 실행하세요.
-- **Cursor CLI `-p`(print) 실행** — 끝날 때 결과를 화면에 보여 주지 못하고 `~/.doc-kit/hook.log`에만 남깁니다. 예전에 설치했으면 `install`을 다시 실행하세요.
+- **Cursor CLI `-p`(print) 실행** — 끝날 때 결과를 화면에 보여 주지 못하고 `~/.doc-kit/hook.log`에만 남깁니다. 쪽 넘침도 모델에게 돌려보내지 못해 남을 수 있습니다(대화형 Cursor는 돌려보냅니다). 예전에 설치했으면 `install`을 다시 실행하세요.
 - **Cursor CLI 전역 지침** — 작업 폴더가 홈 밖(`/tmp`, 외장 디스크 등)이면 전역 지침이 빠집니다. 스킬과 훅은 그대로 돕니다.
 - **모델이 파일을 쓰지 않을 때** — 되묻기만 하거나 대화창에 HTML을 출력하면 고칠 파일이 없어 키트가 들어가지 않습니다.
 - **다른 포맷 변환** — PDF·HWPX·DOCX·PPTX를 고칠 수 있는 HTML로 바꾸는 기능은 지원하지 않습니다.

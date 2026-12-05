@@ -33,13 +33,15 @@
 - `requirements.txt`, `pyproject.toml`, `setup.py`, `go.mod`, `Cargo.toml`, `pom.xml`, `build.gradle`, `mix.exs`, `composer.json`, `Gemfile`만 있는 저장소의 평범한 보고서: 일반 문서처럼 제자리에서 입힙니다. 이 파일의 의존성 선언 자리에 서버 웹 프레임워크(flask, django, fastapi, rails, sinatra, laravel, spring-boot, gin, axum, phoenix 등)가 있으면 앱 폴더(`templates/`, `static/`, `views/` 등) 안은 건드리지 않고 알리며, 그 밖의 HTML은 원본을 두고 넣을지 묻습니다. 이름은 의존성을 적는 자리에서만 찾습니다: requirements는 줄 첫머리 패키지 이름, `pyproject.toml`은 `dependencies`·`optional-dependencies` 배열(Poetry는 `[tool.poetry.dependencies]` 키), `Cargo.toml`은 `[dependencies]` 표의 키, `Gemfile`은 `gem '이름'`, `go.mod`는 `require` 경로, `composer.json`은 `require` 키, `pom.xml`·`build.gradle`은 `artifactId`·의존성 좌표·플러그인 id, `mix.exs`는 deps. 설명·주석에 나온 낱말(`description = "Generate a poem"` 등)은 신호가 아닙니다. jinja2, tornado, sphinx, markupsafe, jupyter, jekyll, 그리고 대개 HTTP 클라이언트로 쓰는 aiohttp는 웹앱 신호가 아닙니다. Sphinx `conf.py`도 코드 프로젝트 신호로만 보고 출력 폴더 `_build/`만 뺍니다.
 - 건드리지 않음(모두 이유를 알림): 웹 프레임워크·웹 서버·빌드 설정(`package.json`의 웹 의존성, 빌드 설정 파일 등)이 있는 프로젝트, 위 프로젝트 파일 속 서버 웹 프레임워크가 있는 프로젝트의 앱 폴더, 코드 프로젝트(`package.json`이나 위 언어 프로젝트 파일이 있는 곳) 안의 `src/`, `public/`, `dist/`, `build/`, `static/`, `views/`, `templates/`, `partials/`, `emails/`, `site/`, `_build/`, `_site/` 등, `node_modules/`·`coverage/` 같은 의존성·리포트 폴더, 템플릿 지시문(`{% %}`, `<% %>`, `{{#...}}`)이 있는 파일(`pre`·`code`·`textarea`·`script`·`style` 안의 예시는 지시문으로 보지 않음), git이 무시하는 파일(스캔으로 찾은 경우), `.doc-kit.json`의 `exclude`, `<meta name="doc-kit" content="off">`. 프로젝트 위쪽은 `.git`이 없으면 작업 폴더까지만 봅니다.
 - `{{회사명}}` 같은 빈칸 표시와 CSS의 `{{`는 템플릿으로 보지 않습니다. `out/`, `target/`, `vendor/`도 앱 신호가 아닙니다. 프로젝트 신호가 없는 평범한 폴더에서는 `emails/`, `site/`, `public/`, `templates/` 같은 이름도 문서 폴더로 봅니다.
-- `.doc-kit/` 안의 본문 파일은 건드리지 않습니다. 그 밖의 곳에 있는 본문 파일과 고친 뒤 되돌리지 않은 본문은 `apply`가 필요하다고 알립니다.
+- `.doc-kit/` 안의 본문 파일은 건드리지 않습니다. 그 밖의 곳에 있는 본문 파일과 고친 뒤 되돌리지 않은 본문은 `apply`가 필요하다고 알립니다. 본문 파일이 완성 파일보다 새로워도 완성 파일에서 다시 꺼낸 내용과 같으면(`apply` 뒤에 다시 `extract`만 한 경우) 알리지 않습니다.
 
 `exclude`는 경로와 글롭을 받습니다. 슬래시 없는 글롭은 폴더 깊이와 상관없이 이름에 맞춥니다.
 
 ```json
 {"exclude": ["drafts/", "out2/**", "*.tmpl.html"]}
 ```
+
+장표·A4처럼 쪽 크기가 정해진 문서에서 브라우저 시험이 "N쪽 내용이 쪽 높이를 …px 넘습니다"를 내면, 넘친 아래가 잘려 보이지 않으므로 끝날 때 모델에게 돌려보냅니다(1.8.1). Claude Code·Codex는 `decision: block`, Cursor는 `followup_message`로 넘긴 쪽과 높이, 고치는 순서(`extract` → 넘친 쪽의 `<section data-page>`를 둘로 나누기 → `apply` → `check`)를 넘기고 "내용을 지우거나 줄이지 말라"고 적습니다. 사용자에게는 돌려보냈다는 한 줄만 보입니다. 이미 훅 때문에 이어 가는 중(`stop_hook_active`)이면 다시 막지 않고 경고만 알리고, 한 세션에서 같은 파일은 한 번만 돌려보냅니다. Codex는 샌드박스 안에서 브라우저를 띄우지 못해 스스로 넘침을 보지 못하지만, 훅은 샌드박스 밖에서 돌아 넘침을 잡습니다.
 
 브라우저 시험을 돌리지 못했거나, 경고가 있거나, 스타일을 버렸으면 끝날 때 함께 알립니다. Cursor는 끝날 때 사용자에게 바로 보여 줄 길이 없어 평범한 완료 외의 내용을 모델을 거쳐(`followup_message`) 전합니다. 실제로 어떻게 보이는지는 실측 전입니다.
 
@@ -56,6 +58,6 @@
 - 코드 프로젝트의 `build/`, `dist/`, `public/` 같은 앱 폴더에 생긴 HTML은 문서여도 제외하고 알리기만 합니다. 문서이면 `ensure`를 직접 실행하세요.
 - 쓰기 도구나 쓰기 명령 없이 바뀐 작업 폴더 HTML(설치한 훅이 잡지 못하는 도구로 쓴 경우 포함)은 고치지 않고 알리기만 합니다.
 - 스캔 상한(항목 20000개, 깊이 12단계)을 넘는 곳은 알리기만 합니다.
-- Cursor CLI의 `-p`(print) 실행에서는 `beforeSubmitPrompt`·`stop` 훅이 오지 않습니다(Cursor가 인정한 알려진 차이). 그래서 설치는 Cursor에 `sessionStart`(기준 시각)와 `sessionEnd`(끝날 때와 같은 복구)도 겁니다. `sessionEnd`의 결과는 모델이나 사용자에게 전할 길이 없어 `~/.doc-kit/hook.log`에만 남습니다. 대화형에서는 `stop`이 이미 처리했으면 `sessionEnd`는 아무것도 하지 않습니다. 저장 직후(`afterFileEdit`)에 바로 입히지는 않습니다. 같은 턴에 모델이 그 파일을 이어 고치다 실패하는 일을 막기 위해서입니다. 예전에 설치했으면 `install`을 다시 실행하세요(`doctor`가 `없음: sessionStart, sessionEnd`로 알립니다).
+- Cursor CLI의 `-p`(print) 실행에서는 `beforeSubmitPrompt`·`stop` 훅이 오지 않습니다(Cursor가 인정한 알려진 차이). 그래서 설치는 Cursor에 `sessionStart`(기준 시각)와 `sessionEnd`(끝날 때와 같은 복구)도 겁니다. `sessionEnd`의 결과는 모델이나 사용자에게 전할 길이 없어 `~/.doc-kit/hook.log`에만 남습니다. 그래서 쪽 넘침도 모델에게 돌려보내지 못합니다. 대화형에서는 `stop`이 이미 처리했으면 `sessionEnd`는 아무것도 하지 않습니다. 저장 직후(`afterFileEdit`)에 바로 입히지는 않습니다. 같은 턴에 모델이 그 파일을 이어 고치다 실패하는 일을 막기 위해서입니다. 예전에 설치했으면 `install`을 다시 실행하세요(`doctor`가 `없음: sessionStart, sessionEnd`로 알립니다).
 - Cursor CLI는 `~/.cursor/rules`를 따로 읽지 않고 작업 폴더에서 위로 올라가며 `.cursor/rules`를 찾습니다. 그래서 작업 폴더가 홈 밖(`/tmp`, 외장 디스크 등)이면 전역 지침이 빠집니다. 스킬(`~/.agents/skills`)과 훅은 그대로 돕니다.
 - Cursor CLI는 승인 목록 밖의 셸 명령을 거절하므로 모델이 `build`·`check`를 실행하지 못할 수 있습니다. 이때 모델이 HTML 파일을 직접 쓰면 `sessionEnd` 훅이 키트를 넣습니다. 모델이 파일을 쓰지 않고 되묻거나(사용자 환경의 다른 스킬, 예: 설계부터 묻는 스킬) 대화창에 HTML을 출력하면 훅도 고칠 파일이 없어 키트가 들어가지 않습니다.
