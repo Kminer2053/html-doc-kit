@@ -8,7 +8,7 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 ![Node 22+](https://img.shields.io/badge/Node-22%2B-339933?logo=nodedotjs&logoColor=white)
 ![에이전트](https://img.shields.io/badge/에이전트-Claude%20Code·Codex·Cursor-5E35B1)
 ![출력](https://img.shields.io/badge/출력-HTML%20한%20파일-267A68)
-![키트](https://img.shields.io/badge/키트-1.8.1-2563EB)
+![키트](https://img.shields.io/badge/키트-1.9.0-2563EB)
 ![확인](https://img.shields.io/badge/확인-macOS·Windows-6B7280)
 [![License: MIT](https://img.shields.io/badge/License-MIT-EAB308)](LICENSE)
 
@@ -109,6 +109,19 @@ https://github.com/user-attachments/assets/296cbfc6-51db-434e-8e7b-6471c58b9ccd
 | **편집기** | 모든 글자와 표 칸 고치기 · 편집 켜고 끄기(E) · 서식 막대(굵게, 크기, 색, 지우기) · 발표 메모 고치기 · 그림 바꾸기와 끌어서 옮기기 · 넘침 경고 |
 | **저장** | Chrome·Edge는 처음 고른 파일에 이어서 덮어쓰고, 파일이 밖에서 바뀌었으면 먼저 묻습니다. 그 밖의 브라우저는 내려받기로 저장합니다. 저장하지 않고 닫으면 고친 본문과 메모를 임시 저장에서 되살립니다. 새로 친 글자가 담긴 글꼴에 없으면 저장 전에 묻고, 고르면 그 글자가 든 글꼴 조각만 받아 담습니다 |
 | **쪽 형태** | `slide`, `a4`, `a4-landscape`, `auto` |
+| **의사결정 보고서** | 결정을 받는 공공기관 보고서일 때만 켜집니다. 화면형·서면형 전환, 배지(각안 비교, 바꿔 보기, 설명, 근거, 붙임), 자동 보고, 결정 기록, PDF·한글 파일 저장 |
+
+### 결정을 받는 보고서
+
+"2안으로 할지 결재받을 한 장짜리 보고서 만들어줘"처럼 **결정을 받으려고 올리는 보고서**를 시키면 익숙한 공공기관 보고서 모양 그대로 나오고, 필요할 때만 설명이 열립니다.
+
+- **배지를 누르면** 옆 화면에서 막대가 솟거나 기간이 어긋나는 그림과 함께 설명이 나옵니다. `바꿔 보기`에서는 단가나 희망률을 움직여 결론이 어디서 뒤집히는지 봅니다. 평소에는 보고서만 보입니다.
+- **자동 보고**는 처음부터 끝까지 이어 설명합니다. 커서가 읽는 자리를 짚고 자막이 함께 나오며, 누르거나 스크롤하면 멈춥니다.
+- **서면**을 누르면 개조식 문장이 인쇄용 문장으로 바뀝니다. 둘 다 PDF와 한글 파일(HWPX)로 저장합니다.
+- **숫자를 대조합니다.** 화면 문장, 서면 문장, 표, 설명 대본의 숫자가 서로 다르면 만들어지지 않습니다.
+- **목소리**는 여는 사람 PC의 목소리가 기본입니다. 인터넷으로 글을 보내 읽는 목소리는 쓰지 않고, PC에 한국어 목소리가 없으면 자막으로 나옵니다. 직접 녹음한 파일이나 타입캐스트 음성을 문서에 담을 수도 있습니다. 타입캐스트를 쓰면 설명 대본이 인터넷으로 나가므로 `--agree`를 붙여야 합니다.
+
+원고 규격은 [`decision-report.md`](skill/html-doc-kit/references/decision-report.md)에 있습니다. 회의록이나 일반 보고서는 전과 똑같이 만들어집니다.
 
 버전마다 바뀐 것은 [릴리스 노트](https://github.com/Kminer2053/html-doc-kit/releases)에 있습니다.
 
@@ -210,6 +223,9 @@ check <파일.html>                    완성 여부 판정. 0 완성, 1 미완�
 extract <파일.html> [-o 본문.html]   완성 파일에서 본문만 꺼냅니다(기본 위치 .doc-kit/)
 apply <본문.html> <파일.html> [--shrink]  고친 본문을 완성 파일로 되돌립니다. 쪽을 일부러 줄였으면 --shrink
 upgrade <파일.html>                  키트를 최신으로 바꿉니다
+voice <보고서.html>                  의사결정 보고서에 담긴 목소리를 보여 줍니다
+      --voice 이름 [--agree]         타입캐스트로 합성해 담습니다(환경변수 TYPECAST_API_KEY)
+      --script 폴더 | --from 폴더    읽을 글을 내주고, 녹음한 파일을 담습니다
 install | uninstall | doctor         에이전트 설치·제거·점검(--home 경로, --agents claude,codex,cursor)
 update                               새 버전이 있으면 받아 다시 설치합니다
 공통: --no-browser 브라우저 시험 생략
@@ -223,7 +239,7 @@ node skill/html-doc-kit/scripts/doc-kit.mjs build 본문.md -o 결과.html --typ
 node skill/html-doc-kit/scripts/doc-kit.mjs check 결과.html   # -> 종료 코드 0이면 완성
 ```
 
-본문 표기법은 [`skill/html-doc-kit/references/input.md`](skill/html-doc-kit/references/input.md)에 있습니다.
+본문 표기법은 [`input.md`](skill/html-doc-kit/references/input.md)에, 의사결정 보고서의 원고 규격은 [`decision-report.md`](skill/html-doc-kit/references/decision-report.md)에 있습니다.
 
 ---
 
@@ -291,11 +307,12 @@ node skill/html-doc-kit/scripts/doc-kit.mjs check 결과.html   # -> 종료 코�
 html-doc-kit/
 ├── skill/html-doc-kit/        # 설치되는 스킬 (실행에 필요한 것 전부)
 │   ├── SKILL.md               # 에이전트가 읽는 지침
-│   ├── references/input.md    # 본문 표기법
+│   ├── references/            # 본문 표기법(input.md), 의사결정 보고서 원고 규격(decision-report.md)
 │   ├── scripts/doc-kit.mjs    # 빌드된 단일 실행 파일
-│   └── assets/                # 내장 글꼴(OFL.txt)·글자 자르기(HARFBUZZ-LICENSE.txt) 라이선스
+│   └── assets/                # 내장 글꼴(OFL.txt)·글자 자르기(HARFBUZZ-LICENSE.txt)·한글 파일(HWPX-LICENSE.txt) 라이선스
 ├── src/
 │   ├── kit/                   # 뷰어·편집기 코드와 글꼴, 버전별 해시
+│   ├── report/                # 의사결정 보고서(원고 해석, 조판, 도식, 자동 보고, 한글 파일)
 │   └── cli/                   # 명령·설치·훅
 ├── test/                      # 회귀·편집기·복구 시험, 에이전트 실측
 ├── reference/                 # 회귀 목록
@@ -332,6 +349,7 @@ npm test        # 전체 시험(수십 분)
 | **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)** | 버전 올리기와 릴리스 절차 |
 | **[test/probe/RESULTS.md](test/probe/RESULTS.md)** | 세 에이전트 실측 |
 | **[skill/html-doc-kit/references/input.md](skill/html-doc-kit/references/input.md)** | 본문 표기법 |
+| **[skill/html-doc-kit/references/decision-report.md](skill/html-doc-kit/references/decision-report.md)** | 의사결정 보고서 원고 규격 |
 
 ---
 
@@ -339,7 +357,7 @@ npm test        # 전체 시험(수십 분)
 
 발표 장표용 뷰어·편집기에서 출발해 분리한 스킬입니다. 기여는 언제든 환영합니다. 이슈나 PR을 열어 주세요.
 
-[MIT License](LICENSE)로 배포합니다. 내장 글꼴(Noto Sans CJK KR 부분 집합, 설치 이름 DocKit Sans KR)은 SIL Open Font License 1.1을 따르며 전문은 [`skill/html-doc-kit/assets/OFL.txt`](skill/html-doc-kit/assets/OFL.txt)에 있습니다. 문서에 쓴 글자만 잘라 담는 데는 [harfbuzzjs](https://github.com/harfbuzz/harfbuzzjs)(MIT)와 그 안의 [HarfBuzz](https://github.com/harfbuzz/harfbuzz)(Old MIT)를 쓰며 고지는 [`skill/html-doc-kit/assets/HARFBUZZ-LICENSE.txt`](skill/html-doc-kit/assets/HARFBUZZ-LICENSE.txt)에 있습니다.
+[MIT License](LICENSE)로 배포합니다. 내장 글꼴(Noto Sans CJK KR 부분 집합, 설치 이름 DocKit Sans KR)은 SIL Open Font License 1.1을 따르며 전문은 [`skill/html-doc-kit/assets/OFL.txt`](skill/html-doc-kit/assets/OFL.txt)에 있습니다. 문서에 쓴 글자만 잘라 담는 데는 [harfbuzzjs](https://github.com/harfbuzz/harfbuzzjs)(MIT)와 그 안의 [HarfBuzz](https://github.com/harfbuzz/harfbuzz)(Old MIT)를 쓰며 고지는 [`skill/html-doc-kit/assets/HARFBUZZ-LICENSE.txt`](skill/html-doc-kit/assets/HARFBUZZ-LICENSE.txt)에 있습니다. 의사결정 보고서를 한글 파일로 저장하는 부분은 [kordoc](https://github.com/chrisryugj/kordoc)(MIT, 일부 Apache-2.0에서 유래)과 [JSZip](https://github.com/Stuk/jszip)(MIT)이며, 함께 들어가는 라이브러리의 고지는 [`skill/html-doc-kit/assets/HWPX-LICENSE.txt`](skill/html-doc-kit/assets/HWPX-LICENSE.txt)에 모았습니다.
 
 실행 파일에는 [parse5](https://github.com/inikulin/parse5), [marked](https://github.com/markedjs/marked), [marked-alert](https://github.com/bent10/marked-extensions), [marked-footnote](https://github.com/bent10/marked-extensions)(모두 MIT)가 묶여 들어갑니다. 마크다운 기본 모양은 [github-markdown-css](https://github.com/sindresorhus/github-markdown-css)와 [Tailwind Typography](https://github.com/tailwindlabs/tailwindcss-typography)의 간격·표 처리, W3C [한국어 조판 요구사항](https://www.w3.org/International/klreq/)을 참고했습니다(코드는 가져오지 않음).
 

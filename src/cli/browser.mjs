@@ -174,6 +174,8 @@ async function openChrome(chrome) {
 // 색과 가림은 확실할 때만 안 보이는 것으로 친다(틀리게 판정하면 멀쩡한 문서의 스타일을 버리게 된다)
 const VISIBLE = `(()=>{
   const out=[];const warnings=[];
+  // 보고서는 화면용과 서면용 쪽이 함께 있어 보기마다 1쪽부터 센다
+  const label=(i)=>{const v=pages[i].dataset.dkView;if(!v)return (i+1)+'쪽';return (v==='paper'?'서면 ':'화면 ')+pages.slice(0,i+1).filter(p=>p.dataset.dkView===v).length+'쪽'};
   const pages=[...document.querySelectorAll('#dk-document > .dk-page')];
   const view=document.querySelector('#dk-viewport');
   const rgba=(s)=>{const m=/^rgba?\\(([^)]+)\\)/.exec(s);if(!m)return null;const v=m[1].split(/[\\s,\\/]+/).filter(Boolean).map(parseFloat);return {r:v[0],g:v[1],b:v[2],a:v.length>3?v[3]:1}};
@@ -258,26 +260,59 @@ const VISIBLE = `(()=>{
     });
     const shown=media.filter(m=>{const r=m.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(m).visibility==='visible'&&opacity(m,p)>=0.05});
     const blank=media.length>0&&!shown.length&&!seen;
-    if(media.length&&!shown.length&&seen)warnings.push((i+1)+'쪽 그림이 보이지 않습니다');
-    out.push({page:i+1,all,seen,sampled,covered,blank});
-    if(fixed&&inner.scrollHeight>inner.clientHeight+2)warnings.push((i+1)+'쪽 내용이 쪽 높이를 '+(inner.scrollHeight-inner.clientHeight)+'px 넘습니다');
-    else if(below)warnings.push((i+1)+'쪽 내용이 쪽 아래로 넘칩니다');
-    if(!fixed&&inner.scrollWidth>inner.clientWidth+2)warnings.push((i+1)+'쪽 내용이 쪽 폭을 '+(inner.scrollWidth-inner.clientWidth)+'px 넘습니다');
-    if(!all&&!p.querySelector('img,svg,table'))warnings.push((i+1)+'쪽이 비어 있습니다');
-    p.querySelectorAll('img').forEach(im=>{if(im.complete&&!im.naturalWidth&&!/^https?:/.test(im.src))warnings.push((i+1)+'쪽 그림을 읽지 못했습니다')});
+    if(media.length&&!shown.length&&seen)warnings.push(label(i)+' 그림이 보이지 않습니다');
+    out.push({page:label(i),all,seen,sampled,covered,blank});
+    if(fixed&&inner.scrollHeight>inner.clientHeight+2)warnings.push(label(i)+' 내용이 쪽 높이를 '+(inner.scrollHeight-inner.clientHeight)+'px 넘습니다');
+    else if(below)warnings.push(label(i)+' 내용이 쪽 아래로 넘칩니다');
+    if(!fixed&&inner.scrollWidth>inner.clientWidth+2)warnings.push(label(i)+' 내용이 쪽 폭을 '+(inner.scrollWidth-inner.clientWidth)+'px 넘습니다');
+    if(!all&&!p.querySelector('img,svg,table'))warnings.push(label(i)+'이 비어 있습니다');
+    p.querySelectorAll('img').forEach(im=>{if(im.complete&&!im.naturalWidth&&!/^https?:/.test(im.src))warnings.push(label(i)+' 그림을 읽지 못했습니다')});
   });
   dkKit.go(0);
   return {out,warnings};
 })()`;
 
+// 보고서(1.9.0): 설명 조각마다 가운데와 끝 모습을 그려 보고, 인쇄하면 한 장을 넘는 쪽을 잰다
+const REPORT = `(()=>{
+  if(!window.dkReport)return null;
+  const r=dkReport;const bad=[],late=[];
+  r.model.cues.forEach((c)=>{
+    try{
+      r.open('badge',[c.id],-1,c.title);
+      for(const k of [0.5,1]){r.seek(0,c.dur*k);if(!document.querySelector('.r-film svg *'))(k<1?late:bad).push(c.id)}
+    }catch(e){bad.push(c.id+'('+e.message+')')}
+  });
+  r.close();dkKit.go(0);
+  const n=(i)=>dkKit.pages.slice(0,i+1).filter(p=>p.dataset.dkView==='screen').length;
+  return {bad:[...new Set(bad)],late:late.filter((x)=>!bad.includes(x)),over:r.overPrint().map((o)=>'화면 '+n(o.i)+'쪽 내용이 쪽 높이를 '+o.px+'px 넘습니다')};
+})()`;
+
 // 저장·편집·이동·메모 단추가 실제로 보이고 눌리는가
-const CONTROLS = `['dk-edit','dk-save','dk-next','dk-notes'].filter((id)=>{
+const CONTROLS = `(window.dkReport?['dk-edit','dk-save','dk-next','r-v-paper',...(dkReport.model.cues.some((c)=>!c.skip)?['r-auto']:[]),'r-exp']:['dk-edit','dk-save','dk-next','dk-notes']).filter((id)=>{
   const e=document.querySelector('#'+id);if(!e)return true;
   const r=e.getBoundingClientRect();if(!r.width||!r.height||getComputedStyle(e).visibility!=='visible')return true;
   let op=1;for(let x=e;x;x=x.parentElement)op*=parseFloat(getComputedStyle(x).opacity);if(op<0.05)return true;
   const t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
   return !t||!(t===e||e.contains(t));
 })`;
+
+// 녹음한 음성을 보고서에 맞춘다. 브라우저에서 직접 넣을 때와 같은 코드를 쓴다
+export async function decodeRecordings(file, list, name) {
+  const chrome = findChrome();
+  if (!chrome || typeof WebSocket === 'undefined') throw new Error('음성을 읽으려면 Chrome이 필요합니다. 브라우저로 보고서를 열어 목소리 > 직접 녹음한 음성 넣기를 쓰세요');
+  const b = await openChrome(chrome);
+  try {
+    if (!(await b.nav(file)) || !(await b.ev('!!window.dkReport'))) throw new Error('보고서를 열지 못했습니다');
+    const out = [];
+    for (const x of list) {
+      out.push(await b.ev(`(async()=>{const x=${JSON.stringify(x)};try{const c=dkReport.model.cues.find((c)=>c.id===x.id);const f=new File([Uint8Array.from(atob(x.b64),(c)=>c.charCodeAt(0))],x.name,{type:x.type});await dkReport.putAudio(c,f,${JSON.stringify(name)});return {id:x.id,voice:c.voice}}catch(e){return {id:x.id,error:e.message}}})()`));
+      out[out.length - 1].b64 = x.b64;
+    }
+    return out;
+  } finally {
+    await b.close().catch(() => {});
+  }
+}
 
 export async function browserCheck(file, {timeout = 45000} = {}) {
   const chrome = findChrome();
@@ -306,14 +341,22 @@ export async function browserCheck(file, {timeout = 45000} = {}) {
     if (broken.length) return fail(`조작 막대가 보이지 않거나 눌리지 않습니다: ${broken.join(', ')}`);
     const {out, warnings} = await b.ev(VISIBLE);
     const dark = out.filter((p) => (p.all >= 2 && p.seen / p.all < 0.5) || (p.sampled >= 2 && p.covered === p.sampled) || p.blank);
-    if (dark.length) return fail(`본문이 보이지 않는 쪽이 있습니다: ${dark.map((p) => p.page).join(', ')}쪽`, warnings);
-    const pages = await b.ev(`dkKit.state().pages`);
-    if (pages > 1) {
+    if (dark.length) return fail(`본문이 보이지 않는 쪽이 있습니다: ${dark.map((p) => p.page).join(', ')}`, warnings);
+    const rep = await b.ev(REPORT);
+    if (rep) {
+      if (rep.bad.length) return fail(`설명 화면을 그리지 못했습니다: ${rep.bad.join(', ')}`, warnings);
+      if (rep.late.length) return fail(`설명을 반쯤 읽을 때까지 화면이 비어 있습니다: ${rep.late.join(', ')}. 대본에서 그 조각의 첫 [!…]을 첫 문장 앞으로 옮기세요`, warnings);
+      if (b.errors.length) return fail(`스크립트 오류: ${b.errors[0]}`, warnings);
+      warnings.push(...rep.over);
+    }
+    const shown = await b.ev(`dkKit.state().shown`);
+    if (shown.length > 1) {
       await b.ev(`document.querySelector('#dk-next').click();1`);
-      if ((await b.ev(`dkKit.state().index`)) !== 1) return fail('쪽 이동이 되지 않습니다', warnings);
+      if ((await b.ev(`dkKit.state().index`)) !== shown[1]) return fail('쪽 이동이 되지 않습니다', warnings);
       await b.ev(`dkKit.go(0);1`);
     }
     // 글자 칸이 없는 문서(그림만 있음)는 메모 칸으로 시험한다
+    if (rep) await b.ev(`dkKit.setEditing(true);1`); // 보고서는 읽는 상태로 열린다
     await b.ev(`(()=>{const h=[...document.querySelectorAll('.dk-page.dk-active [data-dk-host]')].find(x=>x.getClientRects().length);if(h){h.focus();const r=document.createRange();r.selectNodeContents(h);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r);return 1}document.querySelector('#dk-notes').click();document.querySelector('#dk-note-text').focus();return 2})()`);
     await b.send('Input.insertText', {text: '시'});
     await sleep(60);

@@ -9,12 +9,14 @@ import {addClass, attr, bodyOf, byId, classes, delAttr, find, findAll, findOuter
 import {fixViewportUnits, scopeCss} from './css.mjs';
 import {BASE_CSS, FONT_LITE_CSS, KIT_CSS, KIT_JS, VERSION} from './assets.gen.mjs';
 import {fontCss} from './font.mjs';
+import {isReportSource, nearlyReport, readReport, REPORT_IDS, reportFromMarkdown, reportParts, reportText} from '../report/build.mjs';
 
 export const SIZES = {
   slide: {w: 1920, h: 1080},
   a4: {w: 794, h: 1123},
   'a4-landscape': {w: 1123, h: 794},
   auto: {w: 794, h: 0},
+  report: {w: 664, h: 0}, // 의사결정 보고서의 화면형 쪽(1.9.0)
 };
 const DROP = new Set(['script', 'iframe', 'object', 'embed', 'base', 'noscript', 'frame', 'frameset', 'applet']);
 const MIME = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.bmp': 'image/bmp', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf',
@@ -423,7 +425,7 @@ const pageSize = (p) => {
 };
 
 // plain: 기본 모양(base.css)을 쓸지. 정하지 않았으면 문서 스타일이 없을 때만 쓴다
-export function assemble({pages, css, docTitle, docId, rev, base, extraBook, plain: wantPlain, font}) {
+export function assemble({pages, css, docTitle, docId, rev, base, extraBook, plain: wantPlain, font, report}) {
   const lite = font === 'system';
   const sizes = new Map();
   const bookPages = [];
@@ -445,20 +447,21 @@ export function assemble({pages, css, docTitle, docId, rev, base, extraBook, pla
     const title = p.title || titleText(b) || `쪽 ${i + 1}`;
     bookPages.push({id: p.id || String(i + 1).padStart(2, '0'), title, notes: p.notes || '', key: p.key || '', ...(p.seconds ? {seconds: p.seconds} : {})});
     const style = `--dk-w:${size.w}px;${size.h ? `--dk-h:${size.h}px;` : ''}page:${named}`;
-    return `<section class="dk-page" id="dk-p${i + 1}" data-dk-size="${esc(size.name)}"${size.h ? ' data-dk-fixed=""' : ''} style="${style}"><div class="dk-page-inner">${inner(b)}</div></section>`;
+    return `<section class="dk-page" id="dk-p${i + 1}" data-dk-size="${esc(size.name)}"${size.h ? ' data-dk-fixed=""' : ''}${p.view ? ` data-dk-view="${esc(p.view)}"` : ''} style="${style}"><div class="dk-page-inner">${inner(b)}</div></section>`;
   });
   const title = docTitle || bookPages[0]?.title || '문서';
   const plain = wantPlain ?? !css.replace(/@font-face\s*\{[^}]*\}/gi, '').trim();
   const pageCss = [...sizes].map(([n, s]) => (s.h ? `@page ${n}{size:${s.w}px ${s.h}px;margin:0}` : `@page ${n}{size:A4;margin:0}`)).join('');
   const book = JSON.stringify({title, pages: bookPages, ...(extraBook || {})}).replace(/</g, '\\u003c');
+  const extra = report ? reportParts(report) : {style: '', data: '', code: '', text: ''};
   // 1.8.0: 문서에 쓴 글자만 담는다(본문, 쪽 제목·메모, 문서 스타일의 content 글자까지)
-  const fontText = lite ? '' : [title, sections.join('').replace(/<[^>]*>/g, ' ').replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(Number(d))).replace(/&nbsp;/g, '\u00a0'), JSON.stringify(bookPages), JSON.stringify(extraBook || {}), css, plain ? BASE_CSS : ''].join('\n');
+  const fontText = lite ? '' : [title, sections.join('').replace(/<[^>]*>/g, ' ').replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(Number(d))).replace(/&nbsp;/g, '\u00a0'), JSON.stringify(bookPages), JSON.stringify(extraBook || {}), css, plain ? BASE_CSS : '', extra.text].join('\n');
   return `<!doctype html>
 <html lang="ko" data-doc-kit="${VERSION}" data-doc-id="${esc(docId)}" data-doc-rev="${rev}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="doc-kit-version" content="${VERSION}">${lite ? '<meta name="doc-font" content="system">' : ''}<style id="dk-page-sizes">${pageCss}</style><style id="dk-doc-style">${css}</style></head>
 <body><div id="dk-workspace"><div id="dk-viewport"><main id="dk-document"${plain ? ' data-dk-plain=""' : ''}>${sections.join('')}</main></div></div>
-<script id="dk-book" type="application/json">${book}</script><script id="dk-base" type="application/json">${base || ''}</script>
-<style id="dk-base-style">${BASE_CSS}</style><style id="dk-kit-style">${KIT_CSS}</style><style id="dk-font-style">${lite ? FONT_LITE_CSS : fontCss(fontText)}</style><script id="dk-kit-code">${KIT_JS}</script>
+<script id="dk-book" type="application/json">${book}</script><script id="dk-base" type="application/json">${base || ''}</script>${extra.data}
+<style id="dk-base-style">${BASE_CSS}</style><style id="dk-kit-style">${KIT_CSS}</style>${extra.style}<style id="dk-font-style">${lite ? FONT_LITE_CSS : fontCss(fontText)}</style><script id="dk-kit-code">${KIT_JS}${extra.code}</script>
 </body></html>
 `;
 }
@@ -486,6 +489,10 @@ function restoreAssets(text, file) {
   });
 }
 export function readSourceText(source, baseDir, isMd, opts, warn) {
+  if (isMd && isReportSource(source)) return reportFromMarkdown(source, opts, warn);
+  // 보고서 원고의 앞머리가 어긋나면 일반 문서로 만들지 않고 까닭을 알린다
+  const near = isMd && nearlyReport(source);
+  if (near) throw new Error(near);
   if (isMd) return {...pagesFromMarkdown(source, baseDir, opts, warn), kit: null};
   if (byId(parse(source), 'dk-document')) return readKit(source, baseDir, opts, warn); // 본문 글자에 든 id= 는 키트가 아니다
   return {...pagesFromHtml(source, baseDir, opts, warn), kit: null};
@@ -496,6 +503,11 @@ export function readKit(source, baseDir, opts, warn) {
   const tree = parse(source);
   const docEl = byId(tree, 'dk-document');
   const root = htmlOf(tree);
+  if (byId(tree, 'dk-report-data') || byId(tree, 'dk-report-code')) {
+    const r = readReport(tree, warn);
+    if (r) return {...r, kit: {version: root ? attr(root, 'data-doc-kit') : null, id: root ? attr(root, 'data-doc-id') : null, rev: Number(root ? attr(root, 'data-doc-rev') : 0) || 0, base: ''}};
+    warn('보고서 자료가 없거나 깨져 설명 화면 없이 보통 문서로 만들었습니다. 원고가 있으면 build로 다시 만드세요');
+  }
   const bookEl = byId(tree, 'dk-book');
   let book = {};
   try {
@@ -511,9 +523,10 @@ export function readKit(source, baseDir, opts, warn) {
   const body = bodyOf(tree);
   // 키트 부품을 떼어 내고 남은 것이 내용이다
   // 부품을 겹쳐 넣은 파일도 있으므로 같은 id를 모두 뗀다
-  ['dk-book', 'dk-base', 'dk-base-style', 'dk-kit-style', 'dk-font-style', 'dk-kit-code', 'dk-page-sizes'].forEach((id) => {
+  ['dk-book', 'dk-base', 'dk-base-style', 'dk-kit-style', 'dk-font-style', 'dk-kit-code', 'dk-page-sizes', ...REPORT_IDS].forEach((id) => {
     findAll(tree, (c) => attr(c, 'id') === id).forEach(remove);
   });
+  findAll(tree, (c) => !!attr(c, 'data-dk-audio')).forEach(remove);
   if (styleEl) remove(styleEl);
   // head에 직접 넣은 <style>도 문서 스타일이다. 버리지 않고 옮긴다
   if (headOf(tree)) css += '\n' + sanitize(headOf(tree), baseDir, warn);
@@ -584,6 +597,7 @@ export function render(src, opts = {}) {
     extraBook: {...(src.kit?.extraBook || {}), ...(opts.minutes ? {minutes: opts.minutes} : {})},
     plain: opts.dropCss ? true : src.plain,
     font: src.font,
+    report: src.report,
   });
 }
 
@@ -592,6 +606,7 @@ const BIG_DATA = 1024; // 이보다 긴 base64 자료는 본문 파일에서 빼
 export function extractBody(source, warn, baseDir = '.') {
   if (!byId(parse(source), 'dk-document')) throw new Error('키트 파일이 아닙니다. 먼저 ensure를 실행하세요');
   const src = readKit(source, baseDir, {}, warn);
+  if (src.report) return {body: reportText(src.report), assets: [], md: true};
   const bits = src.pages.map((p) => {
     const a = [`data-page=""`, `data-dk-src=""`, `data-type="${esc(p.kind)}"`];
     if (p.w) a.push(`data-w="${p.w}"`);

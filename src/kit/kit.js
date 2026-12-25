@@ -36,6 +36,20 @@
   });
   book.pages.length = pages.length;
 
+  // 1.9.0 확장 자리: 의사결정 보고서 부품이 채운다. 일반 문서에서는 비어 있어 아래 갈래가 모두 지나간다
+  // fit(쪽, 폭, 높이) 배율 · strip(요소) 저장 전 걷기 · clean(복제본) 자료 쓰기 · text() 쪽 밖 글자 · draft()/restore(값) 임시 저장 · sure() 저장 전 물음 · status() 상태 글자 · suffix() 인쇄 이름
+  const ext = {};
+  // 보기: 쪽에 data-dk-view가 있으면 같은 보기의 쪽끼리만 넘긴다(보고서의 화면용·서면용). 없는 문서는 모든 쪽이 한 보기다
+  const viewOf = (p) => p.dataset.dkView || '';
+  let view = pages[0] ? viewOf(pages[0]) : '';
+  const inView = (i) => viewOf(pages[i]) === view;
+  const viewPages = () => pages.map((p, i) => i).filter(inView);
+  const pageNo = (i) => pages.slice(0, i + 1).filter((p) => viewOf(p) === viewOf(pages[i])).length;
+  function near(d) {
+    for (let i = index + d; pages[i]; i += d) if (inView(i)) return i;
+    return index;
+  }
+
   let index = 0;
   let reading = false;
   let notesOpen = false;
@@ -120,7 +134,8 @@
     pages.forEach((p) => {
       const pw = pageWidth(p);
       const ph = pageHeight(p);
-      const fit = reading || !ph ? Math.min((w - 24) / pw, 1) : Math.min((w - 8) / pw, (h - 8) / ph);
+      const own = ext.fit && ext.fit(p, w, h);
+      const fit = own || (reading || !ph ? Math.min((w - 24) / pw, 1) : Math.min((w - 8) / pw, (h - 8) / ph));
       p.style.setProperty('--dk-scale', Math.max(0.1, fit));
     });
   }
@@ -134,11 +149,21 @@
   }
   function showPage(n) {
     index = Number.isFinite(n) ? Math.max(0, Math.min(pages.length - 1, n)) : 0;
-    pages.forEach((p, i) => p.classList.toggle('dk-active', i === index));
-    $('#dk-position').textContent = index + 1 + ' / ' + pages.length;
+    if (!pages[index]) return;
+    const moved = viewOf(pages[index]) !== view;
+    view = viewOf(pages[index]);
+    pages.forEach((p, i) => {
+      p.classList.toggle('dk-active', i === index);
+      p.classList.toggle('dk-offview', !inView(i));
+      picker.options[i].hidden = !inView(i);
+    });
+    const shown = viewPages();
+    $('#dk-position').textContent = shown.indexOf(index) + 1 + ' / ' + shown.length;
     picker.value = index;
-    $('#dk-prev').disabled = index === 0;
-    $('#dk-next').disabled = index === pages.length - 1;
+    $('#dk-prev').disabled = index === shown[0];
+    $('#dk-next').disabled = index === shown[shown.length - 1];
+    if (moved && ext.viewChanged) ext.viewChanged(view);
+    if (ext.paged) ext.paged(index);
     fillNotes();
     try {
       history.replaceState(history.state, '', '#' + (index + 1));
@@ -184,8 +209,8 @@
     el.textContent = stamp(sec);
     el.classList.toggle('dk-late', !!book.minutes && sec > book.minutes * 60);
   }
-  $('#dk-prev').onclick = () => go(index - 1);
-  $('#dk-next').onclick = () => go(index + 1);
+  $('#dk-prev').onclick = () => go(near(-1));
+  $('#dk-next').onclick = () => go(near(1));
   picker.onchange = (e) => go(Number(e.target.value));
   $('#dk-notes').onclick = toggleNotes;
   $('#dk-read').onclick = toggleRead;
@@ -206,16 +231,16 @@
   function stepForward() {
     const left = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
     if (!reading && left > 2) viewport.scrollBy(0, viewport.clientHeight * 0.9);
-    else go(index + 1);
+    else go(near(1));
   }
   document.addEventListener('keydown', (e) => {
     if (e.target.isContentEditable || e.target.matches('input,textarea,select') || e.ctrlKey || e.metaKey || e.altKey || (e.target.matches('button') && e.key === ' ')) return;
     let hit = true;
-    if (e.key === 'ArrowRight') go(index + 1);
+    if (e.key === 'ArrowRight') go(near(1));
     else if (e.key === 'PageDown' || e.key === ' ') stepForward();
-    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(index - 1);
-    else if (e.key === 'Home') go(0);
-    else if (e.key === 'End') go(pages.length - 1);
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(near(-1));
+    else if (e.key === 'Home') go(viewPages()[0]);
+    else if (e.key === 'End') go(viewPages().pop());
     else if (e.code === 'KeyN') toggleNotes();
     else if (e.code === 'KeyR') toggleRead();
     else if (e.code === 'KeyF') full();
@@ -246,6 +271,7 @@
     const needle = word.toLowerCase();
     if (!needle) return out;
     pages.forEach((page, pi) => {
+      if (!inView(pi)) return;
       const nodes = [];
       let text = '';
       const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
@@ -319,6 +345,7 @@
     reveal();
   }
   function openFind() {
+    if (ext.finding) ext.finding();
     finder.hidden = false;
     $('#dk-find').setAttribute('aria-pressed', 'true');
     // 고른 글자가 있으면 그 글자를 찾는다
@@ -381,6 +408,8 @@
   // 글자가 든 요소에서 위로 올라가 가장 가까운 블록을 편집 단위로 삼는다(문단 안 굵은 글씨까지 한 덩어리로)
   // 곁에 블록 형제가 있으면(제목 + 본문 문단처럼) 묶지 않고 그 글자만 따로 고치게 한다
   function blockOf(el, top) {
+    const own = el.closest('[data-dk-text]');
+    if (own) return own;
     let e = el;
     while (e !== top && getComputedStyle(e).display === 'inline') {
       const parent = e.parentElement;
@@ -402,6 +431,7 @@
   }
   // 글자와 블록 자식이 섞인 바깥 틀은 칸으로 삼지 않는다. 표 전체가 한 칸이 되지 않게 글자만 감싼다
   function wrapLooseText(e) {
+    if (e.closest('[data-dk-text]')) return false;
     if (![...e.children].some(isBlockChild)) return false;
     [...e.childNodes].filter((n) => n.nodeType === 3 && n.nodeValue.trim()).forEach((n) => {
       const s = document.createElement('dk-text'); // span이면 문서의 span 스타일이 걸린다
@@ -415,7 +445,7 @@
     const textNodes = () => {
       const out = [];
       const walker = document.createTreeWalker(top, NodeFilter.SHOW_TEXT);
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.nodeValue.trim() && !n.parentElement.closest('svg,style,script,' + FIELD)) out.push(n);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.nodeValue.trim() && !n.parentElement.closest('svg,style,script,[data-dk-lock],' + FIELD)) out.push(n);
       return out;
     };
     new Set(textNodes().map((n) => n.parentElement)).forEach(wrapLooseText);
@@ -432,7 +462,7 @@
       found.add(s);
     });
     $$('td,th', top).forEach((c) => {
-      if (!c.textContent.trim() && !c.children.length && getComputedStyle(c).width !== '0px') found.add(c);
+      if (!c.textContent.trim() && !c.children.length && !c.closest('[data-dk-lock]') && getComputedStyle(c).width !== '0px') found.add(c);
     });
     for (const e of found) {
       let up = e.parentElement;
@@ -494,6 +524,15 @@
     const first = $$('h1,h2', page).find(shown);
     return first ? [first] : [];
   }
+  // 쪽 이름을 바꾸면 쪽 목록과 창 제목도 따라 바꾼다. 1.9.0: 보고서는 제목이 화면과 서면에 함께 있다
+  function rename(i, title, whole) {
+    book.pages[i].title = title;
+    if (whole) book.title = whole;
+    picker.options[i].textContent = book.pages[i].id + ' · ' + title;
+    if (i !== index) return;
+    $('#dk-note-title').textContent = title;
+    document.title = book.pages[i].id + ' · ' + title + (book.title ? ' | ' + book.title : '');
+  }
   function syncBook(h) {
     const page = book.pages[index];
     if (h === noteText) page.notes = h.innerText.replace(/\n+$/, '');
@@ -503,13 +542,7 @@
       if (i < 0) return;
       const parts = titleParts(pages[i]);
       if (!parts.some((p) => p === h || p.contains(h) || h.contains(p))) return;
-      const title = parts.map(oneLine).filter(Boolean).join(' ');
-      book.pages[i].title = title;
-      picker.options[i].textContent = book.pages[i].id + ' · ' + title;
-      if (i === index) {
-        $('#dk-note-title').textContent = title;
-        document.title = book.pages[i].id + ' · ' + title + (book.title ? ' | ' + book.title : '');
-      }
+      rename(i, parts.map(oneLine).filter(Boolean).join(' '));
     }
   }
   document.addEventListener('input', (e) => {
@@ -645,16 +678,18 @@
   }
   function showStatus() {
     const parts = [];
-    const others = editing ? overBy.map((v, i) => (v > 0 && i !== index ? i + 1 : 0)).filter(Boolean) : [];
+    const others = editing ? overBy.map((v, i) => (v > 0 && i !== index && inView(i) ? pageNo(i) : 0)).filter(Boolean) : [];
+    const more = ext.status ? ext.status() : '';
     if (lastOver > 0) parts.push('⚠ ' + lastOver + 'px 넘침');
     else if (others.length) parts.push('⚠ ' + others.join('·') + '쪽 넘침');
+    if (more) parts.push(more);
     if (dirty) parts.push('저장 안 됨');
     else if (savedNote) parts.push(savedNote);
     else if (editing) parts.push('글자를 눌러 고치세요');
     if (dirty && draftBroken) parts.push('임시 저장 안 됨');
     status.textContent = parts.join(' · ');
     status.title = parts.join(' · ');
-    status.classList.toggle('dk-warn', lastOver > 0 || others.length > 0 || (dirty && draftBroken));
+    status.classList.toggle('dk-warn', lastOver > 0 || others.length > 0 || /^⚠/.test(more) || (dirty && draftBroken));
   }
 
   // ── 글자 입력 ──
@@ -1116,6 +1151,7 @@
       e.removeAttribute('contenteditable');
     });
     $$('.dk-over,.dk-bad', top).forEach((e) => e.classList.remove('dk-over', 'dk-bad'));
+    if (ext.strip) ext.strip(top);
     $$('[class=""]', top).forEach((e) => e.removeAttribute('class'));
     return top;
   }
@@ -1143,11 +1179,12 @@
     const copy = stripEditor(root.cloneNode(true));
     $$('.dk-ui', copy).forEach((e) => e.remove());
     $$('.dk-page', copy).forEach((e) => {
-      e.classList.remove('dk-active');
+      e.classList.remove('dk-active', 'dk-offview');
       e.style.removeProperty('--dk-scale');
     });
     $('body', copy).removeAttribute('class');
     $('#dk-document', copy).removeAttribute('class');
+    if (ext.clean) ext.clean(copy);
     $('title', copy).textContent = book.title || 'document';
     $('#dk-book', copy).textContent = JSON.stringify(book).replace(/</g, '\\u003c');
     $('#dk-base', copy).textContent = base ? JSON.stringify(base) : '';
@@ -1238,7 +1275,7 @@
     const by = {400: [], 700: []};
     faces.forEach((f) => by[f.weight] && by[f.weight].push(...rangeOf(f.range)));
     const miss = new Set();
-    for (const ch of (doc.textContent || '') + JSON.stringify(book)) {
+    for (const ch of (doc.textContent || '') + JSON.stringify(book) + (ext.text ? ext.text() : '')) {
       const cp = ch.codePointAt(0);
       if (cp > 0x7e && inRanges(FONT_RANGES, cp) && (!inRanges(by[400], cp) || !inRanges(by[700], cp))) miss.add(ch);
     }
@@ -1290,6 +1327,7 @@
   }
   async function save() {
     if (saving || modalOpen) return;
+    if (ext.sure && !(await ext.sure('저장할까요'))) return;
     saving = true;
     try {
       await fillGlyphs();
@@ -1358,7 +1396,7 @@
         });
         saved[i] = $('.dk-page-inner', c).innerHTML;
       });
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({time: Date.now(), pages: saved, book, bigImage}));
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({time: Date.now(), pages: saved, book, bigImage, ...(ext.draft ? {more: ext.draft()} : {})}));
       draftBroken = false;
     } catch (e) {
       draftBroken = true; // 저장 공간이 모자라거나 막혀 있어도 편집은 계속된다
@@ -1421,6 +1459,7 @@
       book.pages.forEach((p, i) => {
         picker.options[i].textContent = p.id + ' · ' + p.title;
       });
+      if (ext.restore) ext.restore(draft.more);
       dirty = true;
       revision++;
       go(index);
@@ -1453,7 +1492,7 @@
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     getSelection().removeAllRanges();
     if (printTitle === null) printTitle = document.title;
-    document.title = FILE_NAME.replace(/\.html?$/i, '');
+    document.title = FILE_NAME.replace(/\.html?$/i, '') + (ext.suffix ? ext.suffix() : '');
   });
   window.addEventListener('afterprint', () => {
     if (printTitle !== null) document.title = printTitle;
@@ -1512,5 +1551,10 @@
     offerDraft();
     document.documentElement.dataset.dkReady = '1';
   });
-  window.dkKit = {cleanHtml, go, state: () => ({index, reading, editing, dirty, pages: pages.length, book})};
+  window.dkKit = {
+    cleanHtml,
+    go,
+    state: () => ({index, reading, editing, dirty, pages: pages.length, book, view, shown: viewPages()}),
+    ext, pages, near, touch, rename, setEditing, toggleRead, resize, save, printDoc, askModal, showStatus, checkOverflow, fileName: FILE_NAME,
+  };
 })();

@@ -12,6 +12,8 @@
 body.dk-js{margin:0;height:100vh;overflow:hidden;background:#24384c}
 body.dk-js #dk-document>.dk-page:not(.dk-active){display:none}
 body.dk-js.dk-reading #dk-document>.dk-page:not(.dk-active){display:block}
+/* 다른 보기의 쪽(보고서의 화면용·서면용)은 보지도 찍지도 않는다 */
+body.dk-js #dk-document>.dk-page.dk-offview:not(.dk-active){display:none}
 body.dk-js .dk-page{margin:0 auto;box-shadow:0 2px 20px #0005}
 body.dk-js.dk-reading .dk-page{margin:0 auto 30px}
 #dk-workspace{display:block}
@@ -78,5 +80,6 @@ body.dk-editing [data-dk-empty=inline]{display:inline-block;vertical-align:top}
   body.dk-js #dk-document{display:block;min-height:0}
   .dk-page,body.dk-js .dk-page,body.dk-js .dk-page:not(.dk-active){display:block!important;zoom:1!important;margin:0!important;box-shadow:none!important;break-after:page;contain:none}
   .dk-page:last-child{break-after:auto}
+  body.dk-js #dk-document>.dk-page.dk-offview{display:none!important}
   [data-dk-host],[data-dk-empty],.dk-bad,.dk-page img,.dk-page svg{outline:none!important}
 }

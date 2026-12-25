@@ -1174,18 +1174,37 @@ export function askReason(asks) {
 
 // 1.8.1: 고정 크기 쪽(장표·A4)에서 내용이 쪽 높이를 넘으면 넘친 아래가 잘려 보이지 않는다.
 // 끝날 때 이런 파일이 있으면 한 번 모델에게 돌려보내 넘친 부분을 새 쪽으로 나누게 한다(같은 파일은 세션에 한 번)
-const OVERFLOW = /^(\d+)쪽 내용이 쪽 높이를 (\d+)px 넘습니다$/;
+const OVERFLOW = /^(화면 |서면 )?(\d+)쪽 내용이 쪽 높이를 (?:약 )?(\d+)px 넘습니다$/;
 export function overflowsOf(results, sent = []) {
   const out = [];
   for (const r of results) {
     if (!r.result || sent.includes(r.file)) continue;
-    const pages = [...new Set(r.result.warnings || [])].map((w) => OVERFLOW.exec(w)).filter(Boolean).map((m) => ({page: Number(m[1]), px: Number(m[2])}));
-    if (pages.length) out.push({file: r.file, pages});
+    const pages = [...new Set(r.result.warnings || [])].map((w) => OVERFLOW.exec(w)).filter(Boolean).map((m) => ({page: Number(m[2]), px: Number(m[3]), ...(m[1] ? {view: m[1]} : {})}));
+    const numbers = r.result.mismatch || [];
+    if (pages.length || numbers.length) out.push({file: r.file, pages, ...(numbers.length ? {numbers} : {})});
   }
   return out;
 }
-export function overflowReason(overflows) {
+// 의사결정 보고서(1.9.0): 쪽을 나누지 않고 글을 줄이거나 붙임으로 옮긴다. 숫자가 다른 곳도 함께 돌려보낸다
+function reportReason(list) {
   const cli = selfCli();
+  const long = list.some((o) => o.pages.length);
+  const wrong = list.some((o) => o.numbers);
+  return [
+    'html-doc-kit: 아래 의사결정 보고서에 고칠 곳이 있습니다. 이번 응답을 끝내기 전에 고치세요.',
+    ...list.flatMap((o) => [...o.pages.map((p) => `- ${o.file}: ${p.view}${p.page}쪽이 한 장을 ${p.px}px 넘음`), ...(o.numbers || []).map((m) => `- ${o.file}: ${m}`)]),
+    long ? '한 장을 넘는 쪽은 문장을 짧게 줄이거나 자세한 내용을 붙임(::: 붙임)으로 옮기세요. 숫자와 결론은 빼지 마세요.' : '',
+    wrong ? '숫자가 다른 곳은 사용자가 준 자료와 대조해 맞는 값으로 고치세요. 어느 값이 맞는지 알 수 없으면 고치지 말고 사용자에게 물어보세요.' : '',
+    `node "${cli}" extract "<파일>" 로 원고(.md)를 꺼내 고친 뒤 node "${cli}" apply "<원고>" "<파일>" 로 되돌리고, node "${cli}" check "<파일>" 로 확인합니다.`,
+    '고친 뒤 사용자에게는 무엇을 고쳤는지 한 줄로 알리세요.',
+  ].filter(Boolean).join('\n');
+}
+export function overflowReason(all) {
+  const cli = selfCli();
+  const isReport = (o) => o.numbers || o.pages.some((p) => p.view);
+  const reports = all.filter(isReport);
+  const overflows = all.filter((o) => !isReport(o));
+  if (reports.length) return [overflows.length ? overflowReason(overflows) : '', reportReason(reports)].filter(Boolean).join('\n\n');
   return [
     'html-doc-kit: 아래 문서에서 쪽 내용이 쪽 높이를 넘어, 넘친 아래 부분이 잘려 보이지 않습니다. 이번 응답을 끝내기 전에 고치세요.',
     ...overflows.map((o) => `- ${o.file}: ${o.pages.map((p) => `${p.page}쪽 ${p.px}px`).join(', ')} 넘침`),
@@ -1214,8 +1233,8 @@ function describe(results, state, extra, fixing = []) {
     (res?.notices || []).forEach(important);
     let warnings = [...new Set(res?.warnings || [])];
     if (fixing.includes(r.file)) {
-      warnings = warnings.filter((w) => !OVERFLOW.test(w));
-      lines.push(`${r.file}: 쪽 넘침을 고치도록 모델에게 돌려보냈습니다`);
+      warnings = warnings.filter((w) => !OVERFLOW.test(w) && !w.startsWith('숫자 대조: '));
+      lines.push(`${r.file}: ${res?.mismatch ? '숫자나 쪽 넘침을' : '쪽 넘침을'} 고치도록 모델에게 돌려보냈습니다`);
     }
     warnings.slice(0, WARNINGS_PER_FILE).forEach((w) => important(`경고(${path.basename(r.file)}): ${w}`));
     if (warnings.length > WARNINGS_PER_FILE) important(`경고(${path.basename(r.file)}): 외 ${warnings.length - WARNINGS_PER_FILE}건`);

@@ -90,5 +90,15 @@
   "base": "3f4ac90d827e6f87d7acea825b6952c7",
   "font": "subset",
   "fontLite": "d298904f68d86a3eb32e606325107956"
+ },
+ "1.9.0": {
+  "code": "e84a8d98b8d00f191d74e228a7785e96",
+  "style": "08d5b7cbd4ac441a75b7f315e2c57bfe",
+  "base": "3f4ac90d827e6f87d7acea825b6952c7",
+  "font": "subset",
+  "fontLite": "d298904f68d86a3eb32e606325107956",
+  "reportCode": "d681183597a6aea2119097e0ac7d192d",
+  "reportStyle": "1119895140e328c0d6d6e1da998b8732",
+  "reportHwpx": "a02c4f51bc95d7bc1c7bfa0e52e3fa83"
  }
 }
