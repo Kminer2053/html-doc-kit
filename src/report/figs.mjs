@@ -2,10 +2,11 @@
 // 화면은 언제나 '지금 몇 초인가'로만 그린다. 그래서 멈추고 옮겨도 어긋나지 않고, 인쇄와 움직임 끄기에서는 마지막 모습이 나온다
 //
 // env: rows(표 id) 보고서의 표(고친 값 그대로) · own 조각에 적은 자료 표 · w(글, 크기, 굵기) 글자 폭 · p(표시, 걸리는 시간, 표시가 없을 때 자리 0~1) 0~1
-//      gap(앞 표시, 뒤 표시, 기본 시간) 두 표시 사이 시간 · nth(표시, 몇 번째) 그 표시의 시각(p에 이름 대신 넣는다) · H 높이(폭은 732) · done 마지막 모습 · still 본문에 넣는 정지 그림 · st {r 바꾼 값, L 바꾼 한도, k 고른 값}
+//      gap(앞 표시, 뒤 표시, 기본 시간) 두 표시 사이 시간 · nth(표시, 몇 번째) 그 표시의 시각(p에 이름 대신 넣는다) · W 폭(없으면 732, 휴대폰은 470) · H 높이 · done 마지막 모습 · still 본문에 넣는 정지 그림 · st {r 바꾼 값, L 바꾼 한도, k 고른 값}
 import {amounts, batchim, josa} from './text.mjs';
 
-export const W = 732;
+export const WIDE = 732;
+export const NARROW = 470; // 휴대폰에서 글자가 읽히는 폭
 export const C = {ink: '#22384C', blue: '#1F5FA8', gray: '#8FA0B0', red: '#C9252B', redT: '#B0181E', grn: '#0B7A5D', grnT: '#0B6A51', pale: '#DDE4EA', soft: '#EFF4F9', line: '#B9CCDD'};
 const esc = (s) => String(s ?? '').replace(/\*\*/g, '').replace(/<[^>]*>/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -143,7 +144,9 @@ const unitOf = (spec) => spec['단위'] || '';
 function bars(spec, env) {
   const d = barData(spec, env);
   const n = d.v.length;
-  const {H, st} = env;
+  const {H, st, W} = env;
+  const nar = W < WIDE;
+  const [x0, x1] = nar ? [16, W - 12] : [44, W - 36];
   const knob = knobOf(spec, env);
   const goal = spec['목표'] !== undefined;
   const L = st.L ?? limitOf(spec);
@@ -153,9 +156,9 @@ function bars(spec, env) {
   const name = limitName(spec);
   const val = (v) => `${fmt(v, Math.abs(v) < 1e-9 ? 0 : dec)}${u}`;
   const hi = d.hi;
-  const slot = 652 / n;
+  const slot = (x1 - x0) / n;
   const bw = Math.min(124, slot * 0.58);
-  const X = (i) => 44 + slot * (i + 0.5) - bw / 2;
+  const X = (i) => x0 + slot * (i + 0.5) - bw / 2;
   const base = H - (d.side ? 74 : 50);
   const most = Math.max(...d.v, hasL ? L : 0, knob ? Math.max(knob.at(knob.lo), knob.at(knob.hi)) : 0) || 1;
   const K = (base - 72) / (most * 1.02);
@@ -172,7 +175,7 @@ function bars(spec, env) {
   const alpha = d.v.map((v, i) => (hi < 0 ? 1 : i === hi ? 1 : i < hi || knob || env.still ? (env.still ? 0.8 : 0.5) : 0.3 + 0.7 * Math.min(1, grow[i] * 4)));
   const near = (i) => (knob || env.still ? 1 : hi < 0 || i === hi ? env.p('!한도', 0.5, 0.72) : 0);
   const pre = knob || env.still ? 1 : io(env.p('시작', 1, 0.02));
-  let s = `<line x1="44" y1="${base}" x2="696" y2="${base}" stroke="${C.ink}" stroke-width="2"/>`;
+  let s = `<line x1="${x0}" y1="${base}" x2="${x1}" y2="${base}" stroke="${C.ink}" stroke-width="2"/>`;
   const lab = [];
   const fz = n > 4 ? 0.82 : 1;
   amount.forEach((a, i) => {
@@ -191,11 +194,11 @@ function bars(spec, env) {
     const bad = goal ? dif < 0 : dif > 0;
     const even = dif === 0; // 보이는 자릿수에서 차이가 없다
     const say = even ? `${josa(name, '과와')} 같음` : goal ? (bad ? `${name}보다 ${fmt(-dif, dd)}${du} 모자람` : `${name}보다 ${fmt(dif, dd)}${du} 많음`) : bad ? `${name}보다 ${fmt(dif, dd)}${du} 많음` : `${name}까지 ${fmt(-dif, dd)}${du} 남음`;
-    const slim = env.w(say, 18, 700) > slot + 26; // 칸이 좁으면 두 줄로 나눈다
+    const slim = env.w(say, 18, 700) > slot + (nar ? 0 : 26); // 칸이 좁으면 두 줄로 나눈다
     const more = slim ? 20 : 0;
     const right = big && !knob && !env.still && bad && !goal && i < n - 1 && later[i + 1] === undefined && slot > 190;
     const inside = hasL && h <= L && y - ly < 46 && h * K > 52;
-    const vz = (big ? 32 : 21) * fz;
+    const vz = Math.min((big ? 32 : 21) * fz, nar ? (((big ? 32 : 21) * slot * (big ? 1.2 : 0.96)) / Math.max(1, env.w(val(h), big ? 32 : 21, 700))) : 99);
     const iz = big ? 27 * fz : vz;
     let at = y - (show > 0 && !right && (over || (goal && !bad)) ? 36 + more : 12);
     // 낮은 막대의 숫자가 한도 선에 걸리면, 막대가 솟는 동안 선 위로 옮긴다. 선 위에 이미 쓸 글이 있으면 그 위에 둔다
@@ -218,8 +221,9 @@ function bars(spec, env) {
     s += block(mid, base + 28, nm, 700, C.ink, 'middle', op);
     if (d.side) {
       const v = knob && i === hi ? (d.side[i] * r) / knob.base : d.side[i];
+      const side = `${fmt(v, d.sideDec)}${spec['곁말'] ?? ''}`;
       const p = knob || env.still || (hi >= 0 && i < hi) ? 1 : hi < 0 || i === hi ? env.p('!곁', 0.5, 0.2) : 0;
-      if (Number.isFinite(v)) s += T(mid, base + 53, `${fmt(v, d.sideDec)}${spec['곁말'] ?? ''}`, 16.5 * fz, 400, C.ink, 'middle', p * op);
+      if (Number.isFinite(v)) s += T(mid, base + 53, side, nar ? Math.min(15.5, (15.5 * (slot - 6)) / env.w(side, 15.5, 400)) : 16.5 * fz, 400, C.ink, 'middle', p * op);
     }
   });
   if (knob && Math.abs(r - knob.base) > (knob.hi - knob.lo) * 0.03) {
@@ -229,7 +233,7 @@ function bars(spec, env) {
   if (hasL) {
     const hit = env.done || env.still ? 0 : env.p(knob ? '!넘음' : '!한도', 0.7, 0.72);
     const wob = hit > 0 && hit < 1 && (hi < 0 || amount[hi] > L) ? Math.sin(hit * 22) * 3 * (1 - hit) : 0;
-    s += `<g${wob ? ` transform="translate(0 ${wob.toFixed(1)})"` : ''}><line x1="44" y1="${r1(ly)}" x2="${r1(44 + 652 * pre)}" y2="${r1(ly)}" stroke="${C.grn}" stroke-width="3"/>${T(46, ly - 10, `${name} ${fmt(L, decOf(String(L)))}${u}`, 18, 700, C.grnT, 'start', pre)}</g>`;
+    s += `<g${wob ? ` transform="translate(0 ${wob.toFixed(1)})"` : ''}><line x1="${x0}" y1="${r1(ly)}" x2="${r1(x0 + (x1 - x0) * pre)}" y2="${r1(ly)}" stroke="${C.grn}" stroke-width="3"/>${T(x0 + 2, ly - 10, `${name} ${fmt(L, decOf(String(L)))}${u}`, 18, 700, C.grnT, 'start', pre)}</g>`;
   }
   return s + lab.join('');
 }
@@ -282,7 +286,8 @@ export function axisRows(spec) {
 }
 const gapUnit = (u, mo) => (mo ? '개월' : /세/.test(u) ? '년' : u === '시' ? '시간' : u);
 function axis(spec, env) {
-  const {H, st} = env;
+  const {H, st, W} = env;
+  const nar = W < WIDE;
   const mo = isMonth(spec);
   const u = mo ? '' : spec['단위'] || '';
   const rows = axisRows(spec);
@@ -290,7 +295,8 @@ function axis(spec, env) {
   const own = spec['축'] ? String(spec['축']).split(/[~∼～]/).map((x) => toAxis(x, mo)) : null;
   const all = rows.flatMap((r) => [r.a, r.a2, r.b, r.b2]).concat(marks.map((m) => m.v));
   const [lo, hi] = own || [Math.min(...all), Math.max(...all)];
-  const x = (v) => 62 + ((v - lo) / Math.max(1e-6, hi - lo)) * 608;
+  const mx = nar ? 30 : 62;
+  const x = (v) => mx + ((v - lo) / Math.max(1e-6, hi - lo)) * (W - 2 * mx);
   const picks = spec['고르기'];
   const move = picks && env.done ? 1 : io(env.p('!옮김', env.gap('!옮김', '!빈틈', 1.8), 0.45));
   const m = rows.length;
@@ -300,7 +306,7 @@ function axis(spec, env) {
   const top = y0 - 30;
   let s = '';
   const span = hi - lo;
-  const step = (mo ? [1, 2, 3, 6, 12, 24, 60] : [1, 2, 5, 10, 20, 50, 100]).find((k) => span / k <= 11) || span;
+  const step = (mo ? [1, 2, 3, 6, 12, 24, 60] : [1, 2, 5, 10, 20, 50, 100]).find((k) => span / k <= (nar ? 7 : 11)) || span;
   for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-6; v += step) {
     const lb = mo ? (step >= 12 ? `${Math.floor(v / 12)}년` : `${String(Math.floor(v / 12)).slice(2)}. ${(v % 12) + 1}월`) : `${fmt(v)}${u}`;
     s += `<line x1="${r1(x(v))}" y1="${r1(top)}" x2="${r1(x(v))}" y2="${H - 62}" stroke="#E3E8ED" stroke-width="1"/>${T(x(v), H - 36, lb, mo ? 14.5 : 16.5, marks.some((k) => k.v === v) ? 700 : 400, C.ink)}`;
@@ -318,7 +324,8 @@ function axis(spec, env) {
     s += `<rect x="${r1(x(at[i].a))}" y="${r1(at[i].y)}" width="${r1(wd)}" height="${r1(h)}" fill="${color[i % 5]}" rx="3"/>`;
     const nw = env.w(r.name, 20, 700);
     const full = x(at[i].b) - x(at[i].a);
-    if (nw + 22 < full) s += T(x(at[i].a) + 13, at[i].y + h / 2 + 7, r.name, 20, 700, '#fff', 'start', g);
+    const nz = nar ? clamp((20 * (full - 18)) / nw, 0, 20) : nw + 22 < full ? 20 : 0; // 좁은 화면에서는 글자를 조금 줄여서라도 막대 안에 쓴다
+    if (nz >= 13.5) s += T(x(at[i].a) + (nar ? 9 : 13), at[i].y + h / 2 + 7, r.name, nz, 700, '#fff', 'start', g);
     else if (x(at[i].b) + nw + 12 < W - 12) s += T(x(at[i].b) + 9, at[i].y + h / 2 + 6, r.name, 17, 700, C.ink, 'start', g);
     else s += T(x(at[i].a) - 9, at[i].y + h / 2 + 6, r.name, 17, 700, C.ink, 'end', g);
   });
@@ -348,14 +355,15 @@ function axis(spec, env) {
   });
   if (picks) {
     const j = env.done ? st.pick ?? picks.length - 1 : Math.round(move * (picks.length - 1));
-    s += T(W / 2, Math.min(H * 0.12, top - 44), picks[j].name, 28, 700, C.ink, 'middle', env.p(`!${rows[1]?.name}`, 0.5, 0.2));
+    s += T(W / 2, Math.min(H * 0.12, top - 44), picks[j].name, nar ? 22 : 28, 700, C.ink, 'middle', env.p(`!${rows[1]?.name}`, 0.5, 0.2));
   }
   return s;
 }
 
 // ── 3. 사람 수: 몇 명 가운데 몇 명인가 ──
 function people(spec, env) {
-  const {H} = env;
+  const {H, W} = env;
+  const nar = W < WIDE;
   const u = spec['단위'] || '명';
   const folk = /^(명|인|사람|분)$/.test(u); // 사람이 아닌 것(차, 건, 곳)은 칸으로 그린다
   const all = numOf(env.ref(spec['전체']));
@@ -370,9 +378,9 @@ function people(spec, env) {
   const come = env.p('!모임', env.gap('!모임', '!전체', 2.4), 0.06);
   const known = env.p('!전체', 0.5, 0.35);
   const gone = env.p('!남음', 1.5, 0.62);
-  const y0 = 98;
+  const y0 = nar ? 112 : 98;
   const n = list.length;
-  const colW = 668 / n;
+  const colW = (W - 64) / n;
   // 칸 폭과 높이에 맞춰 한 줄에 몇 명을 둘지 고른다
   const most = Math.max(...list.map((g) => g.k));
   const hh = H - y0 - (list[0].n ? 50 : 20);
@@ -399,13 +407,16 @@ function people(spec, env) {
       const py = y0 + Math.floor(i / cols) * gy + (1 - out3(born)) * -26 + go * 5;
       s += `<g transform="translate(${r1(cx + (i % cols) * gx)} ${r1(py)}) scale(${z.toFixed(2)})" opacity="${(born * (1 - go * 0.78)).toFixed(2)}" fill="${on && gone > 0.1 ? C.blue : go > 0.5 ? C.gray : C.ink}">${folk ? '<circle cy="4" r="4.3"/><path d="M-6 21v-5.5a6 6 0 0 1 12 0V21z"/>' : '<rect x="-7" y="2" width="14" height="19" rx="2.5"/>'}</g>`;
     }
-    if (g.n) s += T(32 + colW * (j + 0.5), H - 18, `${g.n} ${fmt(g.c)}${u}`, 16.5, 400, C.ink, 'middle', clamp((come * (n + 0.6) - j) * 2));
+    const name = `${g.n} ${fmt(g.c)}${u}`;
+    if (g.n) s += T(32 + colW * (j + 0.5), H - 18, name, Math.min(16.5, (16.5 * (colW - 4)) / env.w(name, 16.5, 400)), 400, C.ink, 'middle', clamp((come * (n + 0.6) - j) * 2));
   });
   const num = come >= 1 ? all : Math.min(all, seen * per);
   const nw = env.w(`${fmt(all)}${u}`, 42, 700);
-  s += G(1 - gone, T(34, 58, `${fmt(num)}${u}`, 42, 700, C.ink, 'start', clamp(come * 8)) + T(48 + nw, 56, spec['전체말'] || '', 19, 400, C.ink, 'start', known));
-  s += G(gone, T(34, 58, `${fmt(stay)}${u}${spec['남음말'] ? ` ${spec['남음말']}` : ''}`, 34, 700, C.blue, 'start') + T(698, 56, `${fmt(all - stay)}${u}${spec['나머지말'] ? ` ${spec['나머지말']}` : ''}`, 21, 700, '#5b6975', 'end'));
-  if (per > 1) s += T(698, 82, `${folk ? '사람 하나는' : '한 칸은'} ${fmt(per)}${u}`, 14, 400, '#4d5a66', 'end');
+  const stays = `${fmt(stay)}${u}${spec['남음말'] ? ` ${spec['남음말']}` : ''}`;
+  const rest = `${fmt(all - stay)}${u}${spec['나머지말'] ? ` ${spec['나머지말']}` : ''}`;
+  s += G(1 - gone, T(34, 58, `${fmt(num)}${u}`, 42, 700, C.ink, 'start', clamp(come * 8)) + (nar ? T(34, 88, spec['전체말'] || '', 18, 400, C.ink, 'start', known) : T(48 + nw, 56, spec['전체말'] || '', 19, 400, C.ink, 'start', known)));
+  s += G(gone, T(34, 58, stays, nar ? Math.min(32, (32 * (W - 60)) / env.w(stays, 32, 700)) : 34, 700, C.blue, 'start') + (nar ? T(34, 88, rest, 19, 700, '#5b6975', 'start') : T(W - 34, 56, rest, 21, 700, '#5b6975', 'end')));
+  if (per > 1) s += T(W - 34, nar ? 104 : 82, `${folk ? '사람 하나는' : '한 칸은'} ${fmt(per)}${u}`, 14, 400, '#4d5a66', 'end');
   return s;
 }
 
@@ -446,21 +457,25 @@ function words(env, list, x, y, z, max, style) {
   return {s, y: cy};
 }
 function changes(spec, env) {
-  const {H} = env;
+  const {H, W} = env;
+  const nar = W < WIDE; // 좁으면 이름을 상자 위에 둔다
   const rows = spec.rows.slice(1);
   const head = spec.rows[0];
   const n = rows.length;
-  const lw = Math.min(118, Math.max(...rows.map((r) => env.w(raw(esc(r[0])), 17, 700))) + 14);
-  const cw = (W - 56 - lw - 34) / 2;
-  const x1 = 28 + lw;
-  const x2 = x1 + cw + 34;
+  const lw = nar ? 0 : Math.min(118, Math.max(...rows.map((r) => env.w(raw(esc(r[0])), 17, 700))) + 14);
+  const mx = nar ? 12 : 28;
+  const gx = nar ? 28 : 34;
+  const up = nar ? 24 : 0;
+  const cw = (W - 2 * mx - lw - gx) / 2;
+  const x1 = mx + lw;
+  const x2 = x1 + cw + gx;
   const old = env.p('!이전', 0.6, 0.04);
   const chg = env.p('!바뀜', 1.1, 0.42);
   // 글자 크기는 모든 줄이 한 화면에 들어올 때까지 줄인다
   let z = 21;
   let hs = [];
   for (; z >= 13; z--) {
-    hs = rows.map((r) => Math.max(...[r[1], r[2]].map((t) => words(env, wordDiff(t, '')[0].map(([w]) => [w, 1]), 0, 0, z, cw - 24, () => '').y)) + z * 1.5 + 22);
+    hs = rows.map((r) => Math.max(...[r[1], r[2]].map((t) => words(env, wordDiff(t, '')[0].map(([w]) => [w, 1]), 0, 0, z, cw - 24, () => '').y)) + z * 1.5 + 22 + up);
     if (hs.reduce((a, b) => a + b + 10, 0) <= H - 66) break;
   }
   const free = Math.max(0, H - 66 - hs.reduce((a, b) => a + b + 10, 0)) / (n + 1);
@@ -468,12 +483,13 @@ function changes(spec, env) {
   let s = T(x1 + cw / 2, 36, head[1] || '지금', 18, 700, '#4d5a66', 'middle', old) + T(x2 + cw / 2, 36, head[2] || '바뀐 뒤', 18, 700, C.blue, 'middle', chg);
   rows.forEach((r, i) => {
     const [a, b] = wordDiff(r[1], r[2]);
-    const h = hs[i];
+    const h = hs[i] - up;
+    y += up;
     const p = env.done || env.still ? 1 : clamp(chg * (1 + (n - 1) * 0.35) - i * 0.35);
-    const lb = fitLines(env, r[0], 17, 700, lw - 10, 2, 13);
-    s += G(old, `<rect x="${r1(x1)}" y="${r1(y)}" width="${r1(cw)}" height="${r1(h)}" rx="5" fill="#F4F6F8" stroke="${C.pale}"/>${block(28, y + h / 2 + 6 - ((lb.l.length - 1) * lb.z * 1.32) / 2, lb, 700, C.ink, 'start')}`);
+    const lb = nar ? fitLines(env, r[0], 16, 700, W - 40, 1, 13) : fitLines(env, r[0], 17, 700, lw - 10, 2, 13);
+    s += G(old, `<rect x="${r1(x1)}" y="${r1(y)}" width="${r1(cw)}" height="${r1(h)}" rx="5" fill="#F4F6F8" stroke="${C.pale}"/>${block(mx, nar ? y - 8 : y + h / 2 + 6 - ((lb.l.length - 1) * lb.z * 1.32) / 2, lb, 700, C.ink, 'start')}`);
     s += G(old, words(env, a, x1 + 12, y + z + 10, z, cw - 24, (w, x, yy, ww, c) => T(x, yy, w, z, c && p > 0.3 ? 700 : 400, c ? (p > 0.3 ? C.redT : C.ink) : p > 0.3 ? '#6b7884' : C.ink, 'start').replace(/ paint-order.*?round"/, '') + (c && p > 0.3 ? `<line x1="${r1(x)}" y1="${r1(yy - z * 0.32)}" x2="${r1(x + ww * clamp((p - 0.3) / 0.4))}" y2="${r1(yy - z * 0.32)}" stroke="${C.redT}" stroke-width="2"/>` : '')).s);
-    s += G(p, `<path d="M${r1(x1 + cw + 9)} ${r1(y + h / 2)}h14m-6-6l6 6l-6 6" stroke="${C.blue}" stroke-width="3" fill="none"/><rect x="${r1(x2)}" y="${r1(y)}" width="${r1(cw)}" height="${r1(h)}" rx="5" fill="${C.soft}" stroke="${C.line}"/>` + words(env, b, x2 + 12, y + z + 10, z, cw - 24, (w, x, yy, ww, c) => (c ? `<rect x="${r1(x - 3)}" y="${r1(yy - z * 0.95)}" width="${r1(ww + 6)}" height="${r1(z * 1.3)}" rx="3" fill="#CFE0F2"/>` : '') + T(x, yy, w, z, c ? 700 : 400, c ? '#123F73' : '#4d5a66', 'start').replace(/ paint-order.*?round"/, '')).s);
+    s += G(p, `<path d="M${r1(x1 + cw + gx / 2 - 8)} ${r1(y + h / 2)}h14m-6-6l6 6l-6 6" stroke="${C.blue}" stroke-width="3" fill="none"/><rect x="${r1(x2)}" y="${r1(y)}" width="${r1(cw)}" height="${r1(h)}" rx="5" fill="${C.soft}" stroke="${C.line}"/>` + words(env, b, x2 + 12, y + z + 10, z, cw - 24, (w, x, yy, ww, c) => (c ? `<rect x="${r1(x - 3)}" y="${r1(yy - z * 0.95)}" width="${r1(ww + 6)}" height="${r1(z * 1.3)}" rx="3" fill="#CFE0F2"/>` : '') + T(x, yy, w, z, c ? 700 : 400, c ? '#123F73' : '#4d5a66', 'start').replace(/ paint-order.*?round"/, '')).s);
     y += h + 10 + Math.min(free, 26) * 0.6;
   });
   return s;
@@ -481,23 +497,23 @@ function changes(spec, env) {
 
 // ── 5. 흐름: 누가 무엇을 언제 하는가 ──
 function flow(spec, env) {
-  const {H} = env;
+  const {H, W} = env;
   const head = spec.rows[0];
   const rows = spec.rows.slice(1);
   const n = rows.length;
   const who = head.length > 2;
   const say = spec['말'];
-  const slot = Math.min(200, 676 / n);
+  const slot = Math.min(200, (W - (W < WIDE ? 16 : 56)) / n);
   const x = (i) => W / 2 + (i - (n - 1) / 2) * slot;
-  const y = say ? H * 0.62 : H * 0.36;
+  const y = say ? H * (W < WIDE ? 0.52 : 0.62) : H * (W < WIDE ? 0.3 : 0.36);
   const seen = rows.map((r, i) => {
     for (const k of [r[0], r[1], bare(r[1])]) if (env.has(`!${k}`)) return env.p(`!${k}`, 0.5);
     return env.p('', 0.5, say ? 0.3 + (0.6 * i) / n : 0.06 + (0.85 * i) / n);
   });
   let s = '';
   if (say) {
-    const f = evenLines(env, say, 36, 700, 640, 2, 22);
-    s += block(W / 2, H * 0.27 - ((f.l.length - 2) * f.z * 1.32) / 2, f, 700, C.ink, 'middle', env.p('!말', 0.6, 0.02));
+    const f = evenLines(env, say, W < WIDE ? 28 : 36, 700, W - 92 + (W < WIDE ? 50 : 0), 2, 20);
+    s += block(W / 2, H * (W < WIDE ? 0.22 : 0.27) - ((f.l.length - 2) * f.z * 1.32) / 2, f, 700, C.ink, 'middle', env.p('!말', 0.6, 0.02));
   }
   const reach = seen.reduce((a, p, i) => (i && p > 0 ? i - 1 + io(p) : a), 0);
   s += `<line x1="${r1(x(0))}" y1="${r1(y)}" x2="${r1(x(n - 1))}" y2="${r1(y)}" stroke="${C.pale}" stroke-width="5"/><line x1="${r1(x(0))}" y1="${r1(y)}" x2="${r1(x(0) + (x(n - 1) - x(0)) * (n > 1 ? reach / (n - 1) : 0))}" y2="${r1(y)}" stroke="${C.blue}" stroke-width="5"/>`;
@@ -515,13 +531,14 @@ function flow(spec, env) {
 
 // ── 6. 핵심 문장: 한 줄로 남길 말 ──
 function key(spec, env) {
-  const {H} = env;
+  const {H, W} = env;
+  const nar = W < WIDE;
   const u = spec['단위'] || '';
   const opts = spec['안'] ? env.options(spec['안']).map((o) => (/\d$/.test(o.note) ? {...o, note: o.note + u} : o)) : null; // [{name, note}]
   const num = spec['큰수'];
-  const f = evenLines(env, spec['말'] || spec['제목'] || '', opts || num ? 30 : 40, 700, 640, num || opts ? 2 : 3, 20);
+  const f = evenLines(env, spec['말'] || spec['제목'] || '', (opts || num ? 30 : 40) * (nar ? 0.86 : 1), 700, nar ? W - 36 : 640, num || opts ? 2 : 3, 20);
   let s = '';
-  const room = opts ? H * 0.52 : H;
+  const room = opts ? H * (nar ? 0.44 : 0.52) : H;
   let y = num ? room * 0.36 : room * 0.5 - ((f.l.length - 1) * f.z * 1.32) / 2 + 8;
   if (num) {
     const p = env.p('!큰수', 0.7, 0.3);
@@ -541,7 +558,25 @@ function key(spec, env) {
       x += env.w(`${raw(w)} `, f.z, 700);
     });
   });
-  if (opts) {
+  if (opts && nar) {
+    // 좁은 화면에서는 안을 위아래로 쌓는다
+    const n = opts.length;
+    const top = H * 0.42;
+    const step = Math.min(84, (H - top - 10) / n);
+    const p = env.p('!안', 0.9 + 0.3 * n, 0.55);
+    const wide = W - 32;
+    const low = (get, z, max) => Math.min(...opts.map((o) => Math.min(z, (z * max) / Math.max(1, env.w(raw(esc(get(o))), z, 700)))));
+    const both = opts.some((o) => o.note);
+    const side = both ? Math.min(wide * 0.45, Math.max(...opts.map((o) => env.w(raw(esc(o.note || '')), 17, 400))) + 8) : 0;
+    const nz = low((o) => o.name, 21, wide - 32 - side);
+    const tz = both ? low((o) => o.note || '', 17, side) : 0;
+    opts.forEach((o, i) => {
+      const q = clamp(p * (1 + (n - 1) * 0.6) - i * 0.6);
+      const y1 = top + i * step;
+      const h = step - 10;
+      s += G(q, `<rect x="16" y="${r1(y1)}" width="${wide}" height="${r1(h)}" rx="5" fill="${C.soft}" stroke="${C.line}"/>${T(both ? 32 : W / 2, y1 + h / 2 + nz * 0.36, o.name, nz, 700, C.ink, both ? 'start' : 'middle')}${o.note ? T(W - 32, y1 + h / 2 + tz * 0.36, o.note, tz, 400, C.ink, 'end') : ''}`, ` transform="translate(0 ${r1((1 - out3(q)) * 24)})"`);
+    });
+  } else if (opts) {
     const n = opts.length;
     const cw = Math.min(288, (W - 60 - (n - 1) * 20) / n);
     const ch = Math.min(122, H * 0.28);
@@ -578,8 +613,9 @@ export function troubleOf(spec, env) {
   if (spec.kind === '시간축' && axisRows(full).some((r) => !Number.isFinite(r.a + r.a2 + r.b + r.b2))) return '시간축의 시작이나 끝에 숫자가 없습니다';
   return '';
 }
-const sorry = (why, {H = 440}) => T(W / 2, H / 2 - 8, '그림을 그리지 못했습니다', 24, 700, C.ink) + T(W / 2, H / 2 + 26, why, 18, 400, C.ink);
-export function draw(spec, env) {
+const sorry = (why, {H = 440, W = WIDE}) => T(W / 2, H / 2 - 8, '그림을 그리지 못했습니다', 24, 700, C.ink) + T(W / 2, H / 2 + 26, why, W < WIDE ? 15 : 18, 400, C.ink);
+export function draw(spec, given) {
+  const env = {W: WIDE, ...given};
   try {
     const why = troubleOf(spec, env);
     return why ? sorry(why, env) : DRAW[spec.kind](withRows(spec, env), env);
@@ -598,7 +634,7 @@ function hatch(x0, y0, x1, y1) {
   }
   return `<rect x="${r1(x0)}" y="${r1(y0)}" width="${r1(x1 - x0)}" height="${r1(y1 - y0)}" fill="#FCEBEB"/><path d="${d}" stroke="#F0B9BB" stroke-width="3" fill="none"/>`;
 }
-export const svg = (inner, H, label) => `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet"${label ? ` role="img" aria-label="${esc(label).replace(/"/g, '&quot;')}"` : ''}>${inner}</svg>`;
+export const svg = (inner, H, label, W = WIDE) => `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet"${label ? ` role="img" aria-label="${esc(label).replace(/"/g, '&quot;')}"` : ''}>${inner}</svg>`;
 
 // 본문에 넣을 때의 높이 비율. 내용이 적은 도식은 자리를 덜 차지한다
 export const tall = (spec, rows = spec.rows) => ({흐름: spec['말'] ? 1 : 0.68, 시간축: Math.min(1, 0.5 + 0.14 * ((rows?.length || 3) - 1)), 핵심: spec['안'] ? 1 : 0.56, 바뀐것: Math.min(1.6, Math.max(0.6, 0.24 + 0.27 * ((rows?.length || 2) - 1)))}[spec.kind] || 1);

@@ -30,6 +30,40 @@ export function findChrome() {
   return list.find((p) => p && fs.existsSync(p)) || null;
 }
 
+// 띄워 둔 Chrome과 임시 프로필. 오류로 끝나거나 도중에 멈춰도 남기지 않는다.
+// SIGKILL로 멈추면 막을 수 없고, 그때 남은 프로필은 sweepProfiles가 치운다
+const live = new Map();
+export function killChrome(proc) {
+  // Windows에서는 kill이 본 프로세스만 끝낸다. 자식까지 함께 끝낸다
+  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], {stdio: 'ignore', windowsHide: true});
+  else proc.kill('SIGKILL');
+}
+// 돌려준 함수는 스스로 잘 닫은 뒤에 부른다
+export function guardChrome(proc, profile) {
+  if (!guardChrome.on) {
+    guardChrome.on = true;
+    process.on('exit', () => {
+      const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+      for (const [p, dir] of live) {
+        try {
+          if (p.pid && p.exitCode === null && p.signalCode === null) killChrome(p);
+        } catch {}
+        // 딸린 프로세스가 끝나기 전에 폴더를 다시 만들기도 한다. 없어진 채로 있는지 보고 끝낸다
+        for (let i = 0, gone = 0; i < 20 && gone < 2; i++) {
+          try {
+            fs.rmSync(dir, {recursive: true, force: true});
+          } catch {}
+          nap(100);
+          gone = fs.existsSync(dir) ? 0 : gone + 1;
+        }
+      }
+    });
+    for (const [sig, n] of [['SIGHUP', 1], ['SIGINT', 2], ['SIGTERM', 15]]) process.once(sig, () => process.exit(128 + n));
+  }
+  live.set(proc, profile);
+  return () => live.delete(proc);
+}
+
 // 예전에 지우지 못한 임시 프로필을 치운다. 한 시간 넘게 지났고 Chrome 프로필 모양인 doc-kit-* 폴더만 지운다
 export function sweepProfiles({dir = os.tmpdir(), now = Date.now()} = {}) {
   let list = [];
@@ -56,6 +90,7 @@ async function openChrome(chrome) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-kit-'));
   const proc = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', '--window-size=1440,900', 'about:blank'], {stdio: 'ignore'});
   proc.unref(); // Chrome이 끝나지 않아도 명령은 끝난다
+  const release = guardChrome(proc, profile);
   let failed = null;
   proc.on('error', (e) => {
     failed = e;
@@ -80,8 +115,7 @@ async function openChrome(chrome) {
         } catch {}
       }
       if (!asked || !(await wait(3000))) {
-        // Windows에서는 kill이 본 프로세스만 끝낸다. 자식까지 함께 끝낸다
-        if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], {stdio: 'ignore', windowsHide: true});
+        if (process.platform === 'win32') killChrome(proc);
         else proc.kill();
         if (!(await wait(4000))) proc.kill('SIGKILL');
       }
@@ -90,6 +124,7 @@ async function openChrome(chrome) {
     for (let i = 0; i < 3; i++) {
       try {
         fs.rmSync(profile, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
+        release();
         return;
       } catch {
         await sleep(500);

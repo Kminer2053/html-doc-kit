@@ -1,5 +1,6 @@
 // 쪽을 나누려면 글이 몇 줄이 되는지 알아야 한다. 키트 글꼴의 글자 폭 표를 읽어 브라우저 없이 잰다
 import {ttfOf} from '../cli/font.mjs';
+import {emOf, isFar} from './face.mjs';
 
 const fonts = {};
 function load(weight) {
@@ -46,14 +47,21 @@ function load(weight) {
     return 0;
   };
   const cache = new Map();
-  return (fonts[weight] = (cp) => {
+  fonts[weight] = (cp) => {
     if (!cache.has(cp)) {
       const g = glyph(cp);
-      cache.set(cp, g ? adv(g) : cp > 0x2e7f ? 1 : 0.6);
+      cache.set(cp, g || isFar(cp) ? emOf(cp) ?? (g ? adv(g) : 1) : cp > 0x2e7f ? 1 : 0.6);
     }
     return cache.get(cp);
-  });
+  };
+  fonts[weight].has = (cp) => glyph(cp) > 0;
+  return fonts[weight];
 }
+// 글 가운데 화면과 한글 파일의 폭을 맞출 수 없는 글자(둘 중 한 글꼴에 없다)
+export const strays = (text) => [...new Set(String(text))].filter((c) => {
+  const cp = c.codePointAt(0);
+  return cp > 0x20 && !(isFar(cp) ? emOf(cp) : load(400).has(cp) && emOf(cp) !== null);
+});
 export function width(text, px, weight = 400) {
   const f = load(weight >= 600 ? 700 : 400);
   let w = 0;

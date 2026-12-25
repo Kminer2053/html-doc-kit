@@ -1,6 +1,7 @@
 // 화면에서 고친 글을 모델로 되돌린다. 글의 정본은 본문이고, 짜임의 정본은 dk-report-data다. 노드(parse5)와 브라우저(DOM)가 같이 쓴다
 import {pickAt} from './figs.mjs';
 import {cellRef, cueText, defaultOptions, estimate, itemsOf, attItems, tablesOf} from './parse.mjs';
+import {clean} from './keep.mjs';
 import {noTags} from './spec.mjs';
 
 const attrOf = (n, k) => (n.getAttribute ? n.getAttribute(k) : (n.attrs || []).find((a) => a.name === k)?.value) || '';
@@ -14,7 +15,8 @@ export function mdOf(node) {
     else if (name.startsWith('#') || /^(style|script|button)$/.test(name)) continue;
     else {
       const inner = mdOf(n);
-      const style = attrOf(n, 'style').replace(/"/g, "'").trim();
+      // 줄을 맞추려고 묶은 것(keep.mjs)은 원고에 남기지 않는다
+      const style = /^r-[wx]$/.test(attrOf(n, 'class')) ? '' : attrOf(n, 'style').replace(/"/g, "'").replace(/white-space[^;]*;?/g, '').trim();
       if (!inner.trim()) s += inner;
       else if (/^(b|strong)$/.test(name) || /font-weight:\s*(bold|700)/.test(style)) {
         const rest = style.replace(/font-weight:\s*(bold|700);?/, '').trim();
@@ -26,7 +28,13 @@ export function mdOf(node) {
       else s += inner;
     }
   }
-  return s.replace(/\*\*\*\*/g, '').replace(/\s+/g, ' ');
+  // 어절을 지키느라 나눈 굵게·밑줄·링크를 다시 하나로 잇는다
+  return clean(s)
+    .replace(/\*\*(\s*)\*\*/g, '$1')
+    .replace(/<\/(u|s|sub|sup|em|i)>(\s*)<\1>/g, '$2')
+    .replace(/<(a|span)( [^>]*)>((?:(?!<\/?\1[ >]).)*)<\/\1>(\s*)(?=<\1\2>)/g, (m, t, at, inner, gap) => `<${t}${at}>${inner}${gap}\u0000`)
+    .replace(/\u0000<(?:a|span) [^>]*>/g, '')
+    .replace(/\s+/g, ' ');
 }
 
 // 담긴 자료 → 모델
@@ -127,8 +135,7 @@ export function overlay(doc, text, cell) {
   };
   take(doc, 'title', 'title', '*');
   doc.title = noTags(doc.title).replace(/\*\*/g, '').trim();
-  take(doc.sum, 's', 'sum', 's');
-  take(doc.sum, 'w', 'sum', 'w');
+  if (doc.sum) ['s', 'w'].forEach((k) => take(doc.sum, k, 'sum', k));
   for (const c of doc.chapters) {
     take(c, 'title', c.id, '*');
     c.sections.forEach((s) => take(s, 'title', s.id, '*'));

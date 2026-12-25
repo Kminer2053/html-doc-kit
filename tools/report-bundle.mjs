@@ -34,6 +34,6 @@ export async function reportParts() {
   const viewer = closed(await one({entryPoints: [path.join(dir, 'viewer.js')], format: 'iife'}));
   const hwpx = await one({stdin: {contents: "import {make} from './hwpx.mjs'; globalThis.DocKitHwpx = {make};", resolveDir: dir}, format: 'iife', plugins: [stub], define: {'process.env.NODE_ENV': '"production"', 'import.meta.url': '"file:///x"'}, banner: {js: credit + shim}});
   const css = reportCss(fs.readFileSync(path.join(dir, 'report.css'), 'utf-8'));
-  if (/<\/style|@(scr|prt|ppr|printlike)/.test(css)) throw new Error('보고서 스타일에 채우지 않은 자리가 있습니다');
+  if (/<\/style|@(scr|ppr|full|snug|pad-|printlike)/.test(css)) throw new Error('보고서 스타일에 채우지 않은 자리가 있습니다');
   return {REPORT_JS: viewer, REPORT_CSS: css, REPORT_HWPX: zlib.gzipSync(Buffer.from(hwpx), {level: 9}).toString('base64')};
 }

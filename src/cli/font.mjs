@@ -4,6 +4,7 @@
 // - 자르기는 HarfBuzz(hb-subset, wasm)로 한다. 외부 연결 없음
 import zlib from 'node:zlib';
 import {FONT_TTF, HB_WASM} from './assets.gen.mjs';
+import {fitWidths} from '../report/fit.mjs';
 
 export const FAMILY = 'DocKitFull';
 export const LOCAL = {400: ['DocKit Sans KR Regular', 'DocKitSansKR-Regular'], 700: ['DocKit Sans KR Bold', 'DocKitSansKR-Bold']};
@@ -161,13 +162,15 @@ const localFace = (w) => `@font-face{font-family:${FAMILY};src:${LOCAL[w].map((n
 const dataFace = (w, b64, range) => `@font-face{font-family:${FAMILY};src:url(data:font/woff2;base64,${b64}) format("woff2");font-weight:${w};font-display:block;unicode-range:${range}}`;
 
 const cache = new Map();
-// 글 → dk-font-style 내용
-export function fontCss(text) {
-  const cps = [...codepointsOf(text)].sort((a, b) => a - b);
-  const key = cps.join(',');
+// 의사결정 보고서에 늘 담는 기호. 화면에서 새로 쳐도 폭을 맞춘 글꼴로 보이게, 공문서에 자주 쓰는 것을 미리 넣는다
+const SIGNS = '·ㆍ※□■○●◎◇◆△▲▽▼▷▶◁◀☆★→←↑↓↔⇒⇔「」『』《》〈〉【】〔〕‘’“”…‥–—～〜°′″℃㎜㎝㎞㎡㎢㎥㎏㎖ℓ㏊‰×÷±≤≥≠≒∼√∑∞§¶†½⅓⅔¼¾²³¹₩€£¥¢㈜㈔℡№ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩⅰⅱⅲⅳⅴ①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳㉠㉡㉢㉣㉤㉮㉯㉰㉱㉲✓✔☐☑µ';
+// 글 → dk-font-style 내용. fit: 글자 폭을 한글 파일의 글꼴에 맞춘다(의사결정 보고서)
+export function fontCss(text, fit = false) {
+  const cps = [...codepointsOf(fit ? text + SIGNS : text)].sort((a, b) => a - b);
+  const key = `${fit}${cps.join(',')}`;
   if (cache.has(key)) return cache.get(key);
   const range = unicodeRange(cps);
-  const faces = [400, 700].map((w) => dataFace(w, toWoff2(subsetTtf(ttfOf(w), cps)).toString('base64'), range));
+  const faces = [400, 700].map((w) => dataFace(w, toWoff2((fit ? fitWidths : (x) => x)(subsetTtf(ttfOf(w), cps))).toString('base64'), range));
   const css = COMMENT + localFace(400) + localFace(700) + faces.join('');
   cache.set(key, css);
   return css;

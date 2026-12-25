@@ -8,9 +8,15 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {open, sleep} from './lib/cdp.mjs';
 import {timesOf} from '../src/cli/voice.mjs';
-import {advise, attrs, itemsOf, parse, reconcile} from '../src/report/parse.mjs';
+import {advise, attrs, itemsOf, parse, reconcile, toSource} from '../src/report/parse.mjs';
 import {make as makeHwpx} from '../src/report/hwpx.mjs';
-import {overlay, prune} from '../src/report/sync.mjs';
+import {mdOf, overlay, prune} from '../src/report/sync.mjs';
+import {emOf, wide} from '../src/report/face.mjs';
+import {charMap, fitWidths} from '../src/report/fit.mjs';
+import {clean, keep} from '../src/report/keep.mjs';
+import {rich} from '../src/report/pages.mjs';
+import {RANGES, ttfOf} from '../src/cli/font.mjs';
+import {parse as parseHtml} from '../src/cli/html.mjs';
 import {barData} from '../src/report/figs.mjs';
 import {checkSum, sayOf} from '../src/report/text.mjs';
 
@@ -119,6 +125,18 @@ for (const [name, a, b] of [
   check('주석은 첫 절의 끝에 온다', early.chapters[0].sections[0].items.at(-1).lv === 0);
   ok('한도를 표와 다른 단위로 적어도 같은 숫자로 본다', swap(swap(SAMPLE, '비용(예산 300)', '비용'), '- (의견) 예산 안에서', '- (의견) 예산 3억 원 안에서').replace('  = 예산 안에서 대기시간을', '  = 예산 3억 원 안에서 대기시간을').replace(/예산 300백만 원/g, '예산 3억 원'));
   ok('결정 묶음의 서면 줄과 이름은 건너뛴다', swap(SAMPLE, '::: 붙임', '::: 결정 {물음="어느 안입니까"}\n- 1안 증설 {#x1}\n  = 1안 증설\n- 2안 예약제\n:::\n\n::: 붙임'));
+  // 풀버전: 결론은 검토의견이 맡으니 요약 상자를 두지 않는다
+  const full = ok('풀버전에는 요약이 없어도 된다', FULL);
+  check('풀버전은 다시 원고로 바꿔도 요약이 생기지 않는다', !/^[>=] /m.test(toSource(full).split('\n## ')[0]) && !parse(toSource(full)).errors.length, toSource(full).slice(0, 300));
+  const wrong = (md) => {
+    const d = parse(md);
+    return (d.errors.length ? d.errors : reconcile(d).bad.map((x) => x.m)).join(' / ');
+  };
+  for (const [name, md, word] of [
+    ['풀버전에 요약을 쓰면 고칠 곳으로 알린다', swap(FULL, '\n## 검토배경', '\n> 2안을 시행하고자 함\n= 2안을 시행하고자 한다.\n\n## 검토배경'), '풀버전에는 요약(>)을 넣지 않습니다'],
+    ['풀버전 대본이 요약을 짚으면 고칠 곳으로 알린다', swap(FULL, '보고드립니다. ', '보고드립니다. [@sum]'), 'sum'],
+    ['풀버전에서 의견끼리 다른 안을 권하면 알린다', swap(FULL, '\n### 운영지침 개정', '\n- (건의) 1안을 먼저 시행할 것을 건의\n  = 1안을 먼저 시행할 것을 건의한다.\n\n### 운영지침 개정'), '권하는데'],
+  ]) check(name, wrong(md).includes(word), wrong(md));
   const a = attrs('#tb 행=회사 연간 부담 강조=1안 단위="백만 원" 대본=가,나');
   check('따옴표를 빠뜨린 값도 끝까지 읽는다', a.id === 'tb' && a['행'] === '회사 연간 부담' && a['강조'] === '1안' && a['단위'] === '백만 원' && a['대본'] === '가,나', a);
   const many = checkSum('계산: 노트북 120대 × 120만 원 = 1억 4,400만 원, 라이선스 4,600만 원, 합계 1억 9,000만 원');
@@ -326,6 +344,45 @@ for (const [a, b] of [['378억 7천만 원', '삼백칠십팔억 칠천만 원']
   }
 }
 
+// ── 7-1. 글꼴 짝: 담는 글꼴의 글자마다 폭이 한글이 계산하는 함초롬돋움의 폭과 같다 ──
+// 줄이 깨지기 쉬운 글자를 모은 글: 기호 옆 어절, 숫자 안의 쉼표, 굵게가 걸친 어절, 한자·그리스 문자, 풀어 쓴 자모, 보이지 않는 글자
+const HARD = [
+  '운영 시간 확대(2안)로 이용자의 **약 38%**가 퇴근 뒤에도 방문하고 처리 비율은 12.5%p까지 증가/감소하며 예산은 3,415만 원(연 1,234.5억)으로 한다.',
+  '재고용·정년연장→인건비 절감을 “검토”하고 ‘확보’한 「고령자고용법」의 제3조~제5조를 ※준용하되 2027~2031년에는 甲(기관)과 α값의 ±3%p 안에서 조정한다.',
+  '**무인발급기(4대)**를 현관 앞 12㎡에 놓고 9:00~21:00에 24시간/7일 돌리며 AI·SW로 민원 74,400건(62%)을 나누어 처리하고 야간근무자의 부담을 1/2로 줄인다.',
+];
+{
+  const read = (ttf) => {
+    const at2 = {};
+    for (let i = 0; i < ttf.readUInt16BE(4); i++) at2[ttf.toString('latin1', 12 + i * 16, 16 + i * 16)] = ttf.readUInt32BE(20 + i * 16);
+    const many = ttf.readUInt16BE(at2.hhea + 34);
+    const cmap = charMap(ttf.subarray(at2.cmap));
+    return {cmap, w: (c) => ttf.readUInt16BE(at2.hmtx + Math.min(cmap.get(c), many - 1) * 4) / ttf.readUInt16BE(at2.head + 18)};
+  };
+  for (const weight of [400, 700]) {
+    const f = read(fitWidths(ttfOf(weight)));
+    const all = [...f.cmap.keys()].filter((c) => RANGES.some(([a, z]) => c >= a && c <= z));
+    const bad = all.filter((c) => emOf(c) !== null && Math.abs(f.w(c) - emOf(c)) > 0.00051);
+    check(`글꼴 ${weight}: 글자 ${all.length.toLocaleString()}개의 폭이 한글 파일의 글꼴과 같다`, all.length > 13000 && !bad.length && all.filter((c) => emOf(c) === null).length < 20, bad.slice(0, 20).map((c) => [String.fromCodePoint(c), f.w(c), emOf(c)]));
+  }
+  check('한글·한자·가나는 0.92em, 숫자는 0.52em이고 굵은 글자도 같다', ['가', '힣', 'ㄱ', '甲', 'カ'].every((c) => emOf(c.codePointAt(0)) === 0.92) && emOf(0x31) === 0.52 && emOf(0x26bd) === null, ['가', '甲', '1'].map((c) => emOf(c.codePointAt(0))));
+  const tied = (s) => keep(rich(s)).match(/<span class="r-w">.*?<\/span>(?=[ <]|$)/g)?.map((x) => x.replace(/<[^>]+>/g, '')) || [];
+  check('기호 옆에서 끊길 수 있는 어절만 묶는다', tied('시간 확대(2안)로 “검토”하는 3,415만 원(연 한다. 끝(가)').join('|') === '확대(2안)로|“검토”하는|3,415만|원(연|끝(가)', tied('시간 확대(2안)로 “검토”하는 3,415만 원(연 한다. 끝(가)'));
+  const md = (html) => mdOf(parseHtml(`<p>${html}</p>`).childNodes[0].childNodes[1]);
+  const back = [...HARD, '**약 70%**로 하고 <u>가 나(다)</u>라 한다', '<a href="https://a.kr/b">규정 제3조(목적)</a>에 따라'].map((s) => [s, md(keep(rich(s)))]);
+  check('묶은 흔적은 원고로 돌아오지 않는다', back.every(([a, z]) => a === z), back.filter(([a, z]) => a !== z));
+  check('다시 묶어도 그대로다', HARD.every((s) => keep(keep(rich(s))) === keep(rich(s))));
+  check('줄보다 긴 어절은 묶지 않는다', !/r-w/.test(keep('주소는 https://www.example.go.kr/board/notice/view.do?seq=1234567890&page=12 이다')));
+  check('보이지 않는 글자와 풀어 쓴 자모를 정리한다', clean('\ufeff가\u200b나\u00ad다\u00a0라 ' + '한글'.normalize('NFD') + ' 5\u03bcm') === '가나다 라 한글 5\u00b5m', clean('한글'.normalize('NFD')));
+
+  const md2 = `---\n종류: 의사결정 보고서\n형식: 풀버전\n대본: 없음\n부서: 시험처\n날짜: 2026. 11. 16.\n---\n\n# 줄 바꿈 시험\n\n## 시험(1)\n\n### 절\n\n${Array.from({length: 24}, (_, i) => { const s = `${'가나다라마바사 '.repeat(i % 8).slice(0, i)}${HARD[i % 3]}`; return `- ${s}\n  = ${s}`; }).join('\n')}\n`;
+  fs.writeFileSync(at('lines.md'), md2);
+  const made = cli(['build', at('lines.md'), '-o', at('lines.html')]);
+  check('줄이 깨지기 쉬운 원고도 만들어진다', made.code === 0 && !/줄이 달라질 수 있는 글자/.test(made.text), made.text);
+  fs.writeFileSync(at('odd.md'), md2.replace('운영 시간', '운영 😀 시간'));
+  check('폭을 맞출 수 없는 글자는 만들 때 알려 준다', /줄이 달라질 수 있는 글자가 있습니다: 😀/.test(cli(['build', at('odd.md'), '-o', at('odd.html')]).text));
+}
+
 // ── 8. 브라우저 ──
 const b = await open(1440, 810);
 const HELP = `const $=(s)=>document.querySelector(s),$$=(s)=>[...document.querySelectorAll(s)],R=dkReport,K=dkKit,w=(ms)=>new Promise(r=>setTimeout(r,ms));const side=$('.r-side');const bd=(i)=>$$('.r-scr .r-bd')[i];`;
@@ -415,6 +472,24 @@ try {
   await sleep(300);
   const modal = await js(`const m=$('.dk-modal');const t=m?.textContent||'';m?.querySelector('[data-a=cancel]')?.click();return t`);
   check('어긋난 채 저장하려 하면 먼저 묻는다', /숫자가 다른 곳/.test(modal) && (await ask) === false, modal);
+
+  // 줄이 바뀌는 자리: 한글의 계산(글자마다 4HWPUNIT 단위, 빈칸에서만 줄 바꿈)과 화면의 실제 줄이 같다
+  await go(at('lines.html'));
+  for (const [v, cls] of [['screen', '.r-o'], ['paper', '.r-k']]) {
+    const seen = await js(`$('#r-v-${v}').click();const st=document.createElement('style');st.textContent='.dk-page[data-dk-view=${v}]{display:block!important}';document.head.append(st);await w(300);return $$('.dk-page[data-dk-view=${v}] ${cls}').map(p=>{const t=p.querySelector('[data-dk-text]'),lines=[];let y=null;const z=p.closest('.r-doc').getBoundingClientRect().width/793.7;const k=document.createTreeWalker(t,4);for(let n;n=k.nextNode();)for(let i=0;i<n.data.length;i++){const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+1);const q=r.getClientRects()[0];if(q&&q.width){const m=(q.top+q.bottom)/2;if(y===null||Math.abs(m-y)>8*z){lines.push('');y=m}}lines[lines.length-1]+=n.data[i]}return {lines:lines.map(s=>s.trim()),pad:parseFloat(getComputedStyle(p).paddingLeft)}})`);
+    const unit = (s) => Math.round(wide(s) * 1300);
+    const want = (text, room) => text.split(/\s+/).reduce((a, word) => {
+      const last = a[a.length - 1];
+      if (last && unit(`${last} ${word}`) <= room) a[a.length - 1] = `${last} ${word}`;
+      else a.push(word);
+      return a;
+    }, []);
+    const diff = Array.isArray(seen) ? seen.map((p) => [p.lines, want(p.lines.join(' '), (170 * 7200) / 25.4 - p.pad * 75)]).filter(([a, z]) => a.join('|') !== z.join('|')) : [seen];
+    check(`${v === 'screen' ? '화면형' : '서면형'}의 줄이 한글 파일과 같은 자리에서 바뀐다`, seen.length === 24 && seen.reduce((a, p) => a + p.lines.length, 0) > 60 && !diff.length, diff.length ? diff.slice(0, 3) : [seen.length, seen.map?.((p) => p.lines.length)]);
+  }
+  // 편집: 묶은 어절 안에 빈칸을 치면 풀리고, 마치거나 저장하면 다시 묶는다
+  const tie = await js(`$('#r-v-screen').click();K.setEditing(true);await w(100);const t=$$('.r-o [data-dk-text]')[0];const e=t.querySelector('.r-w');e.firstChild.data='확대 및 연장(3안)로';t.dispatchEvent(new Event('input',{bubbles:true}));const all=()=>[...t.querySelectorAll('.r-w')];const loose=all().every(x=>!/\\s/.test(x.textContent));const saved=K.cleanHtml();K.setEditing(false);await w(100);return {loose,now:all().map(x=>x.textContent)[0],left:$$('[data-room]').length,file:/<span class="r-w">연장\\(3안\\)로<\\/span>/.test(saved)&&!/data-room/.test(saved.split('<script')[0])}`);
+  check('고치는 동안에는 묶음을 풀고, 마치거나 저장하면 다시 묶는다', tie.loose && tie.now === '연장(3안)로' && !tie.left && tie.file, tie);
 
   // 자막을 고치면 다시 합성할 곳으로 표시된다
   await go();
@@ -553,8 +628,57 @@ try {
   }
   await go();
 
+  // 쪽: 언제나 A4이고 여백은 화면·인쇄가 같다. 풀버전은 표지, 목차, 본문, 붙임 순
+  for (const [file, pad] of [['one', [25, 25, 20, 25]], ['full', [25, 20, 25, 20]]]) {
+    await go(at(`${file}.html`));
+    const r = await js(`const o=[];for(const v of ['screen','paper']){$('#r-v-'+v).click();await w(150);for(const p of K.pages.filter(p=>p.dataset.dkView===v)){K.go(K.pages.indexOf(p));await w(40);const d=p.querySelector('.r-doc'),b=d.getBoundingClientRect(),k=b.width/210,c=getComputedStyle(d),mm=['Top','Right','Bottom','Left'].map(x=>Math.round(parseFloat(c['padding'+x])/794*210*10)/10);const inner=[...d.children].filter(e=>getComputedStyle(e).position!=='absolute').map(e=>e.getBoundingClientRect());o.push({v,비율:Math.round(b.height/k),mm,아래:Math.min(...inner.map(e=>b.bottom-e.bottom))/k,옆:Math.min(...inner.map(e=>b.right-e.right))/k})}}return o`);
+    check(`${file} 화면과 서면의 모든 쪽이 210×297mm이고 여백이 규격대로다`, Array.isArray(r) && r.every((p) => Math.abs(p['비율'] - 297) <= 1 && p.mm.every((x, i) => Math.abs(x - pad[i]) < 0.3) && p['아래'] >= pad[2] - 0.6 && p['옆'] >= pad[1] - 0.6), r);
+  }
+  {
+    const r = await js(`const o={};for(const v of ['screen','paper']){const P=K.pages.filter(p=>p.dataset.dkView===v),kind=p=>p.querySelector('.r-cover')?'표지':p.querySelector('.r-tocp')?'목차':p.querySelector('.r-attp')?'붙임':'본문';const no=p=>p.querySelector('.r-no')?.textContent.trim()||'';o[v]={순서:P.map(kind),번호:P.map(no),목차:[...P[1].querySelectorAll('.r-toc a')].map(a=>[a.textContent.trim(),a.parentElement.querySelector('em').textContent,no(P.find(p=>p.querySelector(a.getAttribute('href')))||P[0])])}}return o`);
+    for (const [v, name] of [['screen', '화면형'], ['paper', '서면형']]) {
+      const x = r[v] || {};
+      check(`풀버전 ${name}은 표지, 목차, 본문, 붙임 순이고 본문 첫 쪽이 1쪽이다`, x['순서']?.join() === '표지,목차,본문,본문,본문,본문,붙임,붙임' && x['번호'].join() === ',,- 1 -,- 2 -,- 3 -,- 4 -,- 5 -,- 6 -', x);
+      check(`풀버전 ${name}의 목차 쪽 번호가 그 제목이 있는 쪽과 같다`, x['목차']?.length === (v === 'screen' ? 6 : 16) && x['목차'].every(([, n, on]) => on === `- ${n} -`), x['목차']);
+    }
+    // 서면형: 색과 음영 없이 굵기·크기·간격·검정 선으로 층을 나누고, 표와 그림의 제목은 위에 둔다
+    const plain = await js(`$('#r-v-paper').click();await w(200);const out=[];for(const e of $$('.r-ppr, .r-ppr *')){if(e.closest('svg'))continue;const c=getComputedStyle(e),rgb=(x)=>(x.match(/[\\d.]+/g)||[]).map(Number),k=rgb(c.color),g=rgb(c.backgroundColor);if(k[0]!==k[1]||k[1]!==k[2]||(g[3]!==0&&g.slice(0,3).join()!=='255,255,255'))out.push(e.className||e.tagName)}const px=(s,k='fontSize')=>parseFloat(getComputedStyle($('.r-ppr '+s))[k]);return {색:[...new Set(out)],크기:[px('.r-ch'),px('.r-h2'),px('.r-k')],선:px('.r-ch','borderBottomWidth'),굵기:[px('.r-ch','fontWeight'),px('.r-h2','fontWeight'),px('.r-tb thead th','fontWeight')],굵은말:$$('.r-ppr .r-k b').map(b=>b.textContent),제목:$$('.r-fig').every(f=>f.firstElementChild.tagName==='FIGCAPTION')&&$$('.r-ppr .r-tb').every(t=>t.previousElementSibling?.matches('.r-cp'))}`);
+    check('서면형은 색과 음영 없이 제목의 크기·굵기·선으로 층을 나눈다', plain['색']?.length === 0 && plain['크기'][0] > plain['크기'][1] && plain['크기'][1] > plain['크기'][2] && plain['선'] >= 1 && plain['굵기'].every((x) => x === 700), plain);
+    check('서면 문장에 쓴 굵게가 서면형에 나온다', plain['굵은말']?.includes('2안이 타당'), plain['굵은말']);
+    check('표와 그림의 제목이 위에 있다', plain['제목'] === true, plain);
+    check('풀버전 본문은 요약 상자 없이 첫 장부터 시작한다', await js(`return !$('.r-sum')&&K.pages.filter(p=>!p.querySelector('.r-cover,.r-tocp')).filter((p,i,a)=>a.findIndex(q=>q.dataset.dkView===p.dataset.dkView)===i).every(p=>p.querySelector('.r-doc').firstElementChild.textContent.includes('검토배경'))`));
+    await js(`$('#r-v-screen').click();await w(100);K.go(1);await w(100);[...$$('.dk-page.dk-active .r-toc a')].find(a=>a.textContent.includes('향후계획')).click();await w(300)`);
+    check('목차를 누르면 그 장으로 간다', await js(`return $('.dk-page.dk-active .r-band')?.textContent.includes('향후계획')`));
+    await js(`K.setEditing(true)`);
+    await retype('.dk-page.dk-active .r-band [data-dk-text]', '앞으로 할 일');
+    check('장 이름을 고치면 두 목차도 바뀐다', (await js(`return $$('.r-toc').map(t=>t.textContent.includes('앞으로 할 일')&&!t.textContent.includes('향후계획'))`)).join() === 'true,true');
+    const cov = swap(FULL, '부서: 고객서비스처', '부서: 고객서비스처\n기관: 가상시청\n부제: 직장인 이용 시간을 중심으로');
+    const made = build('cover', cov);
+    await go(at('cover.html'));
+    check('표지에 부제와 기관을 적을 수 있다', made.code === 0 && (await js(`return ['가상시청','직장인 이용 시간을 중심으로','고객서비스처','2026. 11. 16.'].every(x=>$('.dk-page.dk-active .r-cover').textContent.includes(x))`)), made.text);
+  }
+
+  // 휴대폰: 설명이 위, 보고서가 아래. 보고서는 A4 모양 그대로 화면 폭에 맞고, 조절바로 키운다
+  for (const [file, w, h] of [['one', 390, 760], ['full', 390, 760], ['full', 360, 640], ['one', 844, 390]]) {
+    await go(at(`${file}.html`), w, h);
+    const r = await js(`const o=[],q=s=>$(s).getBoundingClientRect(),bar=()=>Math.round(q('.dk-controls').height);const h0=bar(),쪽=$$('.dk-page').filter(e=>e.offsetParent).map(e=>e.getBoundingClientRect()).map(e=>[e.height/e.width,e.left>=0&&e.right<=innerWidth]);for(const i of [-1,...$$('.r-scr .r-bd').keys()]){if(i>=0){bd(i).click();await w(750);R.pause()}const s=side.hidden?null:side.getBoundingClientRect(),v=q('#dk-viewport');o.push([document.documentElement.scrollWidth<=innerWidth,!s||(s.bottom<=v.top+1||s.left>=v.right-1),v.height>=innerHeight*.15,i<0||(b=>b.top>=v.top-1&&b.bottom<=v.bottom+1&&b.left>=v.left-1&&b.right<=v.right+1)(bd(i).getBoundingClientRect())])}return {o,쪽,줄:[h0,bar()]}`);
+    check(`휴대폰 ${w}×${h} ${file}: 설명과 보고서가 겹치지 않고 누른 배지가 보인다`, r.o?.every((x) => x.every(Boolean)), r);
+    check(`휴대폰 ${w}×${h} ${file}: 모든 쪽이 A4 모양 그대로 화면 폭에 들어온다`, r['쪽']?.length > 1 && r['쪽'].every(([k, fit]) => Math.abs(k - 297 / 210) < 0.01 && fit), r['쪽']);
+    check(`휴대폰 ${w}×${h} ${file}: 단추는 한 줄, 크기 조절바까지 두 줄을 넘지 않는다`, r['줄']?.[0] <= (w > h ? 64 : 104) && r['줄'][1] <= 64, r['줄']);
+  }
+  {
+    await go(at('full.html'), 390, 760);
+    const r = await js(`const z=$('#r-zoom'),vp=$('#dk-viewport'),set=n=>{z.value=n;z.dispatchEvent(new Event('input',{bubbles:true}))};const page=()=>$('.dk-page.dk-active').getBoundingClientRect();const lines=()=>$$('.r-scr [data-dk-text]').filter(e=>e.getClientRects().length).map(e=>Math.round(e.offsetHeight));K.go(2);await w(100);vp.scrollTop+=150;const top=()=>vp.getBoundingClientRect().top;const e=$$('.r-scr [data-dk-text]').find(x=>x.getClientRects().length&&x.getBoundingClientRect().bottom>top()+8);const y=()=>e.getBoundingClientRect().top-top();const a=page().width,l0=lines().join(),y0=y();const o=[];for(const n of [101,137,250,300]){set(n);o.push([n,Math.round(page().width/a*100),Math.abs(y()-y0)<2,e.getBoundingClientRect().left>=0,lines().join()===l0,$('#r-fit').textContent,document.documentElement.scrollWidth<=innerWidth])}const far=vp.scrollWidth>vp.clientWidth;$('#r-fit').click();return {o,far,back:[Math.round(page().width/a*100),z.value,$('#r-fit').textContent,vp.scrollWidth<=vp.clientWidth],이름:z.labels[0]?.textContent}`);
+    check('조절바를 1%씩 움직인 만큼 보고서가 커지고 줄바꿈과 읽던 자리는 그대로다', r.o?.length === 4 && r.o.every(([n, k, spot, left, same, text, fit]) => Math.abs(n - k) <= 1 && spot && left && same && text === `${n}%` && fit) && r.far, r);
+    check('비율 단추를 누르면 A4 폭 맞춤으로 돌아온다', r.back?.join() === '100,100,100%,true' && r['이름'] === '크기', r);
+    const phone = await js(`$('#r-zoom').value=180;$('#r-zoom').dispatchEvent(new Event('input',{bubbles:true}));K.setEditing(true);return {h:await K.cleanHtml()}`);
+    const wide = [...String(phone.h || '').matchAll(/data-f="[^"]+"[\s\S]*?viewBox="0 0 (\d+)/g)].map((m) => +m[1]);
+    check('휴대폰에서 키운 채 저장해도 파일의 쪽과 도식은 그대로다', wide.filter((x) => x === 732).length === 6 && !/r-zoom"/.test(phone.h.split('<script')[0]), wide);
+  }
+  await size(1440, 810);
+
   // PDF와 한글 파일
-  for (const [file, n] of [['one', 2], ['full', 6]]) for (const [v, name] of [['screen', '화면형'], ['paper', '서면형']]) {
+  for (const [file, n] of [['one', 2], ['full', 8]]) for (const [v, name] of [['screen', '화면형'], ['paper', '서면형']]) {
     await go(at(`${file}.html`));
     await js(`$('#r-v-${v}').click();await w(200);${v === 'screen' ? 'bd(0).click();await w(300);R.pause();' : ''}`);
     const pdf = Buffer.from((await b.send('Page.printToPDF', {preferCSSPageSize: true, printBackground: true})).data, 'base64');
@@ -566,12 +690,61 @@ try {
     const xml = spawnSync('unzip', ['-p', at(`${file}-${v}.hwpx`), 'Contents/section0.xml'], {encoding: 'utf-8', maxBuffer: 1e8}).stdout || '';
     const text = xml.replace(/<[^>]+>/g, '');
     check(`${file} ${name} 한글 파일에 글과 표가 다 있고 표시가 남지 않는다`, text.length > 500 && !/\*\*|㉾|undefined|NaN/.test(text) && (file === 'one' ? /263명/ : /74,400건/).test(text), text.slice(0, 200) || h);
+    const head = spawnSync('unzip', ['-p', at(`${file}-${v}.hwpx`), 'Contents/header.xml'], {encoding: 'utf-8', maxBuffer: 1e8}).stdout || '';
+    const kinds = (re) => [...new Set([...head.matchAll(re)].map((x) => x[1]))].join('|');
+    check(`${file} ${name} 한글 파일은 글꼴 하나, 장평 95%, 자간 0이다`, kinds(/<hh:font [^>]*face="([^"]+)"/g) === '함초롬돋움' && kinds(/<hh:ratio ([^>]*)\/>/g) === 'hangul="95" latin="95" hanja="92" japanese="95" other="95" symbol="95" user="95"' && /^(\w+="0" ?)+$/.test(kinds(/<hh:spacing ([^>]*)\/>/g)) && !/useFontSpace="0"/.test(head) && !/<hp:nbSpace/.test(xml), [kinds(/<hh:font [^>]*face="([^"]+)"/g), kinds(/<hh:ratio ([^>]*)\/>/g)]);
+    if (v === 'paper') check(`${file} 서면형 한글 파일도 붙임과 끝 앞을 두 칸 띄운다`, /붙임  \S/.test(text) && /1부\.  끝\./.test(text), /붙임.{0,80}/.exec(text)?.[0]);
+    if (v === 'paper') {
+      const of = (tag, id) => new RegExp(`<hh:${tag} id="${id}"[\\s\\S]*?</hh:${tag}>`).exec(head)?.[0] || '';
+      const paras = [...xml.matchAll(/<hp:p [^>]*paraPrIDRef="(\d+)"[^>]*>(?:(?!<\/hp:p>)[\s\S])*?charPrIDRef="(\d+)"[^>]*>(?:(?!<\/hp:p>)[\s\S])*?<hp:t>([^<]*)/g)];
+      const ruled = paras.filter(([, p]) => /type="SOLID"/.test(of('borderFill', /<hh:border borderFillIDRef="(\d+)"/.exec(of('paraPr', p))?.[1]))).map(([, , c, t]) => [t.trim(), of('charPr', c).includes('<hh:bold/>')]);
+      check(`${file} 서면형 한글 파일의 제목에 굵기와 검정 선이 있다`, ruled.length === (file === 'one' ? 2 : 8) && ruled.every(([, bold]) => bold), ruled);
+      check(`${file} 서면형 한글 파일에 음영과 굴림체가 없다`, !/<hc:fillBrush>|굴림/.test(head) && !/textColor="#(?!000000)/.test(head), (head.match(/textColor="[^"]+"|face="[^"]+"/g) || []).filter((x, i, a) => a.indexOf(x) === i));
+      check(`${file} 서면형 한글 파일에도 굵게가 남는다`, new RegExp('<hp:run charPrIDRef="(\\d+)"><hp:t>2안이 타당').test(xml) && of('charPr', RegExp.$1).includes('<hh:bold/>'));
+      if (file === 'full') check('full 서면형 한글 파일의 그림 제목이 그림 위에 있다', [1, 2, 3].every((i) => { const at2 = xml.indexOf(`그림 ${i}.`); const pic = [...xml.matchAll(/<hp:pic /g)][i - 1]?.index; const before = [...xml.matchAll(/<hp:pic /g)][i - 2]?.index ?? 0; return at2 > before && at2 < pic; }));
+    }
+    const mm = /<hp:margin [^>]*left="(\d+)" right="(\d+)" top="(\d+)" bottom="(\d+)"/.exec(xml)?.slice(1).map((x) => Math.round((x * 25.4) / 7200));
+    const foot = Math.round((+(/<hp:margin [^>]*footer="(\d+)"/.exec(xml)?.[1] || 0) * 25.4) / 7200);
+    check(`${file} ${name} 한글 파일의 여백이 화면과 같다`, mm && [mm[2], mm[1], mm[3] + foot, mm[0]].join() === (file === 'one' ? '25,25,20,25' : '25,20,25,20'), [mm, foot]);
+    if (file === 'full') {
+      const order = ['고객서비스처', '목  차', '74,400건', '산출 근거'].map((x, i) => (i === 3 ? text.lastIndexOf(x) : text.indexOf(x)));
+      check(`full ${name} 한글 파일도 표지, 목차, 본문, 붙임이 새 쪽에서 시작하고 본문이 1쪽이다`, order.every((x, i) => x >= 0 && (!i || x > order[i - 1])) && (xml.match(/pageBreak="1"/g) || []).length === 7 && (xml.match(/<hp:pageNum /g) || []).length === 1 && !xml.includes('__kordoc_summary') && /1\. ?현황/.test(text.split('목  차')[1].split('74,400건')[0].split('산출 근거')[0]) === (v === 'paper') && xml.indexOf('<hp:newNum ') > xml.indexOf('목  차') && xml.indexOf('<hp:newNum ') < xml.indexOf('74,400건'), [order, (xml.match(/pageBreak="1"/g) || []).length]);
+    }
+    if (file === 'full') {
+      const news = [...xml.matchAll(/<hp:p pageBreak="1"[\s\S]*?<hp:t>([^<]+)<\/hp:t>/g)].map((x) => x[1].trim());
+      const top = await js(`return $$('.dk-page[data-dk-view=${v}] .r-doc').slice(1).map(d=>{const e=d.firstElementChild.cloneNode(true);e.querySelectorAll('button').forEach(x=>x.remove());return e.textContent.replace(/\\s/g,'')})`);
+      check(`full ${name} 한글 파일은 화면과 같은 곳에서 쪽을 넘긴다`, news.length === 7 && top.length === 7 && news.every((x, i) => (i ? top[i].includes(x.replace(/^(\d+|[ⅠⅡⅢⅣⅤ])?[.□]\s*/, '').replace(/\s/g, '').slice(0, 4)) : true)), [news, top.map((x) => x.slice(0, 20))]);
+      check(`full ${name} 한글 파일의 문단은 쪽 사이에서 갈라지지 않는다`, (head.match(/keepLines="1"/g) || []).length > 5);
+    }
     if (file === 'full') check(`full ${name} 한글 파일에 도식 그림이 들어 있다`, (xml.match(/<hp:pic /g) || []).length === 3, (xml.match(/<hp:pic /g) || []).length);
   }
 
   // 소리를 못 트는 곳, 화면 신호가 끊기는 곳, 움직임 줄이기, 좁은 화면
   await go();
-  check('소리를 못 틀면 자막만으로 이어 간다', await js(`HTMLMediaElement.prototype.play=()=>Promise.reject(new DOMException('x','NotAllowedError'));bd(2).click();await w(1200);return R.P.on&&R.P.t>.5&&$('#r-vn').textContent==='없음'`));
+  // 휴대폰 앱의 미리 보기처럼 소리 태그를 막는 곳에서도 담긴 목소리가 먼저다. 저절로 넘어간 것은 기억하지 않는다
+  const deny = `window.play0=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=()=>Promise.reject(new DOMException('x','NotAllowedError'));`;
+  const heard = `({길:R.rec.way,소리:R.sound.mode,간다:R.P.on&&R.P.t>.5,이름:$('#r-vn').textContent,남김:localStorage.length})`;
+  await press('.r-scr .r-bd[data-badge="0"]');
+  await sleep(1300);
+  const viaTag = await js(`return ${heard}`);
+  check('담긴 목소리로 읽는다', viaTag['길'] === 'tag' && viaTag['소리'] === 'rec' && viaTag['간다'], viaTag);
+  await go();
+  await js(deny);
+  await press('.r-scr .r-bd[data-badge="0"]');
+  await sleep(1700);
+  const viaWeb = await js(`return ${heard}`);
+  check('소리 태그가 막혀도 담긴 목소리로 읽는다', viaWeb['길'] === 'web' && viaWeb['소리'] === 'rec' && viaWeb['간다'] && viaWeb['이름'] === viaTag['이름'], viaWeb);
+  await go();
+  await js(`${deny}window.AudioContext=window.webkitAudioContext=undefined;window.__v=SpeechSynthesis.prototype.getVoices;SpeechSynthesis.prototype.getVoices=()=>[]`);
+  await press('.r-scr .r-bd[data-badge="0"]');
+  await sleep(1300);
+  const viaCap = await js(`return ${heard}`);
+  check('소리를 못 틀면 자막만으로 이어 간다', viaCap['소리'] === 'none' && viaCap['간다'] && viaCap['이름'] === '없음' && !viaCap['남김'], viaCap);
+  await js(`HTMLMediaElement.prototype.play=play0;R.close()`);
+  await press('.r-scr .r-bd[data-badge="0"]');
+  await sleep(1300);
+  const retry = await js(`return ${heard}`);
+  check('자막으로 넘어간 뒤에도 다시 누르면 담긴 목소리부터 해 본다', retry['소리'] === 'rec' && retry['길'] === 'tag' && retry['간다'], retry);
   await go();
   check('화면 신호가 끊겨도 다음 설명으로 넘어간다', await js(`window.requestAnimationFrame=()=>1;bd(2).click();await w(6500);const i=R.P.i;R.pause();return i===1`));
   await b.send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});

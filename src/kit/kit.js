@@ -926,7 +926,7 @@
     const box = page.getBoundingClientRect();
     const [ox, oy] = offsetOf(el);
     // 화면 1px이 몇 배인지. 쪽 배율로 나눠 끌린 거리를 문서 좌표로 바꾼다
-    const k = box.width / (page.offsetWidth || box.width) || 1;
+    const k = box.width / (innerOf(page).offsetWidth || box.width) || 1;
     drag = {el, page, r, box, ox, oy, sx: e.clientX, sy: e.clientY, k, moved: false};
   }
   document.addEventListener('mousemove', (e) => {

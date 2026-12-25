@@ -1,6 +1,7 @@
 // 의사결정 보고서를 키트에 잇는 문. 원고 → 쪽과 부품, 파일 → 모델
 import {attr, byId, findAll, hasAttr} from '../cli/html.mjs';
 import {REPORT_CSS, REPORT_HWPX, REPORT_JS} from '../cli/assets.gen.mjs';
+import {strays} from './measure.mjs';
 import {dataOf, layout} from './pages.mjs';
 import {advise, estimate, frontMatter, fresh, isReport, leftovers, parse, reconcile, tablesOf, toSource} from './parse.mjs';
 import {mdOf, modelOf, overlay, prune} from './sync.mjs';
@@ -25,6 +26,8 @@ export function reportFromMarkdown(source, opts, warn) {
   if (rec.bad.length) throw new Error(`숫자가 맞지 않아 만들지 않았습니다. 원고를 고친 뒤 다시 실행하세요\n${list(rec.bad.map((b) => b.m))}`);
   rec.notes.forEach(warn);
   advise(doc).forEach((m) => warn(`권함: ${m}`));
+  const odd = strays(toSource(doc));
+  if (odd.length) warn(`한글 파일과 줄이 달라질 수 있는 글자가 있습니다: ${odd.slice(0, 12).join(' ')}. 글꼴에 없는 글자라 폭이 PC마다 다릅니다. 다른 글자로 바꾸세요`);
   return pack(doc, {});
 }
 // 쪽은 언제나 모델에서 새로 짠다
@@ -77,7 +80,7 @@ export function readReport(tree, warn) {
   } catch {
     return null;
   }
-  if (!data?.sum || !Array.isArray(data.chapters)) return null;
+  if (!data?.title || !Array.isArray(data.chapters)) return null;
   const root = byId(tree, 'dk-document');
   const words = new Map();
   const cells = new Map();

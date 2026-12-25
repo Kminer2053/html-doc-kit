@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {findChrome} from '../../src/cli/browser.mjs';
+import {findChrome, guardChrome, killChrome} from '../../src/cli/browser.mjs';
 
 // DOC_KIT_CHROME을 먼저 보고, 없으면 운영체제별 기본 위치에서 찾는다
 const CHROME = findChrome() || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -18,6 +18,7 @@ export async function open(width = 1920, height = 1166) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-kit-cdp-'));
   const args = ['--headless=new', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', '--hide-scrollbars', ...BG_FLAGS, '--remote-debugging-port=0', 'about:blank'];
   const proc = spawn(CHROME, args, {stdio: 'ignore'});
+  const release = guardChrome(proc, profile); // 시험이 오류로 끝나거나 닫지 않아도 남지 않는다
   let port = null;
   for (let i = 0; i < 200 && !port; i++) {
     try {
@@ -103,8 +104,9 @@ export async function open(width = 1920, height = 1166) {
     ws.close();
     const exited = new Promise((r) => proc.once('exit', r));
     proc.kill();
-    await Promise.race([exited, sleep(4000)]);
+    if ((await Promise.race([exited, sleep(4000).then(() => 'late')])) === 'late') killChrome(proc);
     fs.rmSync(profile, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
+    release();
   };
   const settle = () => ev(FRAME_EXPR);
   // 조건식이 참이 될 때까지 짧게 반복 확인한다(고정 대기 대신). 시간 안에 참이 되면 true

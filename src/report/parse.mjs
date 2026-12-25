@@ -2,6 +2,7 @@
 // 모델: {meta, form 'short'|'full', title, titleW, sum{s,w}, chapters[{title,sections[{title,badge,items}]}], atts[{id,title,items}], cues[], decision}
 import {KINDS, axisRows, barData, isMonth, kindOf, knobOf, laterOf, limitIn, pickAt, troubleOf} from './figs.mjs';
 import {blank, checkSum, close, differ, digitsOf, figures, flipped, isMoney, josa, missingIn, plans, same, sayOf, unitsOf} from './text.mjs';
+import {clean} from './keep.mjs';
 import {noTags} from './spec.mjs';
 
 export const BADGES = ['각안 비교', '바꿔 보기', '설명', '근거', '붙임'];
@@ -11,7 +12,7 @@ export const RATE = 0.178; // 음성이 없을 때 한 글자를 읽는 시간(�
 
 // '의사결정 보고서 작성 요령'이나 type: decision만 적은 결정 기록(ADR)은 보고서가 아니다
 export const isReport = (meta) => /^의사\s*결정\s*보고서?\s*(?:\(.*\)|[,·/].*)?$/.test(meta['종류'] || '') || /^decision[-_ ]?report$/i.test(meta.type || '') || (/^decision$/i.test(meta.type || '') && !!(meta['부서'] || meta['형식']));
-const lf = (s) => s.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+const lf = (s) => clean(s.replace(/\r\n?/g, '\n'));
 // 앞머리. 앞의 빈 줄, --- 뒤의 빈칸, 전각 쌍점, 글머리표, 통째로 감싼 ```까지는 받아 준다
 export function frontMatter(source) {
   const m = /^\s*(?:```[a-z]*[ \t]*\n\s*)?---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(lf(source));
@@ -151,7 +152,7 @@ export function parse(source, title) {
       doc.chapters[doc.chapters.length - 1].sections.push(sec);
       return sec.items;
     }
-    err('이 내용은 ## 절 제목 아래에 써 주세요(첫 절보다 앞에는 # 제목, > 요약, ※ 주석만 둡니다)');
+    err(`이 내용은 ## 절 제목 아래에 써 주세요(첫 절보다 앞에는 ${full ? '# 제목과 ※ 주석만' : '# 제목, > 요약, ※ 주석만'} 둡니다)`);
     return [];
   };
   const known = (a, keys, what) => {
@@ -276,8 +277,10 @@ export function parse(source, title) {
       continue;
     }
     if ((m = /^>\s*(.+)$/.exec(l))) {
-      if (doc.sum) err('요약(>)은 한 번만 씁니다');
-      last = doc.sum = {id: 'sum', s: cut(m[1])[0], w: ''};
+      last = {id: 'sum', s: cut(m[1])[0], w: ''};
+      if (full) err('풀버전에는 요약(>)을 넣지 않습니다. 이 줄과 아래 서면 문장(=)을 지우고, 결론은 검토의견에 쓰세요');
+      else if (doc.sum) err('요약(>)은 한 번만 씁니다');
+      else doc.sum = last;
       continue;
     }
     if ((m = /^(#{2,3})\s+(.+)$/.exec(l))) {
@@ -369,7 +372,7 @@ export const modelSource = (doc) => source((id) => tablesOf(doc).find((t) => t.i
 function finish(doc) {
   const bad = (m) => doc.errors.push(m);
   if (!doc.title) bad('제목(# …)이 없습니다');
-  if (!doc.sum) bad('요약(> …)이 없습니다. 무엇을 정해 달라는 보고인지 한두 문장으로 씁니다');
+  if (!doc.sum && doc.form !== 'full') bad('요약(> …)이 없습니다. 무엇을 정해 달라는 보고인지 한두 문장으로 씁니다');
   if (!doc.meta['부서']) bad('앞머리에 "부서:"가 없습니다');
   if (!/\d{4}\.\s*\d{1,2}/.test(doc.meta['날짜'] || '')) bad('앞머리에 "날짜: 2026. 11. 30." 꼴의 날짜가 없습니다');
   const secs = doc.chapters.flatMap((c) => c.sections);
@@ -431,7 +434,7 @@ export const defaultOptions = (doc) => {
   return [...new Map(from.reverse()).entries()].reverse().map(([k, v]) => `${k} ${v}`.trim());
 };
 const hasId = (doc, id) => {
-  if (id === 'sum' || id === 'title') return true;
+  if (id === 'title' || (id === 'sum' && doc.sum)) return true;
   if ([...doc.chapters, ...doc.chapters.flatMap((c) => c.sections), ...itemsOf(doc), ...attItems(doc)].some((x) => x.id === id)) return true;
   const m = /^(.+)-(\d+)-(\d+)$/.exec(id);
   return !!m && tablesOf(doc).some((t) => t.id === m[1] && t.rows[m[2]]?.[m[3]] !== undefined);
@@ -598,10 +601,13 @@ export function reconcile(doc) {
     if (texts.includes(p)) body.push(...a, ...b);
   }
   // 요약이 권하는 안과 의견이 권하는 안
-  const want = plans(`${doc.sum?.s} ${doc.sum?.w}`);
-  if (want.length === 1) for (const x of texts.slice(1)) {
-    const p = plans(x.s);
-    if (/^\**\(의견\)|타당|건의|권고/.test(x.s) && !/않|부적|어렵|곤란|제외/.test(x.s) && p.length === 1 && p[0] !== want[0]) bad.push({id: x.id, m: `요약은 ${want[0]}을 권하는데 ${label(x)}은 ${p[0]}을 권합니다`});
+  // 풀버전에는 요약이 없으니 처음 나온 의견과 견준다
+  const says = texts.filter((x) => x.id !== 'sum' && /^\**\(의견\)|타당|건의|권고/.test(x.s) && !/않|부적|어렵|곤란|제외/.test(x.s) && plans(x.s).length === 1);
+  const first = doc.sum || says[0];
+  const want = first ? plans(`${first.s} ${first.w}`) : [];
+  if (want.length === 1) for (const x of says) {
+    const [p] = plans(x.s);
+    if (p !== want[0]) bad.push({id: x.id, m: `${josa(label(first), '은는')} ${want[0]}을 권하는데 ${label(x)}은 ${p}을 권합니다`});
   }
   const attTables = [];
   for (const t of tablesOf(doc)) {
@@ -745,7 +751,7 @@ const at = (o) => {
 const row = (r) => `| ${r.map((c) => String(c).replace(/\|/g, '\\|')).join(' | ')} |`;
 const grid = (rows) => (rows.length ? [row(rows[0]), `|${rows[0].map((c, i) => (i ? '---:' : '---')).join('|')}|`, ...rows.slice(1).map(row)] : []);
 export function toSource(doc) {
-  const out = ['---', ...Object.entries(doc.meta).map(([k, v]) => `${k}: ${v}`), '---', '', `# ${doc.title}`, '', `> ${doc.sum.s}`, `= ${doc.sum.w}`];
+  const out = ['---', ...Object.entries(doc.meta).map(([k, v]) => `${k}: ${v}`), '---', '', `# ${doc.title}`, ...(doc.sum ? ['', `> ${doc.sum.s}`, `= ${doc.sum.w}`] : [])];
   const mine = (x) => ({배지: x.badges.filter((b) => !(b === '근거' && x.why?.length) && !(b === '설명' && x.cues.length && x.badges.length === 1)), 대본: x.cues, 붙임: x.att});
   const spec = (s) => Object.fromEntries(Object.entries(s).filter(([k]) => !['kind', 'rows', 'edge', '고르기'].includes(k)));
   const put = (items) => {

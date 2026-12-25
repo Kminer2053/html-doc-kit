@@ -16,7 +16,7 @@ export const SIZES = {
   a4: {w: 794, h: 1123},
   'a4-landscape': {w: 1123, h: 794},
   auto: {w: 794, h: 0},
-  report: {w: 664, h: 0}, // 의사결정 보고서의 화면형 쪽(1.9.0)
+  report: {w: 794, h: 0}, // 의사결정 보고서의 화면형 쪽(1.9.0)
 };
 const DROP = new Set(['script', 'iframe', 'object', 'embed', 'base', 'noscript', 'frame', 'frameset', 'applet']);
 const MIME = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.bmp': 'image/bmp', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf',
@@ -461,7 +461,7 @@ export function assemble({pages, css, docTitle, docId, rev, base, extraBook, pla
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="doc-kit-version" content="${VERSION}">${lite ? '<meta name="doc-font" content="system">' : ''}<style id="dk-page-sizes">${pageCss}</style><style id="dk-doc-style">${css}</style></head>
 <body><div id="dk-workspace"><div id="dk-viewport"><main id="dk-document"${plain ? ' data-dk-plain=""' : ''}>${sections.join('')}</main></div></div>
 <script id="dk-book" type="application/json">${book}</script><script id="dk-base" type="application/json">${base || ''}</script>${extra.data}
-<style id="dk-base-style">${BASE_CSS}</style><style id="dk-kit-style">${KIT_CSS}</style>${extra.style}<style id="dk-font-style">${lite ? FONT_LITE_CSS : fontCss(fontText)}</style><script id="dk-kit-code">${KIT_JS}${extra.code}</script>
+<style id="dk-base-style">${BASE_CSS}</style><style id="dk-kit-style">${KIT_CSS}</style>${extra.style}<style id="dk-font-style">${lite ? FONT_LITE_CSS : fontCss(fontText, !!report)}</style><script id="dk-kit-code">${KIT_JS}${extra.code}</script>
 </body></html>
 `;
 }

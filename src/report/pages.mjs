@@ -1,8 +1,9 @@
 // 모델 → 쪽. 화면형(□ ○ -)과 서면형(1. 가. 1))을 따로 짜고, 종이 한 장을 넘으면 덩어리 단위로 쪽을 나눈다
 import {draw, svg, tall, withRows} from './figs.mjs';
+import {keep} from './keep.mjs';
 import {lineCount, width} from './measure.mjs';
 import {modelSource, pending} from './parse.mjs';
-import {decisionSign, decisionText, noTags, ownTitle, ROMAN, ROOM, shortDate, signs, SPEC} from './spec.mjs';
+import {decisionSign, decisionText, noTags, ownTitle, padOf, ROMAN, sheet, shortDate, signs, valuesOf, wordy} from './spec.mjs';
 
 const esc = (s) => String(s ?? '').replace(/&(?!(?:[a-z]+|#\d+);)/gi, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 // 굵게(**)와, 편집기가 남긴 글자 모양(색·크기·밑줄·링크)만 되살린다
@@ -13,7 +14,8 @@ export const rich = (s) => esc(s)
   .replace(/&lt;(\/?(?:span|u|i|em|strong|b|s|sub|sup)|br)(?: style="([^"<>]*)")?\s*\/?&gt;/g, (m, t, v) => `<${t}${v && look(v) ? ` style="${look(v)}"` : ''}>`)
   .replace(/&lt;a href="(#[^"<>]*|https?:[^"<>]*|mailto:[^"<>]*)"[^<>]*?&gt;(.*?)&lt;\/a&gt;/g, '<a href="$1">$2</a>');
 const plain = (s) => noTags(s).replace(/\*\*/g, '');
-const isNum = (s) => /^[△▲+-]?[\d,]+(\.\d+)?\s*(%|%p)?$/.test(plain(s).trim());
+// 꾸미지 않는 글(제목, 이름, 단위). 어절 가운데에서 줄이 바뀌지 않게 한다
+const say = (s, room) => keep(esc(s), room);
 
 // 열 폭(%): 숫자·짧은 칸은 고르게, 긴 글 칸에는 자리를 더 준다
 function columns(rows, px, total) {
@@ -43,21 +45,21 @@ export function layout(doc) {
   const badges = [];
   const warnings = [];
 
-  const text = (id, s, k) => `<span data-dk-text="" data-p="${id}" data-k="${k}">${rich(s)}</span>`;
+  const text = (id, s, k) => `<span data-dk-text="" data-p="${id}" data-k="${k}">${keep(rich(s))}</span>`;
   const badge = (o) => (o.badges || []).map((kind) => {
     const n = badges.push({n: 0, kind, cues: ['근거', '붙임'].includes(kind) ? [] : o.cues, ...(kind === '근거' ? {why: o.why} : {}), ...(kind === '붙임' ? {att: o.att || doc.atts[0]?.id} : {})});
     return `<button type="button" class="r-bd" data-dk-lock="" contenteditable="false" data-badge="${n - 1}" aria-expanded="false"><i>@@B${n - 1}@@</i>${esc(kind)}</button>`;
   }).join('');
 
   // ── 덩어리: html과 종이에서의 높이 ──
-  const maker = (m) => {
-    const S = SPEC[m];
+  const maker = (m, snug) => {
     const paper = m === 'ppr';
+    const S = {...valuesOf(paper, full, snug), ...sheet(doc.form)};
     const lines = (t, px, w, o) => lineCount(t, px, w, o);
     const tableOf = (x, rows, from, ids) => {
       const cols = columns(x.rows, S.tb, S.w);
-      const long = x.rows[0].map((h, i) => x.rows.slice(1).some((r) => plain(r[i]).length > 13 && !isNum(r[i])));
-      const cell = (c, r, j, tag) => `<${tag}${ids ? ` id="${x.id}-${r}-${j}"` : ''} data-dk-text="" data-c="${x.id}-${r}-${j}"${tag === 'th' ? ` scope="${r ? 'row' : 'col'}"` : ''}${r && long[j] ? ' class="r-l"' : ''}>${rich(c)}</${tag}>`;
+      const long = x.rows[0].map((h, i) => wordy(x.rows.slice(1).map((r) => plain(r[i]))));
+      const cell = (c, r, j, tag) => `<${tag}${ids ? ` id="${x.id}-${r}-${j}"` : ''} data-dk-text="" data-c="${x.id}-${r}-${j}"${tag === 'th' ? ` scope="${r ? 'row' : 'col'}"` : ''}${r && long[j] ? ' class="r-l"' : ''}>${keep(rich(c), ((S.w * cols[j]) / 100 - 12) / S.tb)}</${tag}>`;
       const high = (r, head) => Math.max(...r.map((c, j) => lines(plain(c), S.tb, (S.w * cols[j]) / 100 - 12, {weight: head || (!j && !paper) ? 700 : 400}))) * S.tb * S.lt + S.cell * 2 + 1;
       return {
         html: `<table class="r-tb" data-t="${x.id}"><colgroup>${cols.map((c) => `<col style="width:${c.toFixed(2)}%">`).join('')}</colgroup><thead><tr>${x.rows[0].map((c, j) => (from ? cell(c, 0, j, 'th').replace(/ id="[^"]*"/, '') : cell(c, 0, j, 'th'))).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr>${r.map((c, j) => cell(c, from + i + 1, j, j ? 'td' : 'th')).join('')}</tr>`).join('')}</tbody></table>`,
@@ -71,15 +73,15 @@ export function layout(doc) {
     return {
       S,
       table(x) {
-        const title = `<span data-dk-text="" data-p="${x.id}.title" data-k="*">${esc(x.title || '')}</span>`;
+        const title = `<span data-dk-text="" data-p="${x.id}.title" data-k="*">${say(x.title || '')}</span>`;
         const u = unit(x);
         const cap = paper
-          ? `<p class="r-cp">표 ${++tn}.${x.title ? ` ${title}` : ''}${u ? `(${esc(u)})` : ''}</p>`
-          : `<div class="r-un">${badge(x)}${x.title && !x.badges.length && x.inAtt !== false ? `<b>${title}</b>` : ''}<span>${u ? `(${esc(u)})` : ''}</span></div>`;
+          ? `<p class="r-cp"><b>표 ${++tn}.${x.title ? ` ${title}` : ''}</b>${u ? ` (${say(u)})` : ''}</p>`
+          : `<div class="r-un">${badge(x)}${x.title && !x.badges.length && x.inAtt !== false ? `<b>${title}</b>` : ''}<span>${u ? `(${say(u)})` : ''}</span></div>`;
         const capH = paper ? S.un * 1.6 + S.gt : Math.max(24, S.un * 1.5) + S.gt + 4;
         const probe = tableOf(x, x.rows.slice(1), 0, !paper);
         const whole = capH + probe.head + probe.rows.reduce((a, b) => a + b, 0) + S.gb;
-        const room = ROOM[m];
+        const {room} = S;
         if (whole <= room * 0.86) return [{html: cap + probe.html, h: whole}];
         // 긴 표는 머리를 되풀이하며 나눈다
         const out = [];
@@ -97,32 +99,42 @@ export function layout(doc) {
         const k = Math.round(tall(x.spec, withRows(x.spec, src).rows) * 100) / 100;
         const H = Math.round(((S.fig * k) / S.w) * 732);
         const env = still(src, x, H);
-        const name = `<span data-dk-text="" data-p="${x.id}.title" data-k="*">${esc(x.title || '')}</span>`;
-        const cap = paper ? `<figcaption class="r-cp">그림 ${++fn}. ${name}</figcaption>` : `<figcaption class="r-un">${badge(x)}<b>${name}</b><span></span></figcaption>`;
-        return [{html: `<figure class="r-fig"${paper ? '' : ` id="${x.id}"`} data-f="${x.id}">${paper ? '' : cap}<div class="r-pic" data-dk-lock=""${k === 1 ? '' : ` style="--k:${k}"`}>${svg(draw(x.spec, env), H, x.title)}</div>${paper ? cap : ''}</figure>`, h: S.fig * k + S.un * 1.6 + S.gt + S.gb + 6}];
+        const name = `<span data-dk-text="" data-p="${x.id}.title" data-k="*">${say(x.title || '')}</span>`;
+        // 표와 그림의 제목은 서면형에서도 위에 둔다(행정안전부 행정문서 작성 가이드라인)
+        const cap = paper ? `<figcaption class="r-cp"><b>그림 ${++fn}. ${name}</b></figcaption>` : `<figcaption class="r-un">${badge(x)}<b>${name}</b><span></span></figcaption>`;
+        return [{html: `<figure class="r-fig"${paper ? '' : ` id="${x.id}"`} data-f="${x.id}">${cap}<div class="r-pic" data-dk-lock=""${k === 1 ? '' : ` style="--k:${k}"`}>${svg(draw(x.spec, env), H, x.title)}</div></figure>`, h: S.fig * k + S.un * 1.6 + S.gt + S.gb + 6}];
       },
       title() {
-        const t = `<span data-dk-text="" data-dk-title="" data-p="title" data-k="*">${esc(doc.title)}</span>`;
-        const n = lines(doc.title, S.tt, S.w - 8, {weight: 700, spacing: paper ? 0 : -0.4});
-        const by = `${esc(doc.meta['부서'])}, ${esc(paper ? doc.meta['날짜'] : shortDate(doc.meta['날짜']))}`;
-        const sumN = lines(paper ? doc.sum.w : doc.sum.s, S.sum, S.w - (paper ? 0 : 30));
+        const t = `<span data-dk-text="" data-dk-title="" data-p="title" data-k="*">${say(doc.title, 16)}</span>`;
+        const n = lines(doc.title, S.tt, S.w - 8, {weight: 700});
+        const by = `${say(doc.meta['부서'])}, ${say(paper ? doc.meta['날짜'] : shortDate(doc.meta['날짜']))}`;
         return paper
-          ? [{html: `<h1 class="r-h1">${t}</h1>`, h: n * S.tt * 1.4 + 14}, {html: `<p class="r-g">${by}</p><p class="r-g" data-a="sum">${text('sum', doc.sum.w, 'w')}</p>`, h: (1 + sumN) * S.sum * S.lh + 8}]
-          : [{html: `<div class="r-tt" id="title" data-a="title">${t}</div><div class="r-by">&lt;${by}&gt;</div><div class="r-sum" id="sum" data-a="sum">${text('sum', doc.sum.s, 's')}</div>`, h: n * S.tt * 1.4 + 28 + S.by * 1.5 + 2 * S.gb + sumN * S.sum * 1.5 + 27}];
+          ? [{html: `<h1 class="r-h1">${t}</h1>`, h: n * S.tt * 1.4 + 18}, {html: `<p class="r-wby">${by}</p>`, h: S.by * 1.5 + S.gb}]
+          : [{html: `<div class="r-tt" id="title" data-a="title">${t}</div><div class="r-by">&lt;${by}&gt;</div>`, h: n * S.tt * 1.4 + 28 + S.by * 1.5 + 2 * S.gb}];
       },
-      band: (c, i) => [{html: paper ? `<h2 class="r-ch" id="w-${c.id}">${ROMAN[i] || i + 1}. <span data-dk-text="" data-p="${c.id}" data-k="*">${esc(c.title)}</span></h2>` : `<h2 class="r-band" id="${c.id}" data-a="${c.id}"><i>${ROMAN[i] || i + 1}</i><span data-dk-text="" data-p="${c.id}" data-k="*">${esc(c.title)}</span>${badge(c)}</h2>`, h: paper ? lines(c.title, S.band, S.w - 40, {weight: 700}) * S.band * 1.5 + 16 : S.band * 1.5 + 28, keep: 1, chapter: c.title, id: c.id}],
-      sec: (s, i) => (s.title ? [{html: `<h3 class="r-h2"${paper ? '' : ` id="${s.id}" data-a="${s.id}"`}>${paper ? `${i + 1}. ` : ''}<span data-dk-text="" data-p="${s.id}" data-k="*">${esc(s.title)}</span>${paper ? '' : badge(s)}</h3>`, h: lines(s.title, S.h2, S.w - 30, {weight: 700}) * S.h2 * 1.45 + S.gs + 2, keep: 1}] : []),
+      sum() {
+        const n = lines(paper ? doc.sum.w : doc.sum.s, S.sum, S.w - (paper ? 0 : 30));
+        return [paper ? {html: `<p class="r-g" data-a="sum">${text('sum', doc.sum.w, 'w')}</p>`, h: n * S.sum * S.lh + 4} : {html: `<div class="r-sum" id="sum" data-a="sum">${text('sum', doc.sum.s, 's')}</div>`, h: n * S.sum * 1.5 + 19}];
+      },
+      // 풀버전의 첫 쪽. 제목, 날짜, 기관과 부서만 둔다
+      cover() {
+        const t = `<span data-dk-text="" data-dk-title="" data-p="title" data-k="*">${say(doc.title, 16)}</span>`;
+        const [sub, org, dept] = ['부제', '기관', '부서'].map((k) => say(doc.meta[k] || ''));
+        return `<div class="r-cvm">${sub ? `<p class="r-cvs" data-dk-lock="">${sub}</p>` : ''}<h1 class="r-cvt"${paper ? '' : ' id="title" data-a="title"'}>${t}</h1></div>
+<p class="r-cvd" data-dk-lock="">${say(doc.meta['날짜'])}</p>
+<div class="r-cvo" data-dk-lock="">${org ? `<p>${org}</p>` : ''}<p${org ? ' class="r-cvp"' : ''}>${dept}</p></div>`;
+      },
+      band: (c, i) => [{html: paper ? `<h2 class="r-ch" id="w-${c.id}">${ROMAN[i] || i + 1}. <span data-dk-text="" data-p="${c.id}" data-k="*">${say(c.title)}</span></h2>` : `<h2 class="r-band" id="${c.id}" data-a="${c.id}"><i>${ROMAN[i] || i + 1}</i><span data-dk-text="" data-p="${c.id}" data-k="*">${say(c.title)}</span>${badge(c)}</h2>`, h: paper ? lines(c.title, S.band, S.w - 40, {weight: 700}) * S.band * 1.4 + S.ct + 12 : S.band * 1.5 + 28, keep: 1, chapter: c.title, id: c.id}],
+      sec: (s, i) => (s.title ? [{html: `<h3 class="r-h2"${paper ? ` id="w-${s.id}"` : ` id="${s.id}" data-a="${s.id}"`}>${paper ? `${i + 1}. ` : ''}<span data-dk-text="" data-p="${s.id}" data-k="*">${say(s.title)}</span>${paper ? '' : badge(s)}</h3>`, h: lines(s.title, S.h2, S.w - 30, {weight: 700}) * S.h2 * 1.45 + S.gs + 2, keep: 1, id: s.id}] : []),
       item(x, sign, depth) {
-        // 서면형: 들여쓰기는 단계마다 26px. 기호가 없으면(하나뿐인 항목) 한 단계 덜 들인다
         const lv = x.lv;
+        const pad = padOf(paper, lv, depth, sign);
         if (paper) {
-          const pad = lv === 0 ? 40 : 20 + 26 * (depth - 1) + (sign ? 26 : 0);
           const px = lv === 0 ? S.nt : S.o;
           return {html: `<p class="r-k${lv === 0 ? ' r-nt' : ''}" style="padding-left:${pad}px"${x.id ? ` data-a="${x.id}"` : ''}>${sign || lv === 0 ? `<i style="left:${pad - (lv === 0 ? 20 : 26)}px" data-dk-lock="" contenteditable="false">${lv === 0 ? '※' : sign}</i>` : ''}${text(x.id, x.w, 'w')}</p>`, h: lines(x.w, px, S.w - pad) * px * S.lh + S.go};
         }
         const px = lv === 0 ? S.nt : lv === 2 ? S.d : S.o;
-        const pad = lv === 1 ? 26 : 44;
-        return {html: `<p class="r-o r-lv${lv}" id="${x.id}" data-a="${x.id}">${text(x.id, x.s, 's')}${badge(x)}</p>`, h: lines(x.s, px, S.w - pad, {spacing: -0.2}) * px * S.lh + S.go};
+        return {html: `<p class="r-o r-lv${lv}" id="${x.id}" data-a="${x.id}">${text(x.id, x.s, 's')}${badge(x)}</p>`, h: lines(x.s, px, S.w - pad) * px * S.lh + S.go};
       },
       items(items, depth, asList) {
         const out = [];
@@ -137,28 +149,36 @@ export function layout(doc) {
       decision() {
         const d = doc.decision;
         const t = decisionText(d);
-        return [{html: `<div class="r-dec" data-r="dec" data-dk-lock=""${t ? '' : ' hidden=""'}><b>결정</b><span>${esc(t)}</span><em>${esc(decisionSign(d))}</em></div>`, h: t ? lines(t, S.o, S.w - 220) * S.o * 1.5 + 26 : 0}];
+        return [{html: `<div class="r-dec" data-r="dec" data-dk-lock=""${t ? '' : ' hidden=""'}><b>결정</b><span>${say(t)}</span><em>${say(decisionSign(d))}</em></div>`, h: t ? lines(t, S.o, S.w - 220) * S.o * 1.5 + 26 : 0}];
       },
       attLines() {
         const one = doc.atts.length === 1;
         const html = doc.atts.map((a, i) => (paper
-          ? `<p class="r-g r-end">${i ? '<i class="r-in"></i>' : '붙임  '}${one ? '' : `${i + 1}. `}${esc(a.title)} 1부.${i === doc.atts.length - 1 ? '  끝.' : ''}</p>`
-          : `<p class="r-app">${i ? '<i class="r-in"></i>' : '<b>붙임</b> '}${one ? '' : `${i + 1}. `}${esc(a.title)} 1부.</p>`)).join('') || (paper ? '<p class="r-g r-end">끝.</p>' : '');
+          ? `<p class="r-g r-end"><i class="r-in">${i ? '' : '붙임  '}</i>${one ? '' : `${i + 1}. `}${say(a.title)} 1부.${i === doc.atts.length - 1 ? '  끝.' : ''}</p>`
+          : `<p class="r-app">${i ? '<i class="r-in"></i>' : '<b>붙임</b> '}${one ? '' : `${i + 1}. `}${say(a.title)} 1부.</p>`)).join('') || (paper ? '<p class="r-g r-end">끝.</p>' : '');
         return [{html, h: Math.max(doc.atts.length, paper ? 1 : 0) * S.ap * (paper ? S.lh : 1.5) + (paper ? 14 : doc.atts.length ? S.gs : 0)}];
       },
       attHead(a, i) {
         const no = doc.atts.length > 1 ? ` ${i + 1}` : '';
         return paper
-          ? {html: `<h2 class="r-h2 r-ph">붙임${no}  <span data-dk-text="" data-p="${a.id}" data-k="*">${esc(a.title)}</span></h2>`, h: S.h2 * 1.45 + 10, keep: 1}
-          : {html: `<div class="r-ah" id="${a.id}" data-a="${a.id}"><b>붙임${no}</b><span data-dk-text="" data-p="${a.id}" data-k="*">${esc(a.title)}</span></div>`, h: 20 * 1.45 + 36, keep: 1};
+          ? {html: `<h2 class="r-ch r-ph" id="w-${a.id}">붙임${no}  <span data-dk-text="" data-p="${a.id}" data-k="*">${say(a.title)}</span></h2>`, h: S.band * 1.4 + S.ct + 12, keep: 1}
+          : {html: `<div class="r-ah" id="${a.id}" data-a="${a.id}"><b>붙임${no}</b><span data-dk-text="" data-p="${a.id}" data-k="*">${say(a.title)}</span></div>`, h: 20 * 1.45 + 36, keep: 1};
       },
       toc() {
-        return [{html: `<nav class="r-toc" aria-label="차례"><b data-dk-lock="">차례</b>${doc.chapters.map((c, i) => `<p data-dk-lock=""><a href="#${paper ? 'w-' : ''}${c.id}">${ROMAN[i] || i + 1}. <span data-p="${c.id}" data-k="*">${esc(c.title)}</span></a><i></i><em>@@${paper ? 'W' : 'S'}${c.id}@@</em></p>`).join('')}${doc.atts.map((a, i) => `<p data-dk-lock=""><a href="#${paper ? 'w-' : ''}${a.id}">붙임${doc.atts.length > 1 ? ` ${i + 1}` : ''}. <span data-p="${a.id}" data-k="*">${esc(a.title)}</span></a><i></i><em>@@${paper ? 'W' : 'S'}${a.id}@@</em></p>`).join('')}</nav>`, h: (doc.chapters.length + doc.atts.length) * S.o * 1.7 + S.o * 1.6 + 46}];
+        const W = paper ? 'w-' : '';
+        const row = (cls, no, id, name) => `<p class="${cls}" data-dk-lock=""><a href="#${W}${id}">${no}<span data-p="${id}" data-k="*">${say(name)}</span></a><i></i><em>@@S${id}@@</em></p>`;
+        const secs = doc.chapters.reduce((a, c) => a + c.sections.filter((s) => s.title).length, 0);
+        // 화면형은 본문의 절이 □라 번호가 없으니 대제목만 적는다. 서면형은 본문과 같은 번호로 절까지 적되, 한 쪽을 넘으면 장만 적는다
+        const deep = paper && doc.chapters.length * 46 + (secs + doc.atts.length) * 33 + 150 < S.room;
+        const many = doc.atts.length > 1;
+        return `<nav class="r-toc" aria-label="목차"><p class="r-tch" data-dk-lock="">목 차</p>
+${doc.chapters.map((c, i) => [row('r-t1', `${ROMAN[i] || i + 1}. `, c.id, c.title), ...(deep ? c.sections.filter((x) => x.title).map((x, k) => row('r-t2', `${k + 1}. `, x.id, x.title)) : [])].join('\n')).join('\n')}
+${doc.atts.map((a, i) => row('r-t1 r-t3', `붙임${many ? ` ${i + 1}` : ''}. `, a.id, a.title)).join('\n')}</nav>`;
       },
     };
   };
 
-  // 덩어리를 종이 한 장 높이에 맞춰 나눈다. 제목은 다음 덩어리와 떼지 않는다
+  // 덩어리를 종이 한 장 높이에 맞춰 나눈다. 제목은 다음 덩어리와 떼지 않는다. 풀버전의 장은 새 쪽에서 시작한다
   const flow = (blocks, room, {open = false} = {}) => {
     const out = [];
     let page = null;
@@ -169,8 +189,9 @@ export function layout(doc) {
       while (group[group.length - 1].keep && blocks[i + 1]) group.push(blocks[++i]);
       const h = group.reduce((a, b) => a + b.h, 0);
       const chap = group.find((b) => b.chapter);
-      // 새 장은 쪽이 반 넘게 찼으면 다음 쪽에서 시작한다
-      if (page.html.length && !open && (page.h + h > room || (chap && page.h > room * 0.55))) fresh();
+      // 짧은 장이 이어질 때만 한 쪽에 함께 둔다. 한 쪽에 한 장씩이면 빈 쪽이 많아진다
+      const next = chap && page.last && page.h + chap.whole > room * 0.7;
+      if (page.html.length && !open && (page.h + h > room || next)) fresh();
       if (chap) {
         page.chapter ||= chap.chapter;
         page.last = chap.chapter;
@@ -182,22 +203,27 @@ export function layout(doc) {
     return out;
   };
 
-  const build = (m) => {
-    const K = maker(m);
+  const build = (m, snug) => {
+    const K = maker(m, snug);
     const paper = m === 'ppr';
-    const lead = [...K.title(), ...(full ? K.toc() : [])];
+    const lead = full ? [] : [...K.title(), ...K.sum()]; // 풀버전은 표지가 제목을 맡고, 본문은 첫 장부터 시작한다
     const main = [];
     doc.chapters.forEach((c, ci) => {
+      const from = main.length;
       if (c.title) main.push(...K.band(c, ci));
       let k = 0;
       c.sections.forEach((s) => {
         const head = K.sec(s, k);
         if (head.length) k++;
-        main.push(...head, ...K.items(s.items, s.title ? 1 : 0));
+        const part = [...head, ...K.items(s.items, s.title ? 1 : 0)];
+        // 짧은 절은 쪽 사이에서 가르지 않는다. 항목 하나만 다음 쪽에 떨어지지 않게
+        if (part.reduce((a, x) => a + x.h, 0) < K.S.room * 0.25) part.slice(0, -1).forEach((x) => (x.keep = 1));
+        main.push(...part);
       });
+      if (c.title) main[from].whole = main.slice(from).reduce((a, x) => a + x.h, 0);
     });
     const tail = [...K.decision(), ...K.attLines()];
-    const room = ROOM[m] - (full ? 26 : 0);
+    const {room} = K.S;
     const body = flow([...lead, ...main, ...tail], room, {open: !full});
     const atts = doc.atts.map((a, i) => {
       a.items.forEach((x) => (x.inAtt = ownTitle(a, x)));
@@ -211,23 +237,27 @@ export function layout(doc) {
     // 앞 쪽의 장이 이어지는 쪽은 그 장 이름을 물려받는다
     let chap = '';
     body.forEach((p, i) => {
-      p.name = i ? p.chapter || (chap ? `${chap} (이어짐)` : '') : '';
+      p.name = i || full ? p.chapter || (chap ? `${chap} (이어짐)` : '') : '';
       chap = p.last || chap;
     });
     all.forEach((p, i) => p.ids.forEach((id) => (no[id] ??= i + 1)));
     if (!full) {
       const over = Math.round(body[0].h - room);
+      if (over > 0 && !snug) return build(m, true); // 줄 사이를 규격 안에서 좁혀 한 번 더 담아 본다
       if (over > 0) warnings.push({view: paper ? 'paper' : 'screen', over});
     }
-    return all.map((p, i) => ({
-      html: `<div class="r-doc ${paper ? 'r-ppr' : 'r-scr'}${p.att ? ' r-attp' : ''}">${p.html.join('\n')}${full ? `<div class="r-no" data-dk-lock="">- ${i + 1} -</div>` : ''}</div>`.replace(/@@[SW](\S+?)@@/g, (x, id) => no[id] ?? ''),
+    const page = (cls, html, title, first) => ({
+      html: `<div class="r-doc ${paper ? 'r-ppr' : 'r-scr'}${full ? ' r-full' : ''}${snug ? ' r-snug' : ''}${cls}">${html}</div>`,
       kind: paper ? 'a4' : 'report',
       view: paper ? 'paper' : 'screen',
-      title: `${p.att ? `붙임: ${p.att.title}` : p.name || doc.title}${paper ? ' (서면)' : ''}`,
-      notes: '', key: '', first: i === 0,
-    }));
+      title: `${title}${paper ? ' (서면)' : ''}`,
+      notes: '', key: '', first,
+    });
+    // 표지와 목차에는 쪽 번호를 찍지 않고, 본문 첫 쪽을 1쪽으로 센다
+    const front = full ? [page(' r-cover', K.cover(), doc.title, true), page(' r-tocp', K.toc().replace(/@@S(\S+?)@@/g, (x, id) => no[id] ?? ''), '목차', false)] : [];
+    return [...front, ...all.map((p, i) => page(p.att ? ' r-attp' : '', `${p.html.join('\n')}${full ? `<div class="r-no" data-dk-lock="">- ${i + 1} -</div>` : ''}`, p.att ? `붙임: ${p.att.title}` : p.name || doc.title, !full && i === 0))];
   };
-  const screen = build('prt');
+  const screen = build('scr');
   // 배지 번호는 쪽마다 1부터
   const pageBadges = screen.map(() => 0);
   screen.forEach((p, i) => {

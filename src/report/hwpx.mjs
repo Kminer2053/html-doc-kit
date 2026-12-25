@@ -2,16 +2,23 @@
 // 글과 표의 뼈대는 kordoc이 만들고, 화면과 다르게 나오는 곳만 뒤에서 고친다
 import {markdownToHwpx} from 'kordoc';
 import JSZip from 'jszip';
-import {decisionSign, decisionText, noTags, ownTitle, ROMAN, shortDate, signs} from './spec.mjs';
+import {decisionSign, decisionText, MARGIN, noTags, ownTitle, padOf, ROMAN, shortDate, signs, valuesOf, wordy} from './spec.mjs';
+import {HWP_FACE, HWP_RATIO, wide} from './face.mjs';
 
 const PARA = /<hp:p (?:(?!<\/?hp:p[ >])[\s\S])*<\/hp:p>/g; // 안에 다른 문단이 없는 문단
 // 뒤에서 찾아 고칠 자리에 남기는 표시. 마지막에 모두 지운다
-const M = {att: '㉾붙임쪽', one: '㉾홀로', two: '㉾홀둘', band: '㉾장', unit: '㉾단위', name: '㉾이름', cap: '㉾표제', toc: '㉾차례', dec: '㉾결정', sum: '㉾요약', by: '㉾부서', lead: '㉾첫글'};
-const num = (sign) => (sign ? `㉾번${sign}㉾` : ''); // 이 문단에 붙일 기호. kordoc이 센 번호는 표 뒤에서 처음부터 다시 시작한다
+const M = {att: '㉾붙임쪽', band: '㉾장', unit: '㉾단위', name: '㉾이름', cap: '㉾표제', toc: '㉾차례', toc1: '㉾목차', toc2: '㉾차절', toc3: '㉾차붙', toc4: '㉾차첫붙', sec: '㉾절', end: '㉾매듭', turn: '㉾새쪽', day: '㉾표지날', org: '㉾표지처', sub: '㉾표지부', blank: '㉾빈줄', dec: '㉾결정', sum: '㉾요약', by: '㉾부서', lead: '㉾첫글', app: '㉾붙임줄', app2: '㉾붙임뒤', ah: '㉾붙임이름'};
+// 이 문단의 종류(0 주석, 1·2 항목, 3 절 제목, 4 장 바로 아래 절 제목), 글이 시작하는 자리(px), 붙일 기호.
+// kordoc이 센 번호는 표 뒤에서 처음부터 다시 시작하고 들여쓰기도 화면과 달라서 쓰지 않는다
+const SPOT = /㉾자리(\d)(\d+),([^㉾]*)㉾/;
+const spot = (kind, pad, sign) => `㉾자리${kind}${pad},${sign}㉾`;
+
+const MARKS = new RegExp(Object.values(M).sort((a, b) => b.length - a.length).join('|'), 'g');
 
 // 마크다운과 kordoc이 다르게 읽거나 바꾸는 글자(꺾쇠, 별표, 따옴표 …)는 쓰지 않는 글자로 바꿔 넘기고, 만든 뒤에 되돌린다
-const ODD = [...'<>*\'"‘’“”`_~[]$|\\&'];
+const ODD = [...'<>*\'"‘’“”`_~[]$|\\& '];
 const HIDE = 0xe010;
+const GAP = String.fromCharCode(HIDE + ODD.indexOf(' ')); // 한 칸 더 띄우는 자리("붙임  ", "1부.  끝."). 빈칸 둘을 그대로 넘기면 kordoc이 하나로 줄인다
 const hold = (s) => String(s ?? '').replace(/[<>*'"‘’“”`_~[\]$|\\&]/g, (c) => String.fromCharCode(HIDE + ODD.indexOf(c)));
 const free = (s, xml = true) => s.replace(/[\ue010-\ue02f]/g, (c) => (xml ? esc : same)(ODD[c.charCodeAt(0) - HIDE] ?? ''));
 const lead = (s) => s.replace(/^(\s*)(\d+)([.)]) /, '$1$2\\$3 ').replace(/^(\s*)([-+#※□○ㅇ·]) /, '$1\\$2 ');
@@ -19,6 +26,11 @@ const safe = (s) => lead(noTags(s).split('**').map(hold).join('**'));
 const plain = (s) => lead(hold(noTags(s).replace(/\*\*/g, '')));
 const row = (r) => `| ${r.map((c) => noTags(c).split('**').map(hold).join('**').trim() || ' ').join(' | ')} |`;
 const table = (rows) => [row(rows[0]), `|${rows[0].map(() => '---').join('|')}|`, ...rows.slice(1).map(row)].join('\n');
+const picture = (x, pics, tabs) => {
+  if (pics[x.id]) return `![${plain(x.title)}](fig:${x.id})`;
+  tabs.push(null);
+  return table(x.rows?.length ? x.rows : [[plain(x.title)]]);
+};
 const unitOf = (x) => [x.base, x.unit].filter(Boolean).map(plain).join(', ');
 
 // 항목은 이어진 목록으로 묶고, 표·그림·주석이 나오면 끊는다
@@ -31,44 +43,55 @@ function listing(out, each) {
   return {add: (depth, text) => run.push(`${'  '.repeat(depth)}- ${text}`), block: (...b) => (flush(), out.push(...b)), flush, each};
 }
 
-const toc = (m) => [`${M.toc}차례`, ...m.chapters.map((c, i) => `${M.toc}${ROMAN[i] || i + 1}. ${plain(c.title)}`), ...m.atts.map((a, i) => `${M.toc}붙임${m.atts.length > 1 ? ` ${i + 1}` : ''}. ${plain(a.title)}`)];
-function screenMd(m, pics) {
-  const out = [`# ${plain(m.title)}`, `> ${M.sum}`];
+// 풀버전의 표지와 목차. 목차에 쪽 번호는 적지 않는다. 한글에서 글을 고치면 번호가 따라 바뀌지 않아 틀린 번호로 남는다
+const front = (m, paper) => [
+  ...['부제'].filter((k) => m.meta[k]).map((k) => `${M.sub}${plain(m.meta[k])}`),
+  `${M.day}${plain(m.meta['날짜'])}`,
+  ...['기관', '부서'].filter((k) => m.meta[k]).map((k) => `${M.org}${plain(m.meta[k])}`),
+  `${M.toc1}목 ${GAP}차`,
+  ...m.chapters.flatMap((c, i) => [`${M.toc}${ROMAN[i] || i + 1}. ${plain(c.title)}`, ...(paper ? c.sections.filter((s) => s.title).map((s, k) => `${M.toc2}${k + 1}\\. ${plain(s.title)}`) : [])]),
+  ...m.atts.map((a, i) => `${i ? M.toc3 : M.toc4}붙임${m.atts.length > 1 ? ` ${i + 1}` : ''}. ${plain(a.title)}`),
+];
+// tabs: 나오는 차례대로 표의 이름표를 적어 둔다. 그림을 대신한 표는 null
+function screenMd(m, pics, tabs, turn) {
+  const out = [`# ${plain(m.title)}`, ...(m.sum ? [`> ${M.sum}`] : [])];
   const items = (list, att) => {
     const L = listing(out);
     for (const x of list) {
       if (x.t === 'table') {
         const u = unitOf(x);
-        if (x.title && !x.badges?.length && (!att || ownTitle(att, x))) L.block(`${M.name}${plain(x.title)}${u ? ` (${u})` : ''}`);
-        else if (u) L.block(`${M.unit}(${u})`);
+        if (x.title && !x.badges?.length && (!att || ownTitle(att, x))) L.block(`${turn(x)}${M.name}${plain(x.title)}${u ? ` (${u})` : ''}`);
+        else if (u) L.block(`${turn(x)}${M.unit}(${u})`);
+        tabs.push(x.id);
         L.block(table(x.rows));
-      } else if (x.t === 'fig') L.block(`${M.name}${plain(x.title)}`, pics[x.id] ? `![${plain(x.title)}](fig:${x.id})` : table(x.rows?.length ? x.rows : [[plain(x.title)]]));
+      } else if (x.t === 'fig') L.block(`${turn(x)}${M.name}${plain(x.title)}`, picture(x, pics, tabs));
       else if (!x.s) continue; // 화면에서 글을 지운 항목
-      else if (x.lv === 0) L.block(`※ ${safe(x.s)}`);
-      else L.add(x.lv - 1, safe(x.s));
+      else if (x.lv === 0) L.block(`※ ${spot(0, padOf(false, 0), '※')}${turn(x)}${safe(x.s)}`);
+      else L.add(x.lv - 1, `${spot(x.lv, padOf(false, x.lv), x.lv === 1 ? '○' : '-')}${turn(x)}${safe(x.s)}`);
     }
     L.flush();
   };
-  if (m.form === 'full') out.push(...toc(m));
+  if (m.form === 'full') out.push(...front(m, false));
   for (const c of m.chapters) {
     if (c.title) out.push(`## ${plain(c.title)}`);
     for (const s of c.sections) {
-      if (s.title) out.push(`### ${plain(s.title)}`);
+      if (s.title) out.push(`### ${spot(3, 23, '□')}${turn(s)}${plain(s.title)}`);
       items(s.items);
     }
   }
   if (m.decision?.pick) out.push(`${M.dec}**결정** ${hold(decisionText(m.decision))}${decisionSign(m.decision) ? ` (${hold(decisionSign(m.decision))})` : ''}`);
   const no = (i) => (m.atts.length > 1 ? ` ${i + 1}` : '');
-  m.atts.forEach((a, i) => out.push(`**붙임${no(i)}** ${plain(a.title)} 1부.`));
+  m.atts.forEach((a, i) => out.push(`${i ? M.app2 : `${M.app}**붙임** `}${m.atts.length > 1 ? `${i + 1}\\. ` : ''}${plain(a.title)} 1부.`));
   m.atts.forEach((a, i) => {
-    out.push(`${M.att}**붙임${no(i)}** ${plain(a.title)}`);
+    out.push(`${M.att}${M.ah}붙임${no(i)} ${GAP}${plain(a.title)}`);
     items(a.items, a);
   });
   return out.join('\n\n');
 }
 
-function paperMd(m, pics) {
-  const out = [`# ${plain(m.title)}`, `${M.by}${plain(m.meta['부서'])}, ${plain(m.meta['날짜'])}`, `${M.lead}${plain(m.sum.w)}`];
+function paperMd(m, pics, tabs, turn) {
+  const full = m.form === 'full';
+  const out = [`# ${plain(m.title)}`, ...(full ? front(m, true) : [`${M.by}${plain(m.meta['부서'])}, ${plain(m.meta['날짜'])}`]), ...(m.sum ? [`${M.lead}${safe(m.sum.w)}`] : [])];
   let tn = 0;
   let fn = 0;
   // deep: 항목이 `1.`에서 시작하는지(붙임, 절 제목이 없는 글) `가.`에서 시작하는지
@@ -79,31 +102,30 @@ function paperMd(m, pics) {
     list.forEach((x, i) => {
       if (x.t === 'table') {
         const u = unitOf(x);
-        return L.block(`${M.cap}표 ${++tn}.${x.title ? ` ${plain(x.title)}` : ''}${u ? `(${u})` : ''}`, table(x.rows));
+        tabs.push(x.id);
+        return L.block(`${turn(x)}${M.cap}**표 ${++tn}.${x.title ? ` ${plain(x.title)}` : ''}**${u ? ` (${u})` : ''}`, table(x.rows));
       }
-      if (x.t === 'fig') return L.block(pics[x.id] ? `![${plain(x.title)}](fig:${x.id})` : table(x.rows?.length ? x.rows : [[plain(x.title)]]), `그림 ${++fn}. ${plain(x.title)}`);
-      if (x.lv === 0) return L.block(`※ ${plain(x.w)}`);
-      const t = `${sign[i] ? num(sign[i]) : x.lv === 2 ? M.two : M.one}${plain(x.w)}`;
-      if (deep && x.lv === 1) L.block(`## ${t}`);
-      else L.add(x.lv - (deep ? 2 : 1), t);
+      if (x.t === 'fig') return L.block(`${turn(x)}${M.cap}**그림 ${++fn}. ${plain(x.title)}**`, picture(x, pics, tabs));
+      const at = spot(x.lv, padOf(true, x.lv, (deep ? 0 : 1) + (x.lv === 2 ? 1 : 0), sign[i]), x.lv ? sign[i] : '※');
+      if (x.lv === 0) return L.block(`※ ${at}${turn(x)}${safe(x.w)}`);
+      L.add(x.lv - 1, `${at}${turn(x)}${safe(x.w)}`);
     });
     L.flush();
   };
-  if (m.form === 'full') out.push(...toc(m));
   m.chapters.forEach((c, i) => {
     if (c.title) out.push(`${M.band}${ROMAN[i] || i + 1}. ${plain(c.title)}`);
     let k = 0;
     for (const s of c.sections) {
-      if (s.title) out.push(`## ${num(`${++k}.`)}${plain(s.title)}`);
+      if (s.title) out.push(`## ${spot(c.title && !k ? 4 : 3, 0, `${++k}.`)}${turn(s)}${plain(s.title)}`);
       items(s.items, !s.title);
     }
   });
   if (m.decision?.pick) out.push(`${M.dec}결정: ${hold(decisionText(m.decision))}${decisionSign(m.decision) ? ` (${hold(decisionSign(m.decision))})` : ''}`);
   const many = m.atts.length > 1;
-  m.atts.forEach((a, i) => out.push(`붙임  ${many ? `${i + 1}\\. ` : ''}${plain(a.title)} 1부.${i === m.atts.length - 1 ? '  끝.' : ''}`));
-  if (!m.atts.length) out.push('끝.');
+  m.atts.forEach((a, i) => out.push(`${i ? M.app2 : `${M.app}붙임 ${GAP}`}${many ? `${i + 1}\\. ` : ''}${plain(a.title)} 1부.${i === m.atts.length - 1 ? ` ${GAP}끝.` : ''}`));
+  if (!m.atts.length) out.push(`${M.app}끝.`);
   m.atts.forEach((a, i) => {
-    out.push(`${M.att}붙임${many ? ` ${i + 1}` : ''}  ${plain(a.title)}`);
+    out.push(`${M.att}${M.band}붙임${many ? ` ${i + 1}` : ''} ${GAP}${plain(a.title)}`);
     items(a.items, true, true);
   });
   return out.join('\n\n');
@@ -127,6 +149,7 @@ function shapes(head) {
   return {
     para: (id, edit) => clone('paraPr', 'paraProperties', id, edit),
     char: (id, edit) => clone('charPr', 'charProperties', id, edit),
+    edge: (id, edit) => clone('borderFill', 'borderFills', id, edit),
     fill(id, edit) {
       h = h.replace(new RegExp(`<hh:borderFill id="${id}"[\\s\\S]*?</hh:borderFill>`), edit);
     },
@@ -141,10 +164,13 @@ function shapes(head) {
 const to = (way) => (p) => p.replace(/horizontal="\w+"/, `horizontal="${way}"`);
 const right = to('RIGHT');
 const left = to('LEFT');
+const center = to('CENTER');
 const gap = (prev, next) => (p) => p.replace(/(<hc:prev value=")-?\d+/, `$1${prev}`).replace(/(<hc:next value=")-?\d+/, `$1${next}`);
 const flat = (n) => (p) => p.replace(/<hc:intent value="(-?\d+)"/g, '<hc:intent value="0"').replace(/<hc:left value="(-?\d+)"/g, `<hc:left value="${n}"`);
 const stick = (p) => p.replace('keepWithNext="0"', 'keepWithNext="1"');
-const size = (n) => (c) => c.replace(/height="\d+"/, `height="${n}"`);
+const size = (n) => (c) => c.replace(/height="\d+"/, `height="${Math.round(n)}"`);
+const tall = (n) => (p) => p.replace(/(<hh:lineSpacing [^>]*?value=")\d+/g, `$1${Math.round(n * 100)}`); // 줄 간격(글자 크기의 배수)
+const hang = (from, by) => (p) => p.replace(/(<hc:intent value=")-?\d+/g, `$1${-by}`).replace(/(<hc:left value=")-?\d+/g, `$1${from}`);
 const thin = (c) => c.replace(' bold="1"', '').replace(/<hh:bold\/>/g, '');
 const bold = (c) => thin(c).replace(/(<hh:charPr [^>]*)>/, '$1 bold="1">').replace(/<hh:offset [^>]*\/>/, '$&<hh:bold/>');
 const line = (side, type, mm, color) => (b) => b.replace(new RegExp(`<hh:${side}Border [^>]*/>`), `<hh:${side}Border type="${type}" width="${mm} mm" color="${color}"/>`);
@@ -153,20 +179,68 @@ const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, 
 const chain = (...f) => (x) => f.reduce((a, g) => g(a), x);
 const same = (x) => x;
 
-export async function make(m, view = 'screen', pics = {}) {
+// 맨 바깥 문단만 나눈다. 표 안의 문단은 그 표가 든 문단에 딸려 온다
+const tops = (x) => {
+  const out = [];
+  let deep = 0;
+  let from = 0;
+  for (const t of x.matchAll(/<hp:p [^>]*>|<\/hp:p>/g)) {
+    if (t[0] !== '</hp:p>') {
+      if (!deep++) from = t.index;
+    } else if (!--deep) out.push(x.slice(from, t.index + t[0].length));
+  }
+  return out;
+};
+const fresh = (p) => p.replace('<hp:p ', '<hp:p pageBreak="1" ');
+
+const PX = 75; // 1px은 75HWPUNIT
+
+// look: 지금 화면의 모양. starts는 새 쪽을 여는 장, 절, 항목의 이름표, vars는 글자 크기와 간격(px), cols는 표의 열 폭(%)
+export async function make(m, view = 'screen', pics = {}, look = {}) {
   const paper = view === 'paper';
   const full = m.form === 'full';
+  const {starts = [], cols = {}} = look;
+  const V = {...valuesOf(paper, full), ...look.vars};
+  const tabs = [];
   const images = Object.fromEntries(Object.entries(pics).map(([k, v]) => [`fig:${k}`, v]));
-  const common = {pageNumbers: full, totalRow: 'keep', bodyPt: 14};
-  const made = await markdownToHwpx(paper ? paperMd(m, pics) : screenMd(m, pics), {
+  const common = {pageNumbers: full, totalRow: 'keep', bodyPt: 13, lineSpacing: Math.round(V.lh * 100), fonts: {body: HWP_FACE}};
+  const turn = (x) => (full && x.id && starts.includes(x.id) ? M.turn : '');
+  const made = await markdownToHwpx((paper ? paperMd : screenMd)(m, pics, tabs, turn), {
     images,
     gongmun: paper
-      ? {preset: 'official', numbering: 'standard', lineSpacing: 160, endMark: false, margins: {top: 20, bottom: 15, left: 20, right: 20}, ...common}
-      : {preset: '보고서', agency: '공통', reportInfo: `<${hold(m.meta['부서'])}, ${hold(shortDate(m.meta['날짜']))}>`, lineSpacing: 170, margins: {top: 15, bottom: 15, left: 20, right: 20}, bandColor: '#22384C', cover: false, toc: false, ...common},
+      ? {preset: 'official', numbering: 'standard', endMark: false, ...common}
+      : {preset: '보고서', agency: '공통', reportInfo: full ? M.blank : `<${hold(m.meta['부서'])}, ${hold(shortDate(m.meta['날짜']))}>`, bandColor: '#22384C', cover: false, toc: false, ...common},
   });
   const zip = await JSZip.loadAsync(made);
   const S = shapes(await zip.file('Contents/header.xml').async('string'));
   let s = free(await zip.file('Contents/section0.xml').async('string'));
+  // 여백은 화면, 인쇄와 같은 값이다. 한글은 머리말·꼬리말 여백을 위아래 여백에 더하므로 그만큼 뺀다
+  const mm = (n) => Math.round((n * 7200) / 25.4);
+  const [mt, mr, mb, ml] = MARGIN[full ? 'full' : 'one'];
+  const foot = full ? 10 : 0; // 쪽 번호가 놓일 자리
+  s = s.replace(/<hp:margin [^>]*\/>/, `<hp:margin header="0" footer="${mm(foot)}" gutter="0" left="${mm(ml)}" right="${mm(mr)}" top="${mm(mt)}" bottom="${mm(mb - foot)}"/>`);
+  if (full) {
+    // 표지, 목차, 본문을 새 쪽에서 시작한다. 쪽 번호는 본문 첫 쪽부터 1로 매긴다
+    const list = tops(s);
+    const setup = /<hp:secPr [\s\S]*?<\/hp:secPr>(?:<hp:ctrl>[\s\S]*?<\/hp:ctrl>)*/.exec(list[0])[0];
+    const no = /<hp:ctrl><hp:pageNum [^>]*\/><\/hp:ctrl>/.exec(setup)[0];
+    const has = (...k) => list.filter((p) => k.some((x) => p.includes(M[x])) && !p.includes('<hp:tbl'));
+    const lines = has('toc1', 'toc', 'toc2', 'toc3', 'toc4');
+    let first = true;
+    const blank = has('day')[0].replace(/<hp:t>[\s\S]*?<\/hp:t>/g, () => (first ? ((first = false), `<hp:t>${M.blank} </hp:t>`) : '<hp:t></hp:t>'));
+    const cover = [blank.replace(/(<hp:run [^>]*>)/, `$1${setup.replace(no, '')}`), blank, blank, blank, ...has('sub'), list[0].replace(setup, ''), blank, blank, blank, ...has('day'), ...Array(paper ? 12 : 9).fill(blank), ...has('org')];
+    const rest = list.slice(1).filter((p) => !lines.includes(p) && !has('sub', 'day', 'org').includes(p));
+    rest[0] = fresh(rest[0]);
+    // 쪽 번호 표시는 첫 글 문단에 둔다. 장 제목 표와 한 문단에 두면 표가 한 줄 아래로 밀린다
+    const line1 = Math.max(0, rest.findIndex((p) => !p.includes('<hp:tbl')));
+    rest[line1] = rest[line1].replace(/(<hp:run [^>]*>)/, `$1${no}<hp:ctrl><hp:newNum num="1" numType="PAGE"/></hp:ctrl>`);
+    const from = s.indexOf(list[0]);
+    const to = s.lastIndexOf(list.at(-1)) + list.at(-1).length;
+    s = s.slice(0, from) + [...cover, fresh(lines[0]), ...lines.slice(1), ...rest].join('\n  ') + s.slice(to);
+    // 장도 화면과 같은 곳에서 새 쪽으로 넘긴다
+    const heads = tops(s).filter((p) => (paper ? p.includes(M.band) : p.includes('__kordoc_h2')));
+    m.chapters.filter((c) => c.title).forEach((c, i) => starts.includes(c.id) && heads[i] && !heads[i].startsWith('<hp:p pageBreak') && (s = s.replace(heads[i], () => fresh(heads[i]))));
+  }
   const ref = (p, k) => p.match(new RegExp(`${k}PrIDRef="(\\d+)"`))[1];
   const all = () => s.match(PARA) || [];
   const find = (re) => {
@@ -184,81 +258,216 @@ export async function make(m, view = 'screen', pics = {}) {
     });
   };
 
+  // 문단 위아래의 선
+  const rule = (color, ...sides) => {
+    const both = sides.includes('top');
+    const id = S.edge(1, chain(...sides.map((x) => line(x, 'SOLID', both ? '0.5' : '0.4', color))));
+    return (p) => p.replace(/<hh:border borderFillIDRef="\d+" offsetLeft="0" offsetRight="0" offsetTop="0" offsetBottom="0"/, `<hh:border borderFillIDRef="${id}" offsetLeft="0" offsetRight="0" offsetTop="${both ? 1400 : 0}" offsetBottom="${both ? 1400 : 200}"`);
+  };
+  // 항목과 절 제목: 기호, 들여쓰기, 간격, 크기를 화면과 같게 둔다. 둘째 줄은 글이 시작하는 자리에 맞춘다
+  const KIND = [
+    [V.go, 0, V.lh, V.nt],
+    [V.go, 0, V.lh, V.o],
+    [V.go, 0, V.lh, V.d],
+    [V.gs, 2, 1.45, V.h2],
+    [V.gs * 0.6, 2, 1.45, V.h2],
+  ];
+  s = s.replace(PARA, (p) => {
+    const k = SPOT.exec(p);
+    if (!k) return p;
+    const [, kind, pad, sign] = k;
+    const [up, down, lh, px] = KIND[kind];
+    const title = kind > 2;
+    const w = sign ? Math.round(wide(`${sign} `) * px * PX) : 0;
+    const from = Math.max(0, pad * PX - w);
+    const para = S.para(ref(p, 'para'), chain(left, hang(from, w), gap(Math.round(up * PX), down * PX), tall(lh), title ? stick : same));
+    const q = p.replace(k[0], '').replace(/<hp:run [^>]*><hp:t>[^<]*<hp:tab [^>]*\/><\/hp:t><\/hp:run>/, '').replace(/paraPrIDRef="\d+"/, `paraPrIDRef="${para}"`).replace(/charPrIDRef="(\d+)"/g, (_, id) => `charPrIDRef="${S.char(id, chain(title ? bold : same, size(px * PX)))}"`);
+    if (title) return q.replace('<hp:t>', () => `<hp:t>${M.sec}`).replace(/<hp:run charPrIDRef="(\d+)"[^>]*>/, (r) => (sign ? `${r}<hp:t>${sign} </hp:t></hp:run>${r}` : r));
+    return sign ? q.replace(/<hp:run charPrIDRef="(\d+)"[^>]*>/, (r, id) => `<hp:run charPrIDRef="${title ? id : S.char(id, thin)}"><hp:t>${sign} </hp:t></hp:run>${r}`) : q;
+  });
+  for (const x of [M.app, M.dec]) s = s.replaceAll(x, x + M.end);
+  const body = chain(left, flat(0), tall(V.lh));
   if (paper) {
-    // 장식 없이: 표의 바탕색을 지우고, 표 제목은 표에 붙이고, 장마다 번호를 다시 매긴다
-    S.all((h) => h.replace(/<hc:fillBrush>[\s\S]*?<\/hc:fillBrush>/g, ''));
-    dress(M.cap, chain(gap(500, 100), stick), size(1200));
-    const MARK = '(?:[가-힣]\\.|[가-힣]\\)|\\d+[.)])';
-    s = s.replace(PARA, (p) => {
-      const sign = /㉾번([^㉾]+)㉾/.exec(p);
-      if (!sign) return p;
-      const q = p.replace(sign[0], '').replace(new RegExp(`(<hp:t>)${MARK}(?=\\s*<hp:tab)`), `$1${sign[1]}`);
-      if (!q.includes(`<hp:t>${sign[1]}`)) throw new Error(`항목 기호 ${sign[1]}을 넣지 못했습니다`);
-      return q;
-    });
-    // 하나뿐인 항목은 기호와 내어쓰기를 없앤다. 하나뿐인 세부는 위 항목의 글이 시작하는 자리에 맞춘다
-    let above = null;
-    s = s.replace(PARA, (p) => {
-      const two = p.includes(M.two) && above;
-      const mark = p.includes(M.two) ? M.two : M.one;
-      if (!p.includes(mark)) {
-        if (/<hp:t>(?:[가-힣][.)]|\d+[.)])\s*<hp:tab/.test(p)) above = ref(p, 'para');
-        return p;
-      }
-      const id = two ? S.para(above, (x) => x.replace(/<hc:intent value="(-?\d+)"([^>]*)>([\s\S]*?)<hc:left value="(\d+)"/g, (_, i, a, b, l) => `<hc:intent value="0"${a}>${b}<hc:left value="${+l - Math.min(0, +i)}"`)) : S.para(ref(p, 'para'), (x) => x.replace(/<hc:intent value="(-?\d+)"([^>]*)>([\s\S]*?)<hc:left value="(\d+)"/g, (_, i, a, b, l) => `<hc:intent value="0"${a}>${b}<hc:left value="${Math.max(0, +l + Math.min(0, +i))}"`));
-      const q = p.replace(/paraPrIDRef="\d+"/, `paraPrIDRef="${id}"`).replace(/<hp:run [^>]*><hp:t>(?:[가-힣][.)]|\d+[.)])\s*(?:<hp:tab [^>]*\/>)?<\/hp:t><\/hp:run>|(?<=<hp:t>)(?:[가-힣][.)]|\d+[.)])\s*(?:<hp:tab [^>]*\/>)?/, '').replace(mark, '');
-      if (!two) above = id;
-      if (q.includes(mark)) throw new Error('하나뿐인 항목의 기호를 지우지 못했습니다');
-      return q;
-    });
-    const h2 = all().find((x) => /<hp:t>1\.<hp:tab/.test(x) && !x.includes('<hp:tbl'));
-    if (h2) S.all((h) => h.replace(new RegExp(`<hh:paraPr id="${ref(h2, 'para')}"[\\s\\S]*?</hh:paraPr>`), gap(300, 0)));
-    dress(M.band, chain(left, flat(0), gap(900, 200), stick), chain(bold, size(1600)));
-    dress(M.by, null);
-    dress(M.lead, null);
+    // 색과 음영 없이 굵기, 크기, 간격, 가는 검정 선으로 층을 드러낸다
+    // 표는 좌우를 트고, 안쪽 선은 회색으로 가늘게 둔다
+    S.all((h) => h.replace(/<hc:fillBrush>[\s\S]*?<\/hc:fillBrush>/g, '').replace(/(<hh:(?:left|right)Border type=")SOLID(" width="0\.4 mm")/g, '$1NONE$2').replace(/(<hh:\w+Border type="SOLID" width="0\.12 mm" color=")#000000/g, '$1#999999').replace(/type="DOUBLE_SLIM" width="0\.5 mm"/g, 'type="SOLID" width="0.4 mm"'));
+    const black = '#000000';
+    dress(M.cap, chain(left, flat(0), gap(V.gt * PX, 300), tall(1.6), stick), size(V.un * PX));
+    s = s.replaceAll(M.band, M.band + M.end);
+    dress(M.band, chain(left, flat(0), gap(V.ct * PX, 6 * PX), tall(1.4), stick, rule(black, 'bottom')), chain(bold, size(V.band * PX)));
+    dress(M.by, chain(right, gap(700, V.gb * PX), tall(1.5)), size(V.by * PX));
+    dress(M.lead, chain(body, gap(0, 0)), size(V.o * PX));
+    dress(M.app, chain(body, gap(14 * PX, 0)), size(V.o * PX));
+    dress(M.app2, chain(body, flat(Math.round(wide('붙임  ') * V.o * PX)), gap(0, 0)), size(V.o * PX));
+    const h1 = find(new RegExp(`<hp:t>${esc(m.title).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}<`));
+    s = s.replace(h1, () => h1.replace(/paraPrIDRef="(\d+)"/, (_, id) => `paraPrIDRef="${S.para(id, full ? rule(black, 'top', 'bottom') : chain(gap(0, 400), tall(1.4), rule(black, 'bottom')))}"`).replace(/charPrIDRef="(\d+)"/g, (_, id) => `charPrIDRef="${S.char(id, chain(bold, size(full ? 2800 : V.tt * PX)))}"`));
   } else {
     const BLUE = '#0277BD';
+    // 표는 화면처럼 세로선 없이 위아래만 굵게, 사이는 가는 회색 선으로 둔다
+    S.all((h) => h.replace(/<hh:(left|right)Border type="SOLID" width="0\.(?:4|12) mm"/g, '<hh:$1Border type="NONE" width="0.1 mm"').replace(/type="(?:DOUBLE_SLIM" width="0\.5|SOLID" width="0\.12) mm" color="#000000"/g, 'type="SOLID" width="0.12 mm" color="#777777"'));
     // 제목: 위아래 파란 띠, 부서와 날짜는 오른쪽 아래에
-    const tt = s.match(/name="__kordoc_h1"[\s\S]*?borderFillIDRef="(\d+)"/)[1];
-    const by = s.match(/name="__kordoc_h1"[\s\S]*?<\/hp:tr>[\s\S]*?borderFillIDRef="(\d+)"/)[1];
-    S.fill(tt, chain(line('top', 'SOLID', '1.5', BLUE), line('bottom', 'SOLID', '1.5', BLUE)));
-    S.fill(by, chain(line('top', 'SOLID', '1.5', BLUE), line('bottom', 'NONE', '0.1', '#000000')));
+    const [tt, by] = [...s.match(/name="__kordoc_h1"[\s\S]*?<\/hp:tbl>/)[0].matchAll(/borderFillIDRef="(\d+)"/g)].map((x) => x[1]);
+    const [thick, color] = full ? ['4.0', '#0080C0'] : ['1.5', BLUE]; // 표지의 제목 칸은 띠를 굵게, 글자를 크게 둔다
+    S.fill(tt, chain(line('top', 'SOLID', thick, color), line('bottom', 'SOLID', thick, color)));
+    S.fill(by, chain(line('top', 'SOLID', thick, color), line('bottom', 'NONE', '0.1', '#000000')));
+    s = s.replace(/name="__kordoc_h1"[\s\S]*?<\/hp:tc>/, (t) => t.replace(/charPrIDRef="(\d+)"/g, (_, id) => `charPrIDRef="${S.char(id, chain(bold, size(full ? 2800 : V.tt * PX)))}"`).replace(/paraPrIDRef="(\d+)"/g, (_, id) => `paraPrIDRef="${S.para(id, tall(1.4))}"`).replace(/(<hp:cellSz width="\d+" height=")\d+/, (_, a) => a + (full ? 11000 : Math.round((V.tt * 1.4 + 15) * PX))));
     const dept = esc(`<${m.meta['부서']},`);
     const info = all().find((x) => x.includes(dept) && !x.includes('<hp:tbl'));
-    if (info) s = s.replace(info, () => info.replace(/paraPrIDRef="\d+"/, `paraPrIDRef="${S.para(ref(info, 'para'), right)}"`));
+    if (info) s = s.replace(info, () => info.replace(/paraPrIDRef="\d+"/, `paraPrIDRef="${S.para(ref(info, 'para'), chain(right, gap(V.gb * PX, V.gb * PX - 300), tall(1.5)))}"`).replace(/charPrIDRef="(\d+)"/g, (_, id) => `charPrIDRef="${S.char(id, size(V.by * PX))}"`));
     // 요약 상자는 화면처럼 회색 바탕에 가는 테두리
-    const box = s.match(/name="__kordoc_summary"[\s\S]*?borderFillIDRef="(\d+)"/)[1];
-    const sp = find(new RegExp(M.sum));
-    const sc = ref(sp, 'char');
-    const one = S.char(sc, chain(thin, size(1300)));
-    const two = S.char(sc, chain(bold, size(1300)));
-    const words = noTags(m.sum.s).split('**').map((t, i) => t && `<hp:run charPrIDRef="${i % 2 ? two : one}"><hp:t>${esc(t)}</hp:t></hp:run>`).join('');
-    const wide = S.para(ref(sp, 'para'), chain(left, (p) => p.replace(/(<hc:(?:left|right) value=")1000/g, (_, a) => `${a}500`)));
-    s = s.replace(sp, () => sp.replace(/paraPrIDRef="\d+"/, `paraPrIDRef="${wide}"`).replace(/<hp:run [\s\S]*<\/hp:run>/, () => words));
-    S.fill(box, chain(paint('#EEEEEE'), ...['left', 'right', 'top', 'bottom'].map((x) => line(x, 'SOLID', '0.25', '#333333'))));
-    // 큰 항목은 굵게, 위를 조금 띄운다
-    s = s.replace(PARA, (p) => (/<hp:t>□<hp:tab/.test(p) ? p.replace(/paraPrIDRef="(\d+)"/, (_, id) => `paraPrIDRef="${S.para(id, chain(gap(900, 0), stick))}"`).replace(/charPrIDRef="(\d+)"/g, (_, id) => `charPrIDRef="${S.char(id, bold)}"`) : p));
+    if (m.sum) {
+      const box = s.match(/name="__kordoc_summary"[\s\S]*?borderFillIDRef="(\d+)"/)[1];
+      const sp = find(new RegExp(M.sum));
+      const sc = ref(sp, 'char');
+      const one = S.char(sc, chain(thin, size(V.sum * PX)));
+      const two = S.char(sc, chain(bold, size(V.sum * PX)));
+      const words = noTags(m.sum.s).split('**').map((t, i) => t && `<hp:run charPrIDRef="${i % 2 ? two : one}"><hp:t>${esc(t)}</hp:t></hp:run>`).join('');
+      const para = S.para(ref(sp, 'para'), chain(left, tall(1.5), (p) => p.replace(/(<hc:(?:left|right) value=")\d+/g, '$10')));
+      s = s.replace(sp, () => sp.replace(/paraPrIDRef="\d+"/, `paraPrIDRef="${para}"`).replace(/<hp:run [\s\S]*<\/hp:run>/, () => words));
+      S.fill(box, chain(paint('#EFEFEF'), ...['left', 'right', 'top', 'bottom'].map((x) => line(x, 'SOLID', '0.25', '#333333'))));
+      // 상자 안쪽 여백
+      s = s.replace(/(name="__kordoc_summary"[\s\S]*?)hasMargin="0"([\s\S]*?)<hp:cellMargin [^>]*\/>/, '$1hasMargin="1"$2<hp:cellMargin left="975" right="975" top="600" bottom="600"/>');
+    }
+    // 장 제목 띠의 글자
+    s = s.replace(/<hp:tbl (?:(?!<\/hp:tbl>)[\s\S])*?name="__kordoc_h2"[\s\S]*?<\/hp:tbl>/g, (t) => t.replace(/charPrIDRef="(\d+)"/g, (_, id) => `charPrIDRef="${S.char(id, chain(bold, size(V.band * PX)))}"`));
     // 단위 줄은 작게 오른쪽으로, 표·그림 이름은 왼쪽에
-    dress(M.unit, chain(right, stick), size(1100));
-    dress(M.name, chain(left, flat(0), gap(500, 100), stick), size(1200));
+    dress(M.unit, chain(right, gap(V.gt * PX, 300), tall(1.5), stick), size(V.un * PX));
+    dress(M.name, chain(left, flat(0), gap(V.gt * PX, 300), tall(1.5), stick), chain(bold, size(V.un * PX)));
+    dress(M.app, chain(body, gap(V.gs * PX, 0), tall(1.5)), size(V.ap * PX));
+    dress(M.app2, chain(body, flat(Math.round(wide('붙임 ') * V.ap * PX)), gap(0, 0), tall(1.5)), size(V.ap * PX));
+    dress(M.ah, chain(left, flat(0), gap(0, 14 * PX), tall(1.45), stick, rule('#22384C', 'bottom')), chain(bold, size(1500)));
   }
-  dress(M.toc, chain(left, flat(paper ? 0 : 600), gap(0, 0)), size(1300));
-  dress(M.dec, chain(left, flat(0), gap(700, 300)), same);
-  // 글머리 뒤는 탭 대신 한 칸(탭은 프로그램마다 폭이 다르다). 둘째 줄은 글머리 폭만큼 들여 맞춘다
-  s = s.replace(/<hp:t>ㅇ(?=<hp:tab)/g, '<hp:t>○').replace(/<hp:tab width="\d+" leader="0" type="1"\/>/g, ' ');
-  // 어절을 쪼개지 않으므로 양쪽 맞춤이면 글자 사이가 벌어진다. 왼쪽 맞춤으로 둔다
-  S.all((h) => h.replace(/<hh:paraPr [\s\S]*?<\/hh:paraPr>/g, (p) => (/horizontal="JUSTIFY"/.test(p) && /BREAK_WORD/.test(p) ? left(p) : p)));
-  // 요약 상자는 안쪽 여백을 둔다
-  s = s.replace(/(name="__kordoc_summary"[\s\S]*?)hasMargin="0"([\s\S]*?)<hp:cellMargin [^>]*\/>/, '$1hasMargin="1"$2<hp:cellMargin left="300" right="300" top="500" bottom="500"/>');
-  // 자료 표는 본문 폭에 꽉 채운다
+  // 표: 글자 크기, 줄 간격, 칸 여백, 열 폭을 화면과 같게 둔다
   const pg = s.match(/<hp:pagePr [^>]*width="(\d+)"[\s\S]*?left="(\d+)" right="(\d+)"/);
   const whole = pg[1] - pg[2] - pg[3];
-  s = s.replace(/<hp:tbl [\s\S]*?<\/hp:tbl>/g, (t) => {
+  const pad = Math.round(V.cell * PX);
+  let nth = 0;
+  s = s.replace(/<hp:tbl (?:(?!<\/hp:tbl>)[\s\S])*?__kordoc_[\s\S]*?<\/hp:tbl>/g, (t) => {
     const w = +t.match(/<hp:sz width="(\d+)"/)[1];
     if (/__kordoc_(h1|summary)/.test(t)) return t.replaceAll(`width="${w}"`, `width="${whole}"`);
-    if (t.includes('__kordoc_')) return t;
-    return t.replace(`<hp:sz width="${w}"`, `<hp:sz width="${whole}"`).replace(/(<hp:cellSz width=")(\d+)/g, (_, a, c) => a + Math.round((c * whole) / w)).replace(/(<hp:outMargin [^>]*bottom=")\d+/, (_, a) => `${a}1300`);
+    return t.replace(`<hp:sz width="${w}"`, `<hp:sz width="${whole}"`).replace(/([\s\S]*<hp:cellSz width=")(\d+)/, (_, a, c) => a + (+c + whole - w));
   });
+  s = s.replace(/(<hp:p [^>]*paraPrIDRef=")(\d+)("[^>]*><hp:run charPrIDRef=")(\d+)("[^>]*>)(<hp:tbl [\s\S]*?<\/hp:tbl>)/g, (all_, a, pid, b, cid, c, t) => {
+    if (t.includes('__kordoc_')) return all_;
+    const w = +t.match(/<hp:sz width="(\d+)"/)[1];
+    const id = tabs[nth++];
+    const rows = t.match(/<hp:tr>[\s\S]*?<\/hp:tr>/g);
+    const n = rows[0].match(/<hp:tc /g).length;
+    const share = cols[id]?.length === n ? cols[id] : [...rows[0].matchAll(/<hp:cellSz width="(\d+)"/g)].map((x) => (x[1] / w) * 100);
+    const at = share.map((x) => Math.round((x * whole) / 100));
+    at[n - 1] = whole - at.slice(0, -1).reduce((x, y) => x + y, 0);
+    let high = 0;
+    // 글이 긴 열은 화면처럼 왼쪽에 맞춘다
+    const said = rows.map((r) => r.match(/<hp:tc [\s\S]*?<\/hp:tc>/g).map((x) => free(x.replace(/<[^>]+>/g, ''), false).trim()));
+    const long = at.map((_, j) => wordy(said.slice(1).map((r) => r[j])));
+    const out = rows.map((r, i) => {
+      const cells = r.match(/<hp:tc [\s\S]*?<\/hp:tc>/g);
+      // 칸마다 몇 줄이 되는지 어절 단위로 세어 줄 높이를 잡는다
+      const lines = Math.max(...cells.map((x, j) => {
+        const room = (at[j] - 12 * PX) / (V.tb * PX);
+        let k = 1;
+        let cur = 0;
+        for (const word of free(x.replace(/<[^>]+>/g, ''), false).trim().split(/\s+/)) {
+          const len = wide(word);
+          if (cur && cur + wide(' ') + len > room) (k++, (cur = len));
+          else cur += (cur ? wide(' ') : 0) + len;
+        }
+        return k;
+      }));
+      const h = Math.round(lines * V.tb * V.lt * PX + pad * 2);
+      high += h;
+      return `<hp:tr>${cells.map((x, j) => x
+        .replace(/borderFillIDRef="(\d+)"/, (y, id) => (i && !j && !paper ? `borderFillIDRef="${S.edge(id, (b) => b.replace('</hh:borderFill>', '<hc:fillBrush><hc:winBrush faceColor="#F2F2F2" hatchColor="#000000" alpha="0"/></hc:fillBrush></hh:borderFill>'))}"` : y))
+        .replace('hasMargin="0"', 'hasMargin="1"')
+        .replace(/<hp:cellMargin [^>]*\/>/, `<hp:cellMargin left="450" right="450" top="${pad}" bottom="${pad}"/>`)
+        .replace(/<hp:cellSz [^>]*\/>/, `<hp:cellSz width="${at[j]}" height="${h}"/>`)
+        .replace(/paraPrIDRef="(\d+)"/g, (_, y) => `paraPrIDRef="${S.para(y, chain(i && long[j] ? left : center, tall(V.lt), hang(0, 0)))}"`)
+        .replace(/charPrIDRef="(\d+)"/g, (_, y) => `charPrIDRef="${S.char(y, chain(!i || (!paper && !j) ? bold : same, size(V.tb * PX)))}"`)).join('')}</hp:tr>`;
+    });
+    const first = t.indexOf('<hp:tr>');
+    const table_ = (t.slice(0, first) + out.join('') + t.slice(t.lastIndexOf('</hp:tr>') + 8)).replace(/<hp:sz width="\d+"([^>]*?)height="\d+"/, `<hp:sz width="${whole}"$1height="${high}"`).replace(/(<hp:outMargin [^>]*bottom=")\d+/, `$1${Math.round(V.gb * PX) - 100}`);
+    // 표 아래 간격은 표의 바깥 여백으로 둔다. 표가 매달린 빈 줄은 1포인트로 줄인다
+    return `${a}${S.para(pid, chain(gap(0, 0), tall(1)))}${b}${S.char(cid, size(100))}${c}${table_}`;
+  });
+  if (full) {
+    const mid = chain(center, flat(0));
+    dress(M.blank, mid, chain(thin, size(1600)));
+    dress(M.sub, chain(mid, gap(0, 600)), chain(bold, size(1500)));
+    dress(M.day, mid, chain(thin, size(1650)));
+    dress(M.org, mid, chain(bold, size(paper ? 1950 : 2250)));
+    dress(M.toc1, chain(mid, gap(paper ? 3400 : 1650, paper ? 1800 : 300), paper ? rule('#000000', 'bottom') : same), chain(bold, size(1800)));
+    dress(M.toc, chain(left, flat(paper ? 0 : 2550), gap(paper ? 1350 : 1950, 0), tall(1.5)), chain(bold, size(paper ? 1400 : 1500)));
+    for (const [k, up] of [['toc3', paper ? 600 : 900], ['toc4', 1950]]) dress(M[k], chain(left, flat(paper ? 0 : 2550), gap(up, 0), tall(1.5)), chain(thin, size(paper ? 1300 : 1388)));
+    dress(M.toc2, chain(left, flat(paper ? 2250 : 2850), gap(525, 0), tall(1.5)), chain(thin, size(1300)));
+  }
+  dress(M.dec, chain(left, flat(0), gap(700, 300)), same);
+  // 세로 간격. 한글과 화면은 셈이 셋 다르다. 어느 프로그램에서나 화면과 같은 값이 되게 큰 쪽 하나만 골라 한곳에 적는다
+  // 1. 화면은 위아래 간격 가운데 큰 쪽만 쓰는데, 한글은 둘을 더하고 표(자리 차지) 아래에서는 다음 문단의 간격을 없앤다
+  // 2. 한글은 새 쪽 맨 위에서도 문단 위 간격을 띄운다
+  // 3. 줄 간격을 화면은 글자 위아래로 나누고 한글은 아래에 몰아 준다. 글과 글 사이는 같지만 표·그림·쪽 끝과 만나는 곳은 그 절반만큼 다르다
+  const shape = (p, k) => new RegExp(`<hh:${k}Pr id="${ref(p, k)}"[\\s\\S]*?</hh:${k}Pr>`).exec(S.text)[0];
+  const upOf = (p) => +(/<hc:prev value="(-?\d+)/.exec(shape(p, 'para'))?.[1] || 0);
+  const half = (p) => (/<hp:(?:tbl|pic) /.test(p) ? 0 : Math.round(((/<hh:lineSpacing [^>]*?value="(\d+)/.exec(shape(p, 'para'))[1] / 100 - 1) / 2) * /height="(\d+)"/.exec(shape(p, 'char'))[1]));
+  const repara = (p, edit) => p.replace(/paraPrIDRef="(\d+)"/, (_, id) => `paraPrIDRef="${S.para(id, edit)}"`);
+  const above = (n) => (p) => p.replace(/(<hc:prev value=")-?\d+/, `$1${Math.max(0, Math.round(n))}`);
+  const below = (n) => (p) => p.replace(/(<hc:next value=")-?\d+/, `$1${n}`);
+  const outer = (t, n) => t.replace(/(<hp:outMargin [^>]*bottom=")\d+/, `$1${Math.max(0, Math.round(n))}`);
+  const kindOf = (p) => (p.includes('__kordoc_h2') ? 'band' : p.includes('__kordoc_') ? '' : p.includes('<hp:tbl ') ? 'table' : p.includes('<hp:pic ') ? 'pic' : '');
+  const was = tops(s);
+  const flow = [...was];
+  // 쪽 나누기도 화면과 같게: 한 문단은 쪽 사이에서 가르지 않고, 짧은 절은 통째로 넘긴다(pages.mjs와 같은 기준)
+  const page = +/<hp:pagePr [^>]*height="(\d+)"/.exec(s)[1] - mm(mt + mb);
+  const rise = (p) => upOf(p) + (half(p)
+    ? Math.ceil((wide(free(p.replace(/<[^>]+>/g, '').replace(MARKS, ''), false)) * +/height="(\d+)"/.exec(shape(p, 'char'))[1]) / (whole - /<hc:left value="(-?\d+)/.exec(shape(p, 'para'))[1])) * (2 * half(p) + +/height="(\d+)"/.exec(shape(p, 'char'))[1])
+    : +(/<hp:sz [^>]*height="(\d+)"/.exec(p)?.[1] || 0));
+  const cut = (p) => !p || [M.sec, M.end, M.att].some((x) => p.includes(x)) || p.startsWith('<hp:p pageBreak') || kindOf(p) === 'band';
+  was.forEach((p, i) => {
+    if (half(p)) flow[i] = repara(flow[i], (x) => x.replace('keepLines="0"', 'keepLines="1"'));
+    if (!p.includes(M.sec)) return;
+    let z = i + 1;
+    while (!cut(was[z])) z++;
+    if (was.slice(i, z).reduce((a, x) => a + rise(x), 0) < page * 0.25) for (let k = i; k < z - 1; k++) flow[k] = repara(flow[k], stick);
+  });
+  flow.forEach((p, i) => (flow[i] = (p.includes(M.turn) ? fresh(p).replace(M.turn, '') : p).replace(M.sec, '').replace(M.end, '')));
+  const day = flow.findIndex((p) => p.startsWith('<hp:p pageBreak')); // 풀버전은 목차까지 따로 짠다
+  flow.forEach((_, i) => {
+    if (full && i <= day) return;
+    const kind = kindOf(flow[i]);
+    const next = flow[i + 1];
+    if (!i || flow[i].startsWith('<hp:p pageBreak') || flow[i].includes(M.att)) flow[i] = repara(flow[i], above(half(flow[i]) + (flow[i].includes(M.att) && !paper ? 7 * PX : 0))); // 화면형 붙임 제목은 상자 안에 있다
+    if (!next) return;
+    if (['table', 'pic'].includes(kindOf(next)) && half(flow[i])) {
+      const letter = +/height="(\d+)"/.exec(shape(flow[i], 'char'))[1];
+      flow[i] = repara(flow[i], chain(below(0), tall(1 + (half(flow[i]) + (paper ? 0 : 5 * PX)) / letter)));
+    }
+    if (next.startsWith('<hp:p pageBreak') || next.includes(M.att)) return;
+    if (!kind && flow[i].includes('<hp:tbl ')) flow[i + 1] = repara(next, above(upOf(next) + half(next))); // 제목 띠와 요약 상자 아래
+    if (!kind) return;
+    const room = Math.max((kind === 'band' ? 6 : V.gb) * PX, upOf(next)) + half(next);
+    if (kind === 'table') flow[i] = outer(flow[i], room - 100);
+    else flow[i] = kind === 'band' ? outer(flow[i], 0) : repara(flow[i], chain(gap(0, 0), tall(1)));
+    flow[i + 1] = repara(next, above(kind === 'table' ? 0 : room));
+  });
+  let at = 0;
+  s = flow.reduce((a, p, i) => {
+    const from = s.indexOf(was[i], at);
+    const out = a + s.slice(at, from) + p;
+    at = from + was[i].length;
+    return out;
+  }, '') + s.slice(at);
+  // 글머리 뒤는 탭 대신 한 칸(탭은 프로그램마다 폭이 다르다)
+  // 숫자와 단위를 붙여 두는 빈칸도 보통 빈칸으로 바꾼다. 화면과 줄이 달라진다
+  s = s.replace(/<hp:tab width="\d+" leader="0" type="1"\/>|<hp:nbSpace\/>/g, ' ');
+  // 어절을 쪼개지 않으므로 양쪽 맞춤이면 글자 사이가 벌어진다. 왼쪽 맞춤으로 둔다
+  S.all((h) => h.replace(/<hh:paraPr [\s\S]*?<\/hh:paraPr>/g, (p) => (/horizontal="JUSTIFY"/.test(p) && /BREAK_WORD/.test(p) ? left(p) : p)));
+  // 모든 글자를 함초롬돋움 하나로 쓰고, 장평을 문서에 담은 키트 글꼴의 폭에 맞춘다(face.mjs). 빈칸도 글꼴의 폭을 쓴다
+  S.all((h) => h
+    .replace(/(<hh:fontface lang="\w+" fontCnt=")\d+("[^>]*>)[\s\S]*?(<\/hh:fontface>)/g, `$11$2<hh:font id="0" face="${HWP_FACE}" type="TTF" isEmbedded="0"/>$3`)
+    .replace(/<hh:charPr [\s\S]*?<\/hh:charPr>/g, (c) => c
+      .replace('useFontSpace="0"', 'useFontSpace="1"')
+      .replace(/<hh:fontRef [^>]*\/>/, (x) => x.replace(/="\d+"/g, '="0"'))
+      .replace(/<hh:ratio [^>]*\/>/, (x) => x.replace(/(\w+)="\d+"/g, (_, k) => `${k}="${HWP_RATIO[k]}"`))
+      .replace(/<hh:spacing [^>]*\/>/, (x) => x.replace(/="-?\d+"/g, '="0"'))));
   // 붙임은 새 쪽에서
   s = s.replace(PARA, (p) => (p.includes(M.att) ? p.replace('<hp:p ', '<hp:p pageBreak="1" ').replace(M.att, '') : p));
   if (s.includes('㉾')) throw new Error('한글 파일에 정리하지 못한 표시가 남았습니다');
@@ -269,7 +478,7 @@ export async function make(m, view = 'screen', pics = {}) {
   for (const f of Object.values(zip.files)) {
     if (f.dir || f.name === 'mimetype') continue;
     let body = f.name === 'Contents/header.xml' ? S.text : f.name === 'Contents/section0.xml' ? s : await f.async('uint8array');
-    if (f.name === 'Preview/PrvText.txt') body = free((await f.async('string')).replace(/(\S+\s*)?㉾번([^㉾]*)㉾/g, '$2 '), false).replace(/㉾(붙임쪽|홀로|홀둘|장|단위|이름|표제|차례|결정|요약|부서|첫글)/g, '');
+    if (f.name === 'Preview/PrvText.txt') body = free((await f.async('string')).replace(/(\S+\s*)?㉾자리\d+,([^㉾]*)㉾/g, '$2 '), false).replace(MARKS, '');
     out.file(f.name, body, {createFolders: false});
   }
   return out.generateAsync({type: 'uint8array', compression: 'DEFLATE', compressionOptions: {level: 6}});

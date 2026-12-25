@@ -1,10 +1,12 @@
 // 의사결정 보고서 뷰어. 키트 뷰어·편집기 위에 얹혀 배지 설명, 자동 보고, 바꿔 보기, 목소리, 결정 기록, 한글 파일을 맡는다.
 // 화면은 언제나 '지금 몇 초인가'로만 그린다. 그래서 멈추고 옮겨도 말과 그림이 어긋나지 않는다
-import {C, clamp, draw as paint, fmt, io, knobOf, knobPath, out3, svg, verdict} from './figs.mjs';
+import {C, clamp, draw as paint, fmt, io, knobOf, knobPath, NARROW, out3, svg, verdict, WIDE} from './figs.mjs';
 import {checkSum, josa} from './text.mjs';
 import {align, loudness} from './align.mjs';
+import {wide as emWidth} from './face.mjs';
+import {keep as keepWords} from './keep.mjs';
 import {attItems, defaultOptions, estimate, fresh, itemsOf, pending, reconcile, source, tablesOf, TAIL, timeAt} from './parse.mjs';
-import {decisionSign, decisionText} from './spec.mjs';
+import {decisionSign, decisionText, valuesOf} from './spec.mjs';
 import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
 
 (() => {
@@ -40,8 +42,11 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     return pen.measureText(t).width;
   };
   let S = 1;
-  let narrow = false;
+  let stack = false; // 좁은 화면: 설명 화면이 위, 보고서가 아래
+  let small = false; // 손에 든 화면(휴대폰·태블릿)이나 크게 확대한 화면: 쪽을 이어서 읽는다
   let editing = false;
+  const UA = navigator.userAgent;
+  const HERE = /iPhone|iPod|Android.*Mobile/.test(UA) ? '휴대폰' : /iPad|Android/.test(UA) || (/Mac/.test(UA) && navigator.maxTouchPoints > 1) ? '태블릿' : 'PC';
   const view = () => kit.state().view;
   body.classList.add('r-on');
 
@@ -52,13 +57,39 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   left.setAttribute('aria-label', '보는 모습');
   const tmp = el('span', '', btn('r-auto', '자동 보고 <span id="r-len"></span>', 'r-p') + '<span class="r-sp"></span>' + btn('r-match', '', 'r-bad', ' hidden') + btn('r-voice', '목소리: <span id="r-vn"></span>', '', ' aria-haspopup="true" aria-expanded="false"') + btn('r-dec', '결정 기록', '', ' aria-expanded="false"') + btn('r-exp', '내보내기', '', ' aria-haspopup="true" aria-expanded="false"'));
   $('#dk-picker').after(left, ...tmp.childNodes);
+  // 휴대폰에서 보고서 크기: 100%는 A4 한 쪽이 화면 폭에 맞는 크기다. 열 때마다 100%에서 시작한다
+  let zoom = 100;
+  left.after(el('span', 'r-size', `<label for="r-zoom">크기</label><span class="r-rail"><input type="range" id="r-zoom" min="100" max="300" step="1" value="100"></span>${btn('r-fit', '100%', '', ' title="A4 한 쪽을 화면 폭에 맞춥니다"')}`));
+  const resizeTo = (n) => {
+    zoom = n;
+    const e = $('#r-zoom');
+    e.value = n;
+    e.setAttribute('aria-valuetext', `${n}%`);
+    e.style.setProperty('--f', `calc(13px + (100% - 26px) * ${(n - 100) / 200})`);
+    $('#r-fit').textContent = `${n}%`;
+    keep(layout);
+  };
+  $('#r-zoom').addEventListener('input', (e) => resizeTo(+e.target.value));
+  $('#r-fit').addEventListener('click', () => resizeTo(100));
   $('#dk-status').after($('#dk-full'));
   $('#dk-full').textContent = '전체화면';
+  $('#dk-full').hidden = document.fullscreenEnabled === false;
+  // 휴대폰에서는 자주 쓰는 단추만 한 줄에 두고 나머지는 '더 보기'에 넣는다
+  const more = el('span', '', btn('r-more', '더 보기', '', ' aria-expanded="false"')).firstChild;
+  bar.append(more);
+  const moreOpen = (on) => {
+    bar.classList.toggle('r-open', on);
+    more.setAttribute('aria-expanded', String(on));
+  };
+  more.addEventListener('click', () => {
+    pops();
+    moreOpen(!bar.classList.contains('r-open'));
+  });
   $('#r-auto').hidden = !model.cues.some((c) => !c.skip);
 
   // ── 설명 화면 틀 ──
   const side = el('aside', 'dk-ui r-side', `<div class="r-hd"><i></i><span class="r-ti"></span><span class="r-sp"></span><button type="button" data-a="big" aria-pressed="false">크게</button><button type="button" data-a="close">닫기</button></div>
-<div class="r-film" role="img"></div><div class="r-cap"><span class="r-cpt"></span><span class="r-stale" hidden>다시 합성 필요: PC 목소리로 읽습니다</span></div><div class="r-knob" hidden></div>
+<div class="r-film" role="img"></div><div class="r-cap"><span class="r-cpt"></span><span class="r-stale" hidden>다시 합성 필요: ${HERE} 목소리로 읽습니다</span></div><div class="r-knob" hidden></div>
 <div class="r-ctl"><button type="button" data-a="prev">이전</button><button type="button" class="r-p r-m" data-a="play">듣기</button><button type="button" data-a="next">다음</button><div class="r-seg"></div><span class="r-tm"></span><button type="button" data-a="cap" aria-pressed="true">자막</button></div>`);
   side.hidden = true;
   side.setAttribute('aria-label', '설명 화면');
@@ -96,15 +127,85 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   const st = {r: null, L: null, k: undefined, pick: undefined, live: false};
   const P = {list: [], i: 0, t: 0, on: false, mode: null, badge: -1, tail: 0, rest: false, utt: null, spoke: false, stuck: 0, lead: 0};
   const sound = {mode: 'rec', pc: null};
-  const urls = {};
+  // 담긴 목소리를 트는 길은 둘이다. tag는 소리 태그 하나를 돌려 쓴다(휴대폰은 사람이 누른 순간에 연 태그만 이어서 틀게 해 준다).
+  // web은 파일 주소를 막는 곳(메신저와 파일 앱의 미리 보기)에서도 되는 Web Audio다. 둘 다 안 되면 이 기기의 목소리, 그다음은 자막이다
+  const rec = {way: 'tag', turn: 0, tag: null, id: null, urls: {}, ctx: null, bufs: {}, node: null, from: 0, at: 0, over: false, fell: false, dead: false, idle: 0};
   const audioEl = (id) => $$('[data-dk-audio]').find((s) => s.dataset.dkAudio === id);
   const bytes = (b64) => Uint8Array.from(atob(b64.trim()), (c) => c.charCodeAt(0));
-  const au = (id) => {
-    if (!urls[id]) {
-      urls[id] = new Audio(URL.createObjectURL(new Blob([bytes(audioEl(id).textContent)], {type: cueOf(id).voice.mime || 'audio/mp4'})));
-      urls[id].preload = 'auto';
+  const forget = (id) => {
+    if (rec.urls[id]) URL.revokeObjectURL(rec.urls[id]);
+    delete rec.urls[id];
+    delete rec.bufs[id];
+    if (rec.id === id) rec.id = null;
+  };
+  // 사람이 누른 그 순간에 두 길을 모두 열어 둔다. 나중에 열면 휴대폰이 막는다
+  function wake(chain) {
+    if (rec.fell && !rec.dead && !chain) {
+      Object.assign(rec, {fell: false, way: 'tag'});
+      sound.mode = 'rec';
+      voiceName();
     }
-    return urls[id];
+    if (sound.mode !== 'rec') return;
+    rec.tag ??= new Audio();
+    const A = window.AudioContext || window.webkitAudioContext;
+    if (navigator.userActivation && !navigator.userActivation.isActive) return;
+    try {
+      rec.ctx ??= new A();
+      rec.ctx.resume().catch(() => {});
+    } catch {}
+  }
+  function lost(turn) {
+    if (turn !== rec.turn || !P.on) return;
+    if (rec.way === 'tag') {
+      rec.way = 'web';
+      return sing();
+    }
+    rec.fell = true;
+    sound.mode = voices().length ? 'pc' : 'none';
+    voiceName();
+    toast(sound.mode === 'pc' ? `담긴 목소리를 틀 수 없어 이 ${HERE}의 목소리로 이어 갑니다.` : '소리를 틀 수 없어 자막으로 이어 갑니다.', 5000);
+    sing();
+  }
+  function tagOn(c, turn) {
+    const a = rec.tag;
+    try {
+      if (rec.id !== c.id) {
+        rec.urls[c.id] ??= URL.createObjectURL(new Blob([bytes(audioEl(c.id).textContent)], {type: c.voice.mime || 'audio/mp4'}));
+        a.src = rec.urls[c.id];
+        rec.id = c.id;
+      }
+      a.currentTime = Math.min(P.t, c.dur);
+      a.play().then(() => turn === rec.turn && rec.ctx?.suspend(), (e) => e.name !== 'AbortError' && lost(turn));
+    } catch {
+      rec.id = null;
+      lost(turn);
+    }
+  }
+  async function webOn(c, turn) {
+    const {ctx} = rec;
+    try {
+      if (navigator.audioSession) navigator.audioSession.type = 'playback'; // 아이폰의 무음 단추가 켜져 있어도 나오게
+      const ready = ctx.resume();
+      const buf = await (rec.bufs[c.id] ??= ctx.decodeAudioData(bytes(audioEl(c.id).textContent).buffer));
+      await Promise.race([ready, new Promise((r) => setTimeout(r, 900))]);
+      if (turn !== rec.turn) return;
+      if (ctx.state !== 'running') return lost(turn);
+      const n = ctx.createBufferSource();
+      n.buffer = buf;
+      n.connect(ctx.destination);
+      Object.assign(rec, {node: n, from: Math.min(P.t, c.dur), over: false});
+      n.onended = () => rec.node === n && (rec.over = true);
+      rec.at = ctx.currentTime;
+      n.start(0, rec.from);
+    } catch {
+      delete rec.bufs[c.id];
+      lost(turn);
+    }
+  }
+  // 담긴 목소리가 지금 몇 초인지
+  const recNow = (c) => {
+    if (rec.way === 'tag') return rec.id !== c.id ? 0 : rec.tag.ended ? c.dur : rec.tag.currentTime;
+    return !rec.node ? 0 : rec.over ? c.dur : rec.from + rec.ctx.currentTime - rec.at;
   };
   const cue = () => cueOf(P.list[P.i]);
   const sung = (c) => fresh(c) && !!audioEl(c.id);
@@ -132,7 +233,18 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     toast('소리를 틀 수 없어 자막으로 이어 갑니다.');
   }
   function hush() {
-    for (const k in urls) urls[k].pause();
+    rec.turn++;
+    rec.tag?.pause();
+    if (rec.node) {
+      const n = rec.node;
+      rec.node = null;
+      try {
+        n.stop();
+      } catch {}
+    }
+    // 다음 조각이 바로 이어지지 않으면 소리 장치를 놓아준다
+    clearTimeout(rec.idle);
+    rec.idle = setTimeout(() => !P.on && rec.ctx?.suspend(), 1500);
     if (P.utt) {
       P.utt = null;
       speechSynthesis.cancel();
@@ -143,11 +255,10 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     const c = cue();
     const m = how();
     if (m === 'rec') {
-      const a = au(c.id);
-      a.currentTime = Math.min(P.t, c.dur);
-      a.play().catch((e) => {
-        if (e.name !== 'AbortError' && P.on) mute();
-      });
+      P.stuck = 0;
+      if (rec.way === 'tag' && rec.tag) tagOn(c, rec.turn);
+      else if (rec.ctx) webOn(c, rec.turn);
+      else lost(rec.turn);
     } else if (m === 'pc') {
       const v = voices();
       if (!v.length) return;
@@ -200,13 +311,13 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     if (P.t < c.dur) {
       const m = how();
       if (m === 'rec') {
-        const a = au(c.id);
         const was = P.t;
-        P.t = a.ended ? c.dur : Math.min(c.dur, Math.max(P.t, a.currentTime));
+        P.t = Math.min(c.dur, Math.max(P.t, recNow(c)));
         P.stuck = P.t > was ? 0 : P.stuck + dt;
         if (P.stuck > 3) {
-          P.stuck = 0;
-          mute(); // 소리 장치가 멈춘 것
+          hush();
+          rec.dead = true; // 소리 장치가 멈춘 것. 누를 때마다 다시 기다리게 하지 않는다
+          lost(rec.turn);
         }
       } else if (m === 'pc' && P.utt) {
         // 그림이 앞섰으면 기다리고, 말이 앞섰으면 따라잡는다
@@ -220,13 +331,13 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
       } else P.t = Math.min(c.dur, P.t + dt);
       P.tail = 0;
     } else if ((P.tail += dt) >= TAIL) {
-      if (P.i + 1 < P.list.length) return go(P.i + 1, true);
+      if (P.i + 1 < P.list.length) return go(P.i + 1, true, true);
       return finish();
     }
     draw();
     next();
   }
-  function play() {
+  function play(chain) {
     if (P.rest) {
       P.i = 0;
       P.t = 0;
@@ -234,6 +345,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     }
     still(false);
     P.on = true;
+    wake(chain === true);
     prev = performance.now();
     P.stuck = 0;
     body.classList.toggle('r-auto', P.mode === 'auto');
@@ -249,7 +361,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     panel();
     draw();
   }
-  function go(i, on = P.on) {
+  function go(i, on = P.on, chain = false) {
     hush();
     P.i = clamp(i, 0, P.list.length - 1);
     P.t = 0;
@@ -257,7 +369,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     P.rest = false;
     P.on = false;
     still(false);
-    if (on) play();
+    if (on) play(chain);
     else {
       panel();
       draw();
@@ -295,7 +407,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   }
   let hot = null;
   let turning = false; // 설명이 스스로 쪽을 넘기는 중
-  kit.ext.paged = () => turning || pause();
+  kit.ext.paged = () => turning || kit.state().reading || pause(); // 이어 읽을 때는 밀려 넘어간 쪽도 알려 온다
   kit.ext.finding = () => {
     pause();
     if (body.classList.contains('r-big')) $('[data-a=big]', side).click(); // 크게 볼 때는 보고서가 가려 찾은 곳이 보이지 않는다
@@ -304,12 +416,13 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     if (side.hidden || !P.list.length) return;
     const c = cue();
     const t = P.rest || st.live ? Infinity : P.t + P.tail;
-    const bw = film.clientWidth || 732;
+    const bw = film.clientWidth || WIDE;
     const bh = film.clientHeight || 440;
-    const H = clamp(Math.round((732 * bh) / bw), 340, 620);
-    const env = envOf(c, t, H);
+    const W = bw < 520 ? NARROW : WIDE;
+    const H = clamp(Math.round((W * bh) / bw), W === WIDE ? 340 : 280, 620);
+    const env = {...envOf(c, t, H), W};
     if (c.spec['바꿀값'] && t !== Infinity) env.st = {...st, r: knobPath(c.spec, env)};
-    film.innerHTML = svg(paint(c.spec, env), H);
+    film.innerHTML = svg(paint(c.spec, env), H, '', W);
     if (c.spec['바꿀값']) dial(env.st.r);
     const at = t === Infinity ? null : c.marks.filter((m) => m.k === '@' && m.t <= P.t + 0.02).pop();
     point(at ? document.getElementById(at.v) : null);
@@ -330,7 +443,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
       }
       const page = e.closest('.dk-page');
       const n = kit.pages.indexOf(page);
-      if (n !== kit.state().index) {
+      if (n !== kit.state().index && !kit.state().reading) {
         turning = true;
         kit.go(n);
         turning = false;
@@ -341,8 +454,9 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
       if (blk) $$('[data-w]', main).forEach((b) => +b.dataset.w <= +blk.dataset.w && b.classList.add('r-seen'));
       const r = e.getBoundingClientRect();
       const v = vp.getBoundingClientRect();
-      const low = narrow ? Math.min(v.bottom, innerHeight * 0.38) : v.bottom;
-      if (r.top < v.top + 16 || r.bottom > low - 24) vp.scrollBy({top: r.top < v.top + 16 ? r.top - v.top - 40 : r.bottom - low + (low - v.top) * 0.35, behavior: calm.matches ? 'auto' : 'smooth'});
+      const dy = r.top < v.top + 16 ? r.top - v.top - 40 : r.bottom > v.bottom - 24 ? r.bottom - v.bottom + v.height * 0.35 : 0;
+      const dx = r.left < v.left ? r.left - v.left - 10 : r.right > v.right ? Math.max(0, Math.min(r.right - v.right, r.left - v.left) - 10) : 0; // 크게 키워 옆이 잘렸을 때
+      if (dx || dy) vp.scrollBy({top: dy, left: dx, behavior: calm.matches ? 'auto' : 'smooth'});
     }
     if (!e) return;
     const r = e.getBoundingClientRect();
@@ -353,7 +467,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     const end = cell ? r.left + r.width * 0.8 : Math.min(last.right + 3 * S, r.right - 14 * S);
     const x = end - v.left + vp.scrollLeft;
     const y = (cell ? r.bottom - 13 * S : last.bottom - 9 * S) - v.top + vp.scrollTop;
-    const to = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${S.toFixed(3)})`;
+    const to = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(${Math.max(S, 0.7).toFixed(3)})`;
     if (cur.dataset.to === to && !cur.hidden) return;
     cur.style.transition = cur.hidden || calm.matches ? 'none' : 'transform .65s cubic-bezier(.35,.05,.2,1)';
     cur.hidden = false;
@@ -427,7 +541,11 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
         draw();
       }));
     }
-    $$('[data-pick]', knobBox).forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.pick === (st.pick ?? picks.length - 1))));
+    $$('[data-pick]', knobBox).forEach((b) => {
+      const on = +b.dataset.pick === (st.pick ?? picks.length - 1);
+      b.setAttribute('aria-pressed', String(on));
+      if (on) b.parentElement.scrollLeft = b.offsetLeft - b.parentElement.offsetLeft - 40; // 휴대폰에서는 한 줄로 밀어 본다
+    });
   }
   // 손으로 만지기 시작하면 말과 커서를 멈춘다
   function hand() {
@@ -488,7 +606,10 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     if (title) $('.r-ti', side).textContent = title;
     side.hidden = false;
     side.dataset.mode = mode;
-    layout();
+    moreOpen(false);
+    relay();
+    // 설명 화면이 서면서 누른 배지가 밀려나지 않게. 막대나 자막까지 다 채워져 높이가 정해진 뒤에 맞춘다
+    if (small) queueMicrotask(() => !side.hidden && main.contains(from) && from.scrollIntoView({block: 'center'}));
     void side.offsetWidth;
     side.classList.add('r-in1');
     $('#r-dec').setAttribute('aria-expanded', String(mode === 'dec'));
@@ -505,7 +626,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     side.hidden = true;
     $$('.r-bd', main).forEach((b) => b.setAttribute('aria-expanded', 'false'));
     $('#r-dec').setAttribute('aria-expanded', 'false');
-    layout();
+    relay();
     if (from?.isConnected) from.focus({preventScroll: true});
     from = null;
   }
@@ -644,6 +765,10 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
         const [b] = pop;
         pops();
         b.focus();
+      } else if (bar.classList.contains('r-open')) {
+        eat();
+        moreOpen(false);
+        more.focus();
       } else if (!side.hidden && !e.target.closest('[data-dk-host],.dk-find')) {
         eat();
         close();
@@ -671,47 +796,60 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     }
   }, true);
 
-  // ── 배치: 1440×810을 기준으로 키우고 줄인다. 보고서의 폭은 언제나 664라 줄바꿈이 변하지 않는다 ──
-  let tall = 736;
+  // ── 배치: 보고서는 언제나 A4(210×297mm)와 그 여백 그대로다. 화면에 맞춰 통째로 키우고 줄일 뿐이라 줄바꿈이 변하지 않는다.
+  // 휴대폰에서도 A4 한 쪽을 화면 폭에 맞춰 보여 주고 쪽을 이어 읽는다. 더 크게 보려면 조절바로 키우고 옆으로 민다 ──
+  const A4 = 794;
+  // 배율이 바뀌어도 읽던 자리를 지킨다. 옆으로는 여백을 먼저 잘라 내어 글 한 줄이 화면에 다 들어오게 하고, 넘치면 줄 앞부터 보인다
+  function keep(change) {
+    const top = () => vp.getBoundingClientRect().top;
+    const from = top();
+    const e = vp.scrollTop > 4 && $$('[data-dk-text],.r-pic,.r-toc p', main).find((x) => x.getClientRects().length && x.getBoundingClientRect().bottom > from + 8);
+    const was = e && e.getBoundingClientRect().top - from;
+    change();
+    if (e) vp.scrollTop += e.getBoundingClientRect().top - top() - was;
+    const page = $('.dk-page.dk-active', main);
+    const pad = parseFloat(getComputedStyle($('.r-doc', page)).paddingLeft) * S;
+    const text = A4 * S - 2 * pad;
+    vp.scrollLeft += page.getBoundingClientRect().left - vp.getBoundingClientRect().left + pad - Math.max(10, (vp.clientWidth - text) / 2);
+  }
   function layout() {
     const W = root.clientWidth;
-    // 크게 확대해 낮고 넓은 화면이면 아래가 아니라 옆에 둔다. 아래에 두면 그림이 설 자리가 없다
-    narrow = W < 1000 && !(W >= 780 && innerHeight < W * 0.68);
-    root.style.setProperty('--r-bar', `${bar.offsetHeight}px`);
-    body.classList.toggle('r-narrow', narrow);
-    const H = ws.clientHeight - 20;
-    const act = $('.dk-page.dk-active .r-scr', main);
-    if (act && !narrow) {
-      const h = act.getBoundingClientRect().height / (parseFloat(act.closest('.dk-page').style.getPropertyValue('--dk-scale')) || 1);
-      if (h && kit.state().index === 0) tall = clamp(h, 736, 960);
-    }
-    const paper = view() === 'paper';
-    S = paper ? (narrow ? (W - 8) / 802 : clamp(W / 1440, 0.85, 1.4)) : narrow ? (W - 8) / 672 : clamp(Math.min(W / 1440, H / tall), 0.72, 1.8);
+    // 눕힌 휴대폰이나 크게 확대한 노트북처럼 낮고 넓은 화면이면 설명을 옆에 둔다. 위에 두면 보고서가 설 자리가 없다
+    small = W < 1000;
+    stack = small && !(W >= 640 && innerHeight < W * 0.68);
+    body.classList.toggle('r-stack', stack);
+    body.classList.toggle('r-mini', small);
+    if (!bar.classList.contains('r-open')) root.style.setProperty('--r-bar', `${bar.offsetHeight}px`);
+    if (kit.state().reading !== small) kit.toggleRead();
     const on = !side.hidden;
-    const base = narrow || !on ? W : Math.min(Math.ceil(664 * S) + 28, W * 0.56);
-    vp.style.flex = `0 0 ${base}px`;
-    body.classList.toggle('r-short', !narrow && H / S < 640);
-    if (on && !narrow) {
-      const free = body.classList.contains('r-big') ? W : W - base;
-      const w = Math.min(free / S, body.classList.contains('r-big') ? Infinity : 874);
-      side.style.zoom = S;
-      side.style.width = `${w}px`;
-      side.style.height = `${(ws.clientHeight - 20) / S}px`;
+    S = small ? (Math.min(((on && !stack ? W / 2 : W) - 16) / A4, 1.1) * zoom) / 100 : clamp((W / 1440) * 0.92, 0.74, 1.5);
+    body.classList.toggle('r-tiny', small && S < 0.7);
+    const big = body.classList.contains('r-big');
+    const H = ws.clientHeight - 20;
+    const Z = small ? clamp(H / 440, 0.7, 1) : S; // 설명 화면의 배율
+    const base = stack || !on ? W : small ? Math.round(W / 2) : Math.min(Math.ceil(A4 * S) + 28, W * 0.62);
+    vp.style.flex = stack ? '1 1 0px' : `0 0 ${base}px`;
+    body.classList.toggle('r-short', !stack && H / Z < 640);
+    if (on && !stack) {
+      side.style.zoom = Z;
+      side.style.width = `${Math.min((big ? W : W - base) / Z, big ? Infinity : 874)}px`;
+      side.style.height = `${H / Z}px`;
       ws.style.justifyContent = 'center';
     } else side.style.width = side.style.height = side.style.zoom = '';
     kit.resize();
     draw();
   }
+  const relay = () => (small ? keep(layout) : layout());
   kit.ext.fit = () => S;
   let quick = 0;
   addEventListener('resize', () => {
     vp.style.transition = 'none';
     clearTimeout(quick);
     quick = setTimeout(() => (vp.style.transition = ''), 200);
-    layout();
+    relay();
   });
   new ResizeObserver(() => P.on || draw()).observe(film);
-  new ResizeObserver(() => `${bar.offsetHeight}px` !== root.style.getPropertyValue('--r-bar') && layout()).observe(bar);
+  new ResizeObserver(() => `${bar.offsetHeight}px` !== root.style.getPropertyValue('--r-bar') && !bar.classList.contains('r-open') && layout()).observe(bar);
   function setView(v) {
     const now = kit.state();
     if (now.view === v) return;
@@ -744,13 +882,16 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     body.append(box);
     const r = button.getBoundingClientRect();
     box.style.top = `${r.bottom + 6}px`;
-    box.style.left = `${clamp(r.right - 320, 8, innerWidth - 328)}px`;
+    box.style.left = `${clamp(r.right - 320, 8, Math.max(8, innerWidth - 328))}px`;
   }
-  document.addEventListener('pointerdown', (e) => pop && !pop[1].contains(e.target) && !pop[0].contains(e.target) && pops());
+  document.addEventListener('pointerdown', (e) => {
+    if (pop && !pop[1].contains(e.target) && !pop[0].contains(e.target)) pops();
+    if (!bar.contains(e.target) && !pop) moreOpen(false);
+  });
 
   // ── 목소리 ──
   function voiceName() {
-    $('#r-vn').textContent = sound.mode === 'rec' ? recName() : sound.mode === 'pc' ? 'PC' : '없음';
+    $('#r-vn').textContent = sound.mode === 'rec' ? recName() : sound.mode === 'pc' ? HERE : '없음';
     const total = model.cues.filter((c) => !c.skip).reduce((a, c) => a + c.dur + TAIL, 0);
     $('#r-len').textContent = `${Math.max(1, Math.round(total / 60))}분`;
   }
@@ -758,9 +899,9 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     const v = voices();
     const n = recorded().length;
     const row = (m, t, d, x = '') => `<label><input type="radio" name="r-vo" value="${m}"${sound.mode === m ? ' checked' : ''}${x}><span>${t}<small>${d}</small></span></label>`;
-    return (n ? row('rec', esc(recName()), n < model.cues.length ? `설명 ${model.cues.length}개 가운데 ${n}개가 담겨 있습니다. 나머지는 PC 목소리로 읽습니다` : '이 파일에 담겨 있어 인터넷 없이 나옵니다') : '')
-      + row('pc', 'PC 목소리', v.length ? '이 PC의 목소리로 읽습니다. PC마다 다릅니다' : '이 PC에 한국어 목소리가 없습니다. 인터넷으로 읽는 목소리는 내용이 밖으로 나가서 쓰지 않습니다', v.length ? '' : ' disabled')
-      + (v.length > 1 ? `<select aria-label="PC 목소리 고르기">${v.map((x) => `<option value="${esc(x.voiceURI)}"${x.voiceURI === sound.pc ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : '')
+    return (n ? row('rec', esc(recName()), n < model.cues.length ? `설명 ${model.cues.length}개 가운데 ${n}개가 담겨 있습니다. 나머지는 ${HERE} 목소리로 읽습니다` : '이 파일에 담겨 있어 인터넷 없이 나옵니다') : '')
+      + row('pc', `${HERE} 목소리`, v.length ? `이 ${HERE}의 목소리로 읽습니다. 기기마다 다릅니다` : `이 ${HERE}에 한국어 목소리가 없습니다. 인터넷으로 읽는 목소리는 내용이 밖으로 나가서 쓰지 않습니다`, v.length ? '' : ' disabled')
+      + (v.length > 1 ? `<select aria-label="${HERE} 목소리 고르기">${v.map((x) => `<option value="${esc(x.voiceURI)}"${x.voiceURI === sound.pc ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : '')
       + row('none', '소리 없이', '자막과 움직임만 봅니다')
       + '<hr><button type="button" class="r-row" data-r="files">직접 녹음한 음성 넣기<small>파일 이름을 설명 이름과 같게 하면 한꺼번에 넣을 수 있습니다</small></button>'
       + `<div class="r-recs">${model.cues.map((c) => `<span>${esc(c.id)}<small>${c.voice && audioEl(c.id) ? (fresh(c) ? esc(c.voice.name) : '다시 합성 필요') : '없음'}</small></span><button type="button" data-put="${esc(c.id)}" aria-label="${esc(c.id)} 음성 넣기">넣기</button><button type="button" data-del="${esc(c.id)}" aria-label="${esc(c.id)} 음성 빼기"${c.voice ? '' : ' disabled'}>빼기</button>`).join('')}</div>`;
@@ -782,6 +923,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   });
   voiceBox.addEventListener('change', (e) => {
     const on = P.on;
+    Object.assign(rec, {way: 'tag', fell: false, dead: false}); // 담긴 목소리를 다시 고르면 처음 길부터 다시 해 본다
     if (e.target.tagName === 'SELECT') {
       sound.pc = e.target.value;
       sound.mode = 'pc';
@@ -805,7 +947,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
       const c = cueOf(b.dataset.del);
       pause();
       delete c.voice;
-      delete urls[c.id];
+      forget(c.id);
       audioEl(c.id)?.remove();
       estimate(c);
       if (!recorded().length && sound.mode === 'rec') sound.mode = 'pc';
@@ -844,8 +986,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
       dataEl.after(e);
     }
     e.textContent = btoa(s);
-    urls[c.id]?.pause();
-    delete urls[c.id];
+    forget(c.id);
     const type = file.type || {m4a: 'audio/mp4', mp3: 'audio/mpeg', wav: 'audio/wav'}[file.name.split('.').pop().toLowerCase()] || 'audio/mp4';
     c.voice = {name, say: c.say, dur: r.dur, at: r.at, mime: type.replace('x-m4a', 'mp4')};
     unsaved.add(c.id);
@@ -967,11 +1108,13 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     m.textContent = `숫자 ${off.length}곳 다름`;
   }
   // 본문에 든 도식은 표를 고치면 따라 바뀐다
+  const figs = () => owners().filter((x) => x.t === 'fig');
+  const figOf = (f, e) => {
+    const H = Number(/viewBox="0 0 \d+ (\d+)"/.exec(e.innerHTML)?.[1]) || 300; // 화면형과 서면형의 높이가 다르다
+    return svg(paint(f.spec, {...src, w: wide, p: () => 1, gap: () => 1, has: () => false, W: WIDE, H, done: true, still: true, st: {}}), H, f.title);
+  };
   function redraw() {
-    for (const f of owners().filter((x) => x.t === 'fig')) $$(`[data-f="${CSS.escape(f.id)}"] .r-pic`, main).forEach((e) => {
-      const H = Number(/viewBox="0 0 \d+ (\d+)"/.exec(e.innerHTML)?.[1]) || 300;
-      e.innerHTML = svg(paint(f.spec, {...src, w: wide, p: () => 1, gap: () => 1, has: () => false, H, done: true, still: true, st: {}}), H, f.title);
-    });
+    for (const f of figs()) $$(`[data-f="${CSS.escape(f.id)}"] .r-pic`, main).forEach((e) => (e.innerHTML = figOf(f, e)));
   }
   // 짜임이 같으면 글자만 바꾼다. 마디를 새로 만들면 그 칸에서 고친 일을 ⌘Z로 되돌릴 수 없다
   function mirror(to, from) {
@@ -980,6 +1123,25 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     if (!same(to, from)) return void (to.innerHTML = from.innerHTML);
     pairs.forEach(([a, b]) => a.data !== b.data && (a.data = b.data));
   }
+  // 어절을 지키는 묶음(keep.mjs)은 고치는 동안 풀어만 두고, 편집을 마치거나 저장할 때 다시 묶는다. 고치는 중에 마디를 새로 만들면 ⌘Z가 끊긴다
+  const roomOf = (t) => {
+    if (t.dataset.p === 'title') return 16;
+    const c = t.closest('th,td');
+    return !c ? 28 : c.clientWidth ? (c.clientWidth - 12) / parseFloat(getComputedStyle(c).fontSize) : 0;
+  };
+  function loosen(t, room) {
+    t.dataset.room = room.toFixed(2);
+    $$('.r-w,.r-x', t).forEach((e) => {
+      const s = e.textContent;
+      if (e.matches('.r-x') ? s.length === 1 : !/\s/.test(s) && emWidth(s) <= room) return;
+      e.removeAttribute('class');
+      e.removeAttribute('style');
+    });
+  }
+  const tie = (top) => $$('[data-room]', top).forEach((t) => {
+    t.innerHTML = keepWords(t.innerHTML, Number(t.dataset.room));
+    t.removeAttribute('data-room');
+  });
   let over = [];
   let wait = 0;
   const later = () => {
@@ -1002,11 +1164,14 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     }
     const t = e.target.closest?.('[data-dk-text]') || (e.target.nodeType === 1 && $('[data-dk-text]', e.target));
     if (!t || !main.contains(t)) return;
+    const room = roomOf(t) || 28;
+    loosen(t, room);
     // 표의 칸과 제목은 화면형과 서면형에 함께 있다. 한쪽을 고치면 다른 쪽도 바뀐다
     const twins = t.dataset.c ? `[data-c="${CSS.escape(t.dataset.c)}"]` : t.dataset.k === '*' ? `[data-p="${CSS.escape(t.dataset.p)}"][data-k="*"]` : '';
     if (twins) $$(twins, main).forEach((o) => {
       if (o === t) return;
       mirror(o, t);
+      loosen(o, roomOf(o) || room);
       kit.touch(o);
     });
     // 제목을 고치면 화면과 서면의 쪽 이름, 창 제목도 바꾼다
@@ -1059,7 +1224,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     if (on) {
       stopAll();
       if (P.mode === 'sheet') close();
-    }
+    } else tie(main);
     if (!side.hidden && P.list.length) {
       if (on) P.rest = true;
       panel();
@@ -1117,6 +1282,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   }
   const json = () => JSON.stringify(snapshot()).replace(/</g, '\\u003c');
   kit.ext.strip = (top) => {
+    tie(top);
     $$('.r-hot,.r-warm,.r-seen,.r-off,.r-over,.r-tight1,.r-tight2,.r-tight3', top).forEach((e) => e.classList.remove('r-hot', 'r-warm', 'r-seen', 'r-off', 'r-over', 'r-tight1', 'r-tight2', 'r-tight3'));
     $$('[data-w]', top).forEach((e) => e.removeAttribute('data-w'));
     $$('.r-bd', top).forEach((e) => e.setAttribute('aria-expanded', 'false'));
@@ -1164,8 +1330,8 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
   // 본문의 도식을 그림(PNG)으로 바꾼다. 글꼴은 문서에 담긴 것을 그림 안에 함께 넣는다
-  async function picture(id) {
-    const pic = $(`[data-f="${CSS.escape(id)}"] svg`, main).cloneNode(true);
+  async function picture(f, v) {
+    const pic = $(`.dk-page[data-dk-view=${v}] [data-f="${CSS.escape(f.id)}"] .r-pic svg`, main).cloneNode(true);
     const {width: w, height: h} = pic.viewBox.baseVal;
     const k = 2;
     const css = document.createElementNS('http://www.w3.org/2000/svg', 'style');
@@ -1201,8 +1367,21 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     }
     pull();
     const pics = {};
-    for (const f of owners().filter((x) => x.t === 'fig')) pics[f.id] = await picture(f.id);
-    return maker.make(snapshot(), v, pics);
+    for (const f of figs()) pics[f.id] = await picture(f, v);
+    // 화면에서 새 쪽을 여는 장, 절, 항목은 한글 파일에서도 새 쪽을 연다. 두 쪽에 걸친 표는 한글이 이어 준다
+    const tables = [];
+    const starts = $$(`.dk-page[data-dk-view=${v}] .r-doc`, main).map((d) => {
+      const e = d.firstElementChild;
+      const t = e?.matches('.r-un,.r-cp') ? e.nextElementSibling : e;
+      const old = t?.dataset.t && tables.includes(t.dataset.t);
+      tables.push(...$$('table[data-t]', d).map((x) => x.dataset.t));
+      return !t || old ? '' : t.dataset.t || t.dataset.f || t.dataset.a || (t.id || '').replace(/^w-/, '');
+    }).filter(Boolean);
+    // 줄 간격과 들여쓰기, 표의 열 폭도 지금 화면의 값을 쓴다
+    const css = getComputedStyle($(`.dk-page[data-dk-view=${v}] .r-doc`, main));
+    const vars = Object.fromEntries(Object.keys(valuesOf(v === 'paper')).map((k) => [k, parseFloat(css.getPropertyValue(`--${k}`))]).filter(([, n]) => n >= 0));
+    const cols = Object.fromEntries($$(`.dk-page[data-dk-view=${v}] table[data-t]`, main).map((t) => [t.dataset.t, [...t.querySelectorAll('col')].map((c) => parseFloat(c.style.width))]));
+    return maker.make(snapshot(), v, pics, {starts, vars, cols});
   }
   expBox.addEventListener('click', async (e) => {
     const x = e.target.closest('button')?.dataset.x;
@@ -1225,7 +1404,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
       toast(`한글 파일을 만들지 못했습니다: ${err.message}`, 8000);
     }
   });
-  window.addEventListener('beforeprint', pause);
+  window.addEventListener('beforeprint', () => pause());
 
   // ── 시작 ──
   kit.setEditing(false);
@@ -1238,7 +1417,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     over = overPrint();
     if (over.length) kit.showStatus();
   });
-  window.dkReport = {model, P, st, sound, go, play, pause, open, close, auto, draw, panel, hwpx, overPrint, putAudio, snapshot, off: () => off, ease: out3, seek: (i, t) => {
+  window.dkReport = {model, P, st, sound, rec, go, play, pause, open, close, auto, draw, panel, hwpx, overPrint, putAudio, snapshot, off: () => off, ease: out3, seek: (i, t) => {
     Object.assign(P, {i, t, rest: false, tail: 0});
     still(false);
     panel();
