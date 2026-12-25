@@ -119,6 +119,16 @@ export function inspect(source) {
   });
   // 담긴 글꼴에 없는 글자(브라우저에서 새로 친 글자 등). 판정은 바꾸지 않고 경고와 ensure의 채우기에 쓴다
   let missing = [];
+  // 파일 밖에 있는 그림·음성·영상. 문서만 옮기면 보이거나 들리지 않는다. 판정은 바꾸지 않고 경고한다
+  const loose = [];
+  const inside = byId(tree, 'dk-document');
+  if (inside) walk(inside, (c) => {
+    if (['img', 'audio', 'video', 'source', 'track'].includes(c.tagName)) for (const k of ['src', 'poster']) {
+      const v = attr(c, k);
+      if (v && !/^\s*(data:|blob:|about:|#)/i.test(v)) loose.push(v.trim());
+    }
+    return true;
+  });
   if (!errors.length && !future) {
     const texts = [];
     walk(byId(tree, 'dk-document'), (c) => {
@@ -127,6 +137,6 @@ export function inspect(source) {
     });
     missing = missingOf(texts.join('') + (textIn(book) || ''), textIn(byId(tree, 'dk-font-style')) || '');
   }
-  return {errors: [...new Set(errors)], version, pages: pages.length, newer: future && !errors.length, missing};
+  return {errors: [...new Set(errors)], version, pages: pages.length, newer: future && !errors.length, missing, loose};
 }
 export {VERSION};

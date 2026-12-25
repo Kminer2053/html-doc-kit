@@ -10471,6 +10471,15 @@ function inspect(source) {
     return true;
   });
   let missing = [];
+  const loose = [];
+  const inside = byId(tree, "dk-document");
+  if (inside) walk(inside, (c2) => {
+    if (["img", "audio", "video", "source", "track"].includes(c2.tagName)) for (const k of ["src", "poster"]) {
+      const v = attr(c2, k);
+      if (v && !/^\s*(data:|blob:|about:|#)/i.test(v)) loose.push(v.trim());
+    }
+    return true;
+  });
   if (!errors.length && !future) {
     const texts = [];
     walk(byId(tree, "dk-document"), (c2) => {
@@ -10479,7 +10488,7 @@ function inspect(source) {
     });
     missing = missingOf(texts.join("") + (textIn(book) || ""), textIn(byId(tree, "dk-font-style")) || "");
   }
-  return { errors: [...new Set(errors)], version, pages: pages.length, newer: future && !errors.length, missing };
+  return { errors: [...new Set(errors)], version, pages: pages.length, newer: future && !errors.length, missing, loose };
 }
 
 // src/cli/browser.mjs
@@ -12461,7 +12470,35 @@ var SIZES = {
   auto: { w: 794, h: 0 }
 };
 var DROP = /* @__PURE__ */ new Set(["script", "iframe", "object", "embed", "base", "noscript", "frame", "frameset", "applet"]);
-var MIME = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml", ".avif": "image/avif", ".bmp": "image/bmp", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf" };
+var MIME = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+  ".avif": "image/avif",
+  ".bmp": "image/bmp",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+  ".otf": "font/otf",
+  ".mp3": "audio/mpeg",
+  ".m4a": "audio/mp4",
+  ".aac": "audio/aac",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".oga": "audio/ogg",
+  ".opus": "audio/ogg",
+  ".flac": "audio/flac",
+  ".mp4": "video/mp4",
+  ".m4v": "video/mp4",
+  ".webm": "video/webm",
+  ".ogv": "video/ogg",
+  ".mov": "video/quicktime",
+  ".vtt": "text/vtt"
+};
+var BIG_MEDIA = 20 * 1024 * 1024;
 var CJK = "\\u1100-\\u11ff\\u3040-\\u30ff\\u3130-\\u318f\\u3400-\\u4dbf\\u4e00-\\u9fff\\uac00-\\ud7af";
 var STRONG_IN = "(?:\\\\.|\\*[^*\\n]+\\*|[^*\\\\\\n])";
 var STRONG_END = "(?:\\\\.|\\*[^*\\n]+\\*|[^\\s*\\\\])";
@@ -12523,23 +12560,25 @@ function localFile(ref, baseDir) {
   }
   return null;
 }
-function inlineRef(ref, baseDir, warn) {
+function inlineRef(ref, baseDir, warn, kind = "\uADF8\uB9BC") {
   if (!ref || /^\s*(data:|#|about:|blob:)/i.test(ref)) return ref;
   if (/^\s*(https?:)?\/\//i.test(ref)) {
-    warn(`\uC778\uD130\uB137 \uADF8\uB9BC\uC740 \uD30C\uC77C \uC548\uC5D0 \uB123\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${ref}`);
+    warn(`\uC778\uD130\uB137 ${kind}\uC740 \uD30C\uC77C \uC548\uC5D0 \uB123\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${ref}`);
     return ref;
   }
   if (!baseDir) return ref;
   const file = localFile(ref, baseDir);
   if (!file) {
-    warn(`\uADF8\uB9BC\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${ref}`);
+    warn(`${kind}\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${ref}`);
     return ref;
   }
   try {
     const mime = MIME[path2.extname(file).toLowerCase()] || "application/octet-stream";
-    return `data:${mime};base64,${fs3.readFileSync(file).toString("base64")}`;
+    const data = fs3.readFileSync(file);
+    if (data.length > BIG_MEDIA) warn(`${kind} \uD30C\uC77C\uC774 ${Math.round(data.length / 1048576)}MB\uB77C \uBB38\uC11C\uAC00 \uADF8\uB9CC\uD07C \uBB34\uAC70\uC6CC\uC9D1\uB2C8\uB2E4: ${ref}`);
+    return `data:${mime};base64,${data.toString("base64")}`;
   } catch (e) {
-    warn(`\uADF8\uB9BC\uC744 \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${ref} (${e.message})`);
+    warn(`${kind}\uC744 \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${ref} (${e.message})`);
     return ref;
   }
 }
@@ -12552,6 +12591,7 @@ function inlineCssUrls(css, baseDir, warn) {
     return to === ref ? all : `url("${to}")`;
   });
 }
+var MEDIA = { audio: "\uC74C\uC131", video: "\uC601\uC0C1", source: true, track: "\uC790\uB9C9" };
 function sanitize(root, baseDir, warn) {
   const css = [];
   let scripts = 0;
@@ -12628,6 +12668,11 @@ function sanitize(root, baseDir, warn) {
       delAttr(n, "srcset");
       if (src) setAttr(n, "src", inlineRef(src, baseDir, warn));
       else warn("src\uAC00 \uC5C6\uB294 \uADF8\uB9BC\uC774 \uC788\uC2B5\uB2C8\uB2E4");
+    }
+    if (MEDIA[tag2]) {
+      const up = n.parentNode?.tagName, kind = tag2 === "source" ? MEDIA[up] : MEDIA[tag2];
+      if (kind && hasAttr(n, "src")) setAttr(n, "src", inlineRef(attr(n, "src"), baseDir, warn, kind));
+      if (tag2 === "video" && hasAttr(n, "poster")) setAttr(n, "poster", inlineRef(attr(n, "poster"), baseDir, warn));
     }
     return true;
   });
@@ -13194,7 +13239,8 @@ async function check(file, opts = {}) {
   if (c6.status === "fail") errors.push(`C6 ${c6.reason}`);
   const inputFor = errors.length ? inputOf(file) : null;
   const fontWarn = (report2.missing || []).length ? [`\uAE00\uAF34\uC5D0 \uC5C6\uB294 \uAE00\uC790 ${report2.missing.length}\uC790(${report2.missing.slice(0, 10).join("")}${report2.missing.length > 10 ? "\u2026" : ""})\uAC00 \uB2E4\uB978 PC\uC5D0\uC11C \uB2E4\uB978 \uAE00\uAF34\uB85C \uBCF4\uC77C \uC218 \uC788\uC2B5\uB2C8\uB2E4. ensure\uB97C \uC2E4\uD589\uD558\uBA74 \uCC44\uC6C1\uB2C8\uB2E4`] : [];
-  return { file, status: errors.length ? "incomplete" : "complete", errors, warnings: [...readWarnings, ...fontWarn, ...c6.warnings || []], c6, pages: report2.pages, version: report2.version, ...inputFor ? { inputFor } : {} };
+  const looseWarn = (report2.loose || []).length ? [`\uD30C\uC77C \uC548\uC5D0 \uB2F4\uAE30\uC9C0 \uC54A\uC740 \uADF8\uB9BC\xB7\uC74C\uC131\xB7\uC601\uC0C1 ${report2.loose.length}\uAC1C(${report2.loose.slice(0, 3).join(", ")}${report2.loose.length > 3 ? " \uB4F1" : ""}). \uBB38\uC11C\uB9CC \uC62E\uAE30\uBA74 \uBCF4\uC774\uAC70\uB098 \uB4E4\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4`] : [];
+  return { file, status: errors.length ? "incomplete" : "complete", errors, warnings: [...readWarnings, ...fontWarn, ...looseWarn, ...c6.warnings || []], c6, pages: report2.pages, version: report2.version, ...inputFor ? { inputFor } : {} };
 }
 function extract(file, output) {
   const warnings = [];

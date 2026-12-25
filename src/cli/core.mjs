@@ -17,7 +17,11 @@ export const SIZES = {
   auto: {w: 794, h: 0},
 };
 const DROP = new Set(['script', 'iframe', 'object', 'embed', 'base', 'noscript', 'frame', 'frameset', 'applet']);
-const MIME = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.bmp': 'image/bmp', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf'};
+const MIME = {'.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.bmp': 'image/bmp', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.otf': 'font/otf',
+  '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/ogg', '.flac': 'audio/flac',
+  '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.webm': 'video/webm', '.ogv': 'video/ogg', '.mov': 'video/quicktime', '.vtt': 'text/vtt'};
+// 음성·영상은 커서 문서가 무거워진다. 이보다 크면 담되 알린다
+const BIG_MEDIA = 20 * 1024 * 1024;
 // 굵게(**)를 닫은 바로 뒤에 한글·한자·가나가 붙으면(예: **12.7%**로) CommonMark 규칙상 굵게가 되지 않고 별표가 그대로 남는다.
 // 한국어 본문에서 흔하므로, 닫는 ** 뒤가 그런 글자일 때만 굵게로 읽는다. 나머지는 marked 기본 규칙을 따른다
 const CJK = '\\u1100-\\u11ff\\u3040-\\u30ff\\u3130-\\u318f\\u3400-\\u4dbf\\u4e00-\\u9fff\\uac00-\\ud7af';
@@ -87,23 +91,25 @@ function localFile(ref, baseDir) {
   return null;
 }
 // 로컬 그림·글꼴을 data URI로 바꾼다. 못 하면 경고하고 원래 값을 둔다. 파일 하나 때문에 문서 전체가 실패하지 않게 한다
-function inlineRef(ref, baseDir, warn) {
+function inlineRef(ref, baseDir, warn, kind = '그림') {
   if (!ref || /^\s*(data:|#|about:|blob:)/i.test(ref)) return ref;
   if (/^\s*(https?:)?\/\//i.test(ref)) {
-    warn(`인터넷 그림은 파일 안에 넣지 못했습니다: ${ref}`);
+    warn(`인터넷 ${kind}은 파일 안에 넣지 못했습니다: ${ref}`);
     return ref;
   }
   if (!baseDir) return ref;
   const file = localFile(ref, baseDir);
   if (!file) {
-    warn(`그림을 찾지 못했습니다: ${ref}`);
+    warn(`${kind}을 찾지 못했습니다: ${ref}`);
     return ref;
   }
   try {
     const mime = MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
-    return `data:${mime};base64,${fs.readFileSync(file).toString('base64')}`;
+    const data = fs.readFileSync(file);
+    if (data.length > BIG_MEDIA) warn(`${kind} 파일이 ${Math.round(data.length / 1048576)}MB라 문서가 그만큼 무거워집니다: ${ref}`);
+    return `data:${mime};base64,${data.toString('base64')}`;
   } catch (e) {
-    warn(`그림을 읽지 못했습니다: ${ref} (${e.message})`);
+    warn(`${kind}을 읽지 못했습니다: ${ref} (${e.message})`);
     return ref;
   }
 }
@@ -118,7 +124,8 @@ export function inlineCssUrls(css, baseDir, warn) {
   });
 }
 
-// 위험 요소를 빼고, 스타일을 모으고, 로컬 그림을 파일 안에 넣는다
+const MEDIA = {audio: '음성', video: '영상', source: true, track: '자막'};
+// 위험 요소를 빼고, 스타일을 모으고, 로컬 그림·음성·영상을 파일 안에 넣는다
 export function sanitize(root, baseDir, warn) {
   const css = [];
   let scripts = 0;
@@ -198,6 +205,12 @@ export function sanitize(root, baseDir, warn) {
       delAttr(n, 'srcset');
       if (src) setAttr(n, 'src', inlineRef(src, baseDir, warn));
       else warn('src가 없는 그림이 있습니다');
+    }
+    // 음성·영상도 그림처럼 문서 안에 담는다. 담지 않으면 파일만 옮겼을 때 소리와 화면이 사라진다
+    if (MEDIA[tag]) {
+      const up = n.parentNode?.tagName, kind = tag === 'source' ? MEDIA[up] : MEDIA[tag];
+      if (kind && hasAttr(n, 'src')) setAttr(n, 'src', inlineRef(attr(n, 'src'), baseDir, warn, kind));
+      if (tag === 'video' && hasAttr(n, 'poster')) setAttr(n, 'poster', inlineRef(attr(n, 'poster'), baseDir, warn));
     }
     return true;
   });

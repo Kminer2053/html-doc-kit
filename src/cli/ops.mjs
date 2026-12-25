@@ -229,7 +229,8 @@ export async function check(file, opts = {}) {
   if (c6.status === 'fail') errors.push(`C6 ${c6.reason}`);
   const inputFor = errors.length ? inputOf(file) : null;
   const fontWarn = (report.missing || []).length ? [`글꼴에 없는 글자 ${report.missing.length}자(${report.missing.slice(0, 10).join('')}${report.missing.length > 10 ? '…' : ''})가 다른 PC에서 다른 글꼴로 보일 수 있습니다. ensure를 실행하면 채웁니다`] : [];
-  return {file, status: errors.length ? 'incomplete' : 'complete', errors, warnings: [...readWarnings, ...fontWarn, ...(c6.warnings || [])], c6, pages: report.pages, version: report.version, ...(inputFor ? {inputFor} : {})};
+  const looseWarn = (report.loose || []).length ? [`파일 안에 담기지 않은 그림·음성·영상 ${report.loose.length}개(${report.loose.slice(0, 3).join(', ')}${report.loose.length > 3 ? ' 등' : ''}). 문서만 옮기면 보이거나 들리지 않습니다`] : [];
+  return {file, status: errors.length ? 'incomplete' : 'complete', errors, warnings: [...readWarnings, ...fontWarn, ...looseWarn, ...(c6.warnings || [])], c6, pages: report.pages, version: report.version, ...(inputFor ? {inputFor} : {})};
 }
 
 export function extract(file, output) {
