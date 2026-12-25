@@ -60,11 +60,11 @@ function screenMd(m, pics, tabs, turn) {
     for (const x of list) {
       if (x.t === 'table') {
         const u = unitOf(x);
-        if (x.title && !x.badges?.length && (!att || ownTitle(att, x))) L.block(`${turn(x)}${M.name}${plain(x.title)}${u ? ` (${u})` : ''}`);
+        if (x.title && !x.badges?.length && (!att || ownTitle(att, x))) L.block(`${turn(x)}${M.name}**${plain(x.title)}**${u ? ` (${u})` : ''}`);
         else if (u) L.block(`${turn(x)}${M.unit}(${u})`);
         tabs.push(x.id);
         L.block(table(x.rows));
-      } else if (x.t === 'fig') L.block(`${turn(x)}${M.name}${plain(x.title)}`, picture(x, pics, tabs));
+      } else if (x.t === 'fig') L.block(`${turn(x)}${M.name}**${plain(x.title)}**`, picture(x, pics, tabs));
       else if (!x.s) continue; // 화면에서 글을 지운 항목
       else if (x.lv === 0) L.block(`※ ${spot(0, padOf(false, 0), '※')}${turn(x)}${safe(x.s)}`);
       else L.add(x.lv - 1, `${spot(x.lv, padOf(false, x.lv), x.lv === 1 ? '○' : '-')}${turn(x)}${safe(x.s)}`);
@@ -173,6 +173,13 @@ const tall = (n) => (p) => p.replace(/(<hh:lineSpacing [^>]*?value=")\d+/g, `$1$
 const hang = (from, by) => (p) => p.replace(/(<hc:intent value=")-?\d+/g, `$1${-by}`).replace(/(<hc:left value=")-?\d+/g, `$1${from}`);
 const thin = (c) => c.replace(' bold="1"', '').replace(/<hh:bold\/>/g, '');
 const bold = (c) => thin(c).replace(/(<hh:charPr [^>]*)>/, '$1 bold="1">').replace(/<hh:offset [^>]*\/>/, '$&<hh:bold/>');
+// 한글이 저장하는 꼴로 맞춘다: 굵게는 <hh:bold/>로만 적고, 밑줄·취소선·외곽선·그림자 칸을 채운다
+const native = (c) => {
+  const has = (k) => c.includes(`<hh:${k}`);
+  const rest = [['underline', 'type="NONE" shape="SOLID" color="#000000"'], ['strikeout', 'shape="NONE" color="#000000"'], ['outline', 'type="NONE"'], ['shadow', 'type="NONE" color="#C0C0C0" offsetX="10" offsetY="10"']];
+  const tail = rest.some(([k]) => has(k)) ? '' : rest.map(([k, v]) => `<hh:${k} ${v}/>`).join('');
+  return c.replace(/(<hh:charPr [^>]*?) bold="1"/, '$1').replace(/\s*<\/hh:charPr>/, `${tail}</hh:charPr>`);
+};
 const line = (side, type, mm, color) => (b) => b.replace(new RegExp(`<hh:${side}Border [^>]*/>`), `<hh:${side}Border type="${type}" width="${mm} mm" color="${color}"/>`);
 const paint = (color) => (b) => b.replace(/faceColor="[^"]*"/, `faceColor="${color}"`);
 const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -332,7 +339,7 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
     s = s.replace(/<hp:tbl (?:(?!<\/hp:tbl>)[\s\S])*?name="__kordoc_h2"[\s\S]*?<\/hp:tbl>/g, (t) => t.replace(/charPrIDRef="(\d+)"/g, (_, id) => `charPrIDRef="${S.char(id, chain(bold, size(V.band * PX)))}"`));
     // 단위 줄은 작게 오른쪽으로, 표·그림 이름은 왼쪽에
     dress(M.unit, chain(right, gap(V.gt * PX, 300), tall(1.5), stick), size(V.un * PX));
-    dress(M.name, chain(left, flat(0), gap(V.gt * PX, 300), tall(1.5), stick), chain(bold, size(V.un * PX)));
+    dress(M.name, chain(left, flat(0), gap(V.gt * PX, 300), tall(1.5), stick), size(V.un * PX));
     dress(M.app, chain(body, gap(V.gs * PX, 0), tall(1.5)), size(V.ap * PX));
     dress(M.app2, chain(body, flat(Math.round(wide('붙임 ') * V.ap * PX)), gap(0, 0), tall(1.5)), size(V.ap * PX));
     dress(M.ah, chain(left, flat(0), gap(0, 14 * PX), tall(1.45), stick, rule('#22384C', 'bottom')), chain(bold, size(1500)));
@@ -382,7 +389,7 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
         .replace(/<hp:cellMargin [^>]*\/>/, `<hp:cellMargin left="450" right="450" top="${pad}" bottom="${pad}"/>`)
         .replace(/<hp:cellSz [^>]*\/>/, `<hp:cellSz width="${at[j]}" height="${h}"/>`)
         .replace(/paraPrIDRef="(\d+)"/g, (_, y) => `paraPrIDRef="${S.para(y, chain(i && long[j] ? left : center, tall(V.lt), hang(0, 0)))}"`)
-        .replace(/charPrIDRef="(\d+)"/g, (_, y) => `charPrIDRef="${S.char(y, chain(!i || (!paper && !j) ? bold : same, size(V.tb * PX)))}"`)).join('')}</hp:tr>`;
+        .replace(/charPrIDRef="(\d+)"/g, (_, y) => `charPrIDRef="${S.char(y, chain(!i || !j ? bold : same, size(V.tb * PX)))}"`)).join('')}</hp:tr>`;
     });
     const first = t.indexOf('<hp:tr>');
     const table_ = (t.slice(0, first) + out.join('') + t.slice(t.lastIndexOf('</hp:tr>') + 8)).replace(/<hp:sz width="\d+"([^>]*?)height="\d+"/, `<hp:sz width="${whole}"$1height="${high}"`).replace(/(<hp:outMargin [^>]*bottom=")\d+/, `$1${Math.round(V.gb * PX) - 100}`);
@@ -477,7 +484,7 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
   out.file('mimetype', await zip.file('mimetype').async('string'), {compression: 'STORE'});
   for (const f of Object.values(zip.files)) {
     if (f.dir || f.name === 'mimetype') continue;
-    let body = f.name === 'Contents/header.xml' ? S.text : f.name === 'Contents/section0.xml' ? s : await f.async('uint8array');
+    let body = f.name === 'Contents/header.xml' ? S.text.replace(/<hh:charPr [\s\S]*?<\/hh:charPr>/g, native) : f.name === 'Contents/section0.xml' ? s : await f.async('uint8array');
     if (f.name === 'Preview/PrvText.txt') body = free((await f.async('string')).replace(/(\S+\s*)?㉾자리\d+,([^㉾]*)㉾/g, '$2 '), false).replace(MARKS, '');
     out.file(f.name, body, {createFolders: false});
   }
