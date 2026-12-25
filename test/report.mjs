@@ -309,10 +309,13 @@ for (const [a, b] of [['378억 7천만 원', '삼백칠십팔억 칠천만 원']
   fs.mkdirSync(proj);
   const env = {...process.env, DOC_KIT_HOME: path.join(HK, 'home'), DOC_KIT_NO_UPDATE: '1'};
   const hook = (event, input) => spawnSync('node', [CLI, 'hook', 'claude', event], {encoding: 'utf-8', env, input: JSON.stringify(input)}).stdout;
+  // 훅은 1.5초 앞에 바뀐 파일까지 살핀다. 앞 시험의 파일이 섞이지 않게 폴더를 따로 쓴다
   const turn = (id, from) => {
-    const sid = {session_id: id, cwd: proj};
+    const own = path.join(proj, id);
+    fs.mkdirSync(own);
+    const sid = {session_id: id, cwd: own};
     hook('prompt', {...sid, prompt: '정년 연장 의사결정 보고서를 HTML로 만들어줘'});
-    const f = path.join(proj, `${id}.html`);
+    const f = path.join(own, `${id}.html`);
     fs.copyFileSync(at(from), f);
     hook('post', {...sid, tool_name: 'Bash', tool_input: {command: `node doc-kit.mjs build ${id}.md -o "${f}"`}});
     return JSON.parse(hook('stop', sid) || '{}');
@@ -694,18 +697,19 @@ try {
     const kinds = (re) => [...new Set([...head.matchAll(re)].map((x) => x[1]))].join('|');
     check(`${file} ${name} 한글 파일은 글꼴 하나, 장평 95%, 자간 0이다`, kinds(/<hh:font [^>]*face="([^"]+)"/g) === '함초롬돋움' && kinds(/<hh:ratio ([^>]*)\/>/g) === 'hangul="95" latin="95" hanja="92" japanese="95" other="95" symbol="95" user="95"' && /^(\w+="0" ?)+$/.test(kinds(/<hh:spacing ([^>]*)\/>/g)) && !/useFontSpace="0"/.test(head) && !/<hp:nbSpace/.test(xml), [kinds(/<hh:font [^>]*face="([^"]+)"/g), kinds(/<hh:ratio ([^>]*)\/>/g)]);
     // 문단마다 글자의 굵기를 화면과 견준다. 글머리 기호와 빈칸, 한글 파일에 없는 목차의 쪽 번호는 뺀다
-    const key = (t) => t.replace(/^[□○-]\s/, '');
+    const key = (cs) => (/[□○※-]/.test(cs[0]?.[0]) ? cs.slice(1) : cs);
     const heavy = Object.fromEntries([...head.matchAll(/<hh:charPr id="(\d+)"[\s\S]*?<\/hh:charPr>/g)].map((x) => [x[1], x[0].includes('<hh:bold/>') ? '1' : '0']));
     const inFile = {};
     for (const [, p] of xml.matchAll(/<hp:p [^>]*>((?:(?!<hp:p |<\/hp:p>)[\s\S])*)<\/hp:p>/g)) {
       const cs = [...p.matchAll(/<hp:run charPrIDRef="(\d+)"[^>]*>((?:(?!<\/hp:run>)[\s\S])*)<\/hp:run>/g)].flatMap(([, id, r]) => [...[...r.matchAll(/<hp:t>([^<]*)/g)].map((x) => x[1]).join('').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')].map((c) => [c, heavy[id]]));
-      const cut = cs.map(([c]) => c).join('').length - key(cs.map(([c]) => c).join('')).length;
-      const seen = cs.slice(cut).filter(([c]) => c.trim());
+      const seen = key(cs.filter(([c]) => c.trim()));
       if (seen.length) (inFile[seen.map(([c]) => c).join('')] ??= []).push(seen.map(([, b]) => b).join(''));
     }
-    const onPage = await js(`$('#r-v-${v}').click();await w(200);const o={};for(const d of $$('.dk-page[data-dk-view=${v}] .r-doc')){const by=new Map(),tw=document.createTreeWalker(d,4);for(let n;n=tw.nextNode();){const e=n.parentElement;if(e.closest('svg,button,.r-toc em'))continue;const b=e.closest('th,td,p,h1,h2,h3,li,figcaption,.r-un')||e;const g=+getComputedStyle(e).fontWeight>=600?'1':'0';const s=[...n.data].filter(c=>c.trim());by.set(b,(by.get(b)||[]).concat(s.map(c=>[c,g])))}for(const s of by.values())if(s.length)(o[s.map(x=>x[0]).join('')]??=[]).push(s.map(x=>x[1]).join(''))}return o`);
+    const onPage = await js(`$('#r-v-${v}').click();await w(200);const o={};for(const d of $$('.dk-page[data-dk-view=${v}] .r-doc')){const by=new Map(),tw=document.createTreeWalker(d,4);for(let n;n=tw.nextNode();){const e=n.parentElement;if(e.closest('svg,button,.r-toc em'))continue;const b=e.closest('.r-band>*,.r-ah>*,.r-un,.r-by,.r-sum,th,td,p,h1,h2,h3,li,figcaption')||e;const g=+getComputedStyle(e).fontWeight>=600?'1':'0';const s=[...n.data].filter(c=>c.trim());by.set(b,(by.get(b)||[]).concat(s.map(c=>[c,g])))}for(let s of by.values())if((s=/[□○※-]/.test(s[0]?.[0])?s.slice(1):s).length)(o[s.map(x=>x[0]).join('')]??=[]).push(s.map(x=>x[1]).join(''))}return o`);
     const both = Object.keys(inFile).filter((k) => onPage[k]);
     const off = both.filter((k) => [...new Set(inFile[k])].sort().join() !== [...new Set(onPage[k])].sort().join());
+    const alien = Object.keys(inFile).filter((k) => !onPage[k]);
+    check(`${file} ${name} 한글 파일의 문단 글이 모두 화면에 있다(기호가 두 번 찍히거나 빠지지 않는다)`, !alien.length, alien);
     check(`${file} ${name} 한글 파일의 굵은 글씨가 화면과 글자마다 같다`, both.length >= (file === 'one' ? 35 : 70) && !off.length, [both.length, off.map((k) => [k, inFile[k], onPage[k]])]);
     if (v === 'paper') check(`${file} 서면형 한글 파일도 붙임과 끝 앞을 두 칸 띄운다`, /붙임  \S/.test(text) && /1부\.  끝\./.test(text), /붙임.{0,80}/.exec(text)?.[0]);
     if (v === 'paper') {

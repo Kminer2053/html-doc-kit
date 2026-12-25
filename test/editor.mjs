@@ -272,7 +272,9 @@ await scenario('내려받기 저장', '#15', async () => {
   fs.mkdirSync(dl);
   await b.send('Browser.setDownloadBehavior', {behavior: 'allow', downloadPath: dl});
   await b.ev(`window.showSaveFilePicker=undefined;document.querySelector('#dk-save').click();1`);
-  for (let i = 0; i < 60 && !fs.readdirSync(dl).some((f) => f.endsWith('.html')); i++) await sleep(100);
+  // 크롬은 다 받은 파일을 만든 뒤 임시 파일(.crdownload)을 지우므로, 둘 다 끝날 때까지 기다린다
+  const settled = (names) => names.some((f) => f.endsWith('.html')) && !names.some((f) => f.endsWith('.crdownload'));
+  for (let i = 0; i < 60 && !settled(fs.readdirSync(dl)); i++) await sleep(100);
   const got = fs.readdirSync(dl);
   check('내려받기로 저장', got.length === 1 && got[0] === 'work.html', got.join(','));
   check('내려받음 표시', (await status()).startsWith('내려받음'), await status());
