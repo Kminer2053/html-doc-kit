@@ -1,5 +1,5 @@
 // A4 복구, A5 왕복, A6 오작동 없음. 망가진 입력을 ensure에 넣어 check 통과와 본문 보존을 본다
-import {execFileSync, spawnSync} from 'node:child_process';
+import {execFileSync, spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -218,6 +218,27 @@ ok('1.3.0 알림 상자는 한국어 제목의 상자로', gfm.status === 0 && g
 ok('1.3.0 각주는 위 첨자와 각주 목록으로', gfmBody.includes('data-footnote-ref') && gfmBody.includes('class="footnotes"') && !gfmBody.includes('[^1]'), gfmBody.slice(-600));
 ok('1.3.0 할 일 목록 체크 상자', (gfmBody.match(/type="checkbox"/g) || []).length === 2);
 ok('1.3.0 그 파일이 check 통과', run('check', ef('gfm.html'), '--no-browser').status === 0);
+// 1.9.0: 본문에 직접 쓴 HTML 안의 빈 줄. 마크다운 규칙대로면 그래프가 빈 줄에서 끊기고, 들여 쓴 표와 카드가 코드로 바뀐다
+{
+  const body = [
+    '# 표본', '',
+    '<svg viewBox="0 0 400 120" width="400" height="120">', '  <text x="0" y="30">첫 줄</text>', '  <rect x="80" y="14" width="200" height="22"/>', '', '  <text x="0" y="80">둘째 줄</text>', '  <rect x="80" y="64" width="120" height="22"/>', '</svg>', '',
+    '그래프 아래 **굵은 글**입니다.', '',
+    '<div class="grid">', '', '    <div class="card">카드 하나</div>', '', '    <div class="card">카드 둘</div>', '', '</div>', '',
+    '<table>', '  <tr>', '', '    <td>', '', '**칸 안의 굵은 글**', '', '    </td>', '  </tr>', '</table>', '',
+    '문장 속 `<svg>` 표기는 글입니다.', '', '    들여 쓴 <b>코드</b>', '', '```html', '<svg>', '', '<text>보기</text>', '</svg>', '```', '',
+  ].join('\n');
+  for (const [name, text] of [['LF', body], ['CRLF', body.replaceAll('\n', '\r\n')]]) {
+    fs.writeFileSync(ef('svgblank.md'), text);
+    const r = run('build', ef('svgblank.md'), '-o', ef('svgblank.html'), '--no-browser');
+    const html = fs.readFileSync(ef('svgblank.html'), 'utf-8');
+    const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+    const svg = /<svg viewBox="0 0 400 120"[\s\S]*?<\/svg>/.exec(main)?.[0] || '';
+    ok(`1.9.0 빈 줄이 든 그래프가 끊기지 않음(${name})`, r.status === 0 && (svg.match(/<rect/g) || []).length === 2 && (svg.match(/<text/g) || []).length === 2 && !/<p\b/.test(svg), (svg || r.stdout + r.stderr).slice(0, 300));
+    ok(`1.9.0 빈 줄로 띄운 카드와 표가 코드로 바뀌지 않음(${name})`, (main.match(/<div class="card"/g) || []).length === 2 && /<td>\s*<p>\s*<strong[^>]*>[^<]*칸 안의 굵은 글/.test(main.replace(/<span[^>]*>|<\/span>/g, '')) && /<strong[^>]*>굵은 글/.test(main), /<div class="grid"[\s\S]{0,200}/.exec(main)?.[0]);
+    ok(`1.9.0 진짜 코드와 문장 속 태그는 글로 남음(${name})`, (main.match(/<pre\b/g) || []).length === 2 && main.includes('&lt;svg&gt;</code> 표기') && main.includes('&lt;text&gt;보기&lt;/text&gt;'), main.slice(-250));
+  }
+}
 fs.writeFileSync(ef('deck.md'), '---\ntype: slide\n---\n# 장표\n\n---\n# 둘째\n');
 run('build', ef('deck.md'), '-o', ef('deck.html'));
 ok('15·51 type: slide를 적으면 장표', fs.readFileSync(ef('deck.html'), 'utf-8').includes('data-dk-size="slide"'));
@@ -533,6 +554,17 @@ ok('53 ensure가 복구', run('ensure', ef('kitform.html')).status === 0 && run(
   const secs = (Date.now() - t0) / 1000;
   ok('2·17 check가 타이머를 기다리지 않음', r.status === 0 && JSON.parse(r.stdout).c6.status === 'pass' && secs < 25, `${secs.toFixed(1)}초`);
 }
+// 1.9.0: 그림이 커서 저장본이 4MB를 넘는 문서. Node 24.15의 WebSocket은 그만한 답을 한 번에 받으면 연결을 끊어, 매번 미완성이 됐다
+{
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><!--${'큰 그림 '.repeat(500000)}--><rect width="40" height="40" fill="#0a5"/></svg>`;
+  const f = ef('big.html');
+  fs.writeFileSync(f, plain('', `<h1>${WORD} 😀</h1><p>큰 그림</p><img alt="큰 그림" src="data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}">`));
+  const e = run('ensure', f, '--json');
+  const c = run('check', f, '--json');
+  ok('1.9.0 저장본이 4MB를 넘는 문서도 브라우저 시험을 끝냄', e.status === 0 && c.status === 0 && fs.statSync(f).size > 7e6 && JSON.parse(c.stdout).c6.status === 'pass' && !c.stdout.includes('읽지 못'), `${fs.statSync(f).size} ${(e.stdout + e.stderr).slice(0, 300)} ${c.stdout.slice(0, 300)}`);
+  const src = fs.readFileSync(path.resolve(here, '../src/cli/browser.mjs'), 'utf-8');
+  ok('1.9.0 저장본은 나눠 받는다', !/\.ev\(`dkKit\.cleanHtml\(\)`\)/.test(src) && src.includes('evText(`dkKit.cleanHtml()`)'));
+}
 // 11·14: 쪽 아래로 넘치면 경고만 하고, 스타일을 버리지 않으며, 완성이다
 const paras = (n) => Array.from({length: n}, (_, i) => `문단 ${i} 내용입니다.`).join('\n\n');
 for (const [name, type, n] of [['a4 문단 400개', 'a4', 400], ['a4 문단 60개', 'a4', 60], ['slide 문단 120개', 'slide', 120]]) {
@@ -584,7 +616,8 @@ for (const [name, css, html] of [
   if (win) console.log('SKIP 42 준비 시간 초과 / 9 띄운 뒤 브라우저가 죽으면 / 9 브라우저를 못 띄우면: sh 가짜 브라우저를 Windows에서 못 띄움');
   const chrome = findChrome();
   const wrapper = ef('chrome-dies.sh');
-  fs.writeFileSync(wrapper, `#!/bin/sh\n"${chrome}" "$@" &\np=$!\nsleep 2\nkill -9 $p\n`, {mode: 0o755});
+  // 뜨는 데 걸리는 시간은 그때그때 다르므로, 브라우저가 준비된 뒤부터 2초를 센다
+  fs.writeFileSync(wrapper, `#!/bin/sh\nfor a in "$@"; do case "$a" in --user-data-dir=*) d="\${a#*=}";; esac; done\n"${chrome}" "$@" &\np=$!\ni=0\nwhile [ ! -s "$d/DevToolsActivePort" ] && [ $i -lt 140 ]; do sleep 0.1; i=$((i+1)); done\nsleep 2\nkill -9 $p\n`, {mode: 0o755});
   // 스크립트가 꺼진 브라우저에서는 준비 표시가 서지 않는다. 미실행으로 알리고 스타일을 둔다
   const noScript = ef('chrome-noscript.sh');
   fs.writeFileSync(noScript, `#!/bin/sh\nexec "${chrome}" --blink-settings=scriptEnabled=false "$@"\n`, {mode: 0o755});
@@ -859,6 +892,11 @@ ok('묻기: 이미 물은 파일은 다시 묻지 않음', !stc.stdout.includes(
   ok('묻기: Codex도 decision:block으로 물음', /"decision":"block"/.test(cx.out) && cx.out.includes('timer.html'), cx.out);
   const cu = turn('cursor', 'if', '퀴즈 페이지 만들어줘', 'quiz.html');
   ok('묻기: Cursor는 followup_message로 물음', cu.out.includes('followup_message') && cu.out.includes('quiz.html') && cu.out.includes('묻고') && !cu.out.includes('calc.html'), cu.out);
+  ok('묻기: 만든 파일과 쓰는 법을 먼저 적고 끝에 묻게 함', /만든 파일과 쓰는 법을 먼저/.test(game.out) && !/이번 응답을 끝내세요/.test(game.out), game.out);
+  const {spareIn} = await import('../src/cli/hook.mjs');
+  const away = path.parse(os.homedir()).root === path.parse(os.tmpdir()).root ? os.homedir() : path.parse(os.homedir()).root;
+  const tmpFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'doc-kit-spare-')), 't.html');
+  ok('시험 사본: 작업 폴더 밖 임시 폴더의 파일만 사본으로 봄', spareIn(away)(tmpFile) && !spareIn(path.dirname(tmpFile))(tmpFile) && !spareIn(away)(path.join(away, 'a.html')), [away, tmpFile].join(' '));
 
   // 1.8.1: 고정 크기 쪽(A4)에서 내용이 넘치면 끝날 때 한 번 모델에게 돌려보내 쪽을 나누게 한다
   const tall = `<!doctype html><html><head><title>넘침</title><meta name="doc-type" content="a4"></head><body><section data-page><h1>${WORD}</h1>${Array.from({length: 70}, (_, i) => `<p>${WORD} 문단 ${i + 1}</p>`).join('')}</section></body></html>`;
@@ -943,6 +981,31 @@ fs.writeFileSync(path.join(ih, '.cursor/hooks.json'), JSON.stringify({version: 1
   fs.writeFileSync(at('.claude', 'settings.json'), good);
   const u3 = run('uninstall', '--home', bh);
   ok('깨진 설정: 키트 훅이 남아 있으면 실행 파일을 두고 알리며, 고친 뒤 다시 제거하면 모두 지워짐', u2.status === 1 && u2.stderr.includes('키트 훅이 남아 있습니다') && kept && !fs.existsSync(at('.cursor', 'hooks.json')) && u3.status === 0 && !files().includes('doc-kit.mjs'), u2.stdout + u2.stderr + files());
+}
+// 줄바꿈: Windows에서 만든 설정과 지침(CRLF)은 CRLF로, LF는 LF로 쓴다. 제거하면 처음과 바이트까지 같다
+for (const [name, eol] of [['CRLF', '\r\n'], ['LF', '\n']]) {
+  const eh = path.join(OUT, `eol-${name}`);
+  fs.rmSync(eh, {recursive: true, force: true});
+  const json = (v) => `${JSON.stringify(v, null, 2)}\n`.replace(/\n/g, eol);
+  const mine = {
+    '.claude/settings.json': json({theme: 'dark', hooks: {Stop: [{hooks: [{type: 'command', command: 'mine'}]}]}}),
+    '.claude/CLAUDE.md': `# 내 지침${eol}${eol}- 둘째 줄${eol}`,
+    '.codex/hooks.json': json({hooks: {Stop: [{hooks: [{type: 'command', command: 'mine'}]}]}}),
+    '.codex/AGENTS.md': `# 내 지침${eol}`,
+    '.cursor/hooks.json': json({version: 1, hooks: {stop: [{command: 'mine'}]}}),
+  };
+  const read = (f) => fs.readFileSync(path.join(eh, f), 'utf-8');
+  for (const [f, text] of Object.entries(mine)) {
+    fs.mkdirSync(path.dirname(path.join(eh, f)), {recursive: true});
+    fs.writeFileSync(path.join(eh, f), text);
+  }
+  run('install', '--home', eh);
+  const first = Object.keys(mine).map(read);
+  run('install', '--home', eh);
+  const other = eol === '\n' ? /\r/ : /(?<!\r)\n/;
+  ok(`설치: ${name} 파일의 줄바꿈을 지키고, 다시 깔아도 그대로`, Object.keys(mine).every((f, i) => read(f) !== mine[f] && !other.test(read(f)) && read(f) === first[i]), Object.keys(mine).filter((f) => other.test(read(f))).join());
+  run('uninstall', '--home', eh);
+  ok(`제거: ${name} 파일이 처음과 바이트까지 같음`, Object.keys(mine).every((f) => read(f) === mine[f]), Object.keys(mine).filter((f) => read(f) !== mine[f]).join());
 }
 ok('설치', run('install', '--home', ih).status === 0);
 run('install', '--home', ih);
@@ -1069,6 +1132,23 @@ ok('제거: 기존 설정만 남음', cl2.theme === 'dark' && JSON.stringify(cl2
       if (r.status !== 0 || r.stderr.includes('Error')) bad.push(`${text} ${agent} ${event} ${r.status} ${r.stderr.slice(0, 80)}`);
     }
     ok('훅: 비었거나 객체가 아닌 입력에도 종료 코드 0', !bad.length, bad.join('\n'));
+  }
+
+  // 1.9.0: 도구 여러 개가 함께 끝나면 훅도 함께 돈다. 저마다 기록을 고쳐 쓰면 나중 것이 앞의 것을 지웠다
+  {
+    const s = session();
+    s.prompt();
+    const id = {session_id: `s${n}`, cwd: s.dir};
+    const files = Array.from({length: 12}, (_, i) => s.put(`함께${i}.html`));
+    await Promise.all(files.map((f) => new Promise((done) => {
+      const p = spawn('node', [CLI, 'hook', 'claude', 'post'], {env: fast, stdio: ['pipe', 'ignore', 'ignore']});
+      p.on('close', done);
+      p.stdin.end(JSON.stringify({...id, tool_name: 'Write', tool_input: {file_path: f}}));
+    })));
+    const dir = path.join(hhome, '.doc-kit', 'state');
+    const saved = fs.readdirSync(dir).filter((x) => x.endsWith('.json')).map((x) => JSON.parse(fs.readFileSync(path.join(dir, x), 'utf-8'))).find((x) => x.cwd === s.dir);
+    const left = fs.readdirSync(dir).filter((x) => !x.endsWith('.json'));
+    ok('훅: 함께 끝난 도구 12개의 기록이 하나도 빠지지 않음', files.every((f) => saved?.paths.includes(f)) && !left.length, `${saved?.paths.length} ${left}`);
   }
 
   // 1: 끝날 때 훅이 돌지 못한 턴의 파일을 다음 끝날 때 복구한다

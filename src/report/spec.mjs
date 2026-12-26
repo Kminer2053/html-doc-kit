@@ -27,7 +27,9 @@ export const noTags = (s) => String(s ?? '').replace(/<br\s*\/?>/gi, ' ').replac
 // 서면형의 항목 기호: 1. → 가. → 1) → 가). 같은 묶음에 하나뿐인 항목에는 붙이지 않는다
 const GA = '가나다라마바사아자차카타파하거너더러머버서어저처커터퍼허'; // 하 다음은 거(행정업무운영규정 시행규칙)
 export const mark = (depth, i) => [`${i + 1}.`, `${GA[i] || i + 1}.`, `${i + 1})`, `${GA[i] || i + 1})`][depth];
-export function signs(items, depth, asList) {
+// 표 이름 옆의 괄호: (2026년 11월, 단위: 개소)
+export const tableNote = (x) => [x.base, x.unit && (/^\s*단위/.test(x.unit) ? x.unit : `단위: ${x.unit}`)].filter(Boolean).join(', ');
+export function signs(items, depth) {
   const ones = items.filter((x) => x.t === 'item' && x.lv === 1).length;
   let a = 0;
   let b = 0;
@@ -35,7 +37,7 @@ export function signs(items, depth, asList) {
     if (x.t !== 'item' || !x.lv) return '';
     if (x.lv === 1) {
       b = 0;
-      return ones > 1 || asList ? mark(depth, a++) : '';
+      return ones > 1 ? mark(depth, a++) : '';
     }
     let k = i;
     while (k && items[k].lv !== 1) k--;

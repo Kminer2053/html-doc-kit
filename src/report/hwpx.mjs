@@ -2,7 +2,7 @@
 // 글과 표의 뼈대는 kordoc이 만들고, 화면과 다르게 나오는 곳만 뒤에서 고친다
 import {markdownToHwpx} from 'kordoc';
 import JSZip from 'jszip';
-import {decisionSign, decisionText, MARGIN, noTags, ownTitle, padOf, ROMAN, shortDate, signs, valuesOf, wordy} from './spec.mjs';
+import {decisionSign, decisionText, MARGIN, noTags, ownTitle, padOf, ROMAN, shortDate, signs, tableNote, valuesOf, wordy} from './spec.mjs';
 import {HWP_FACE, HWP_RATIO, wide} from './face.mjs';
 
 const PARA = /<hp:p (?:(?!<\/?hp:p[ >])[\s\S])*<\/hp:p>/g; // 안에 다른 문단이 없는 문단
@@ -10,7 +10,7 @@ const PARA = /<hp:p (?:(?!<\/?hp:p[ >])[\s\S])*<\/hp:p>/g; // 안에 다른 문�
 // 여는 글자만 두면 표시 바로 뒤에 온 '장부에', '절차를' 같은 글이 다른 표시로 읽히고, 보이는 기호를 쓰면 원고의 같은 기호와 섞인다
 const [ON, OFF] = ['\ue030', '\ue031'];
 const mark = (name) => ON + name + OFF;
-const M = {att: mark('붙임쪽'), band: mark('장'), unit: mark('단위'), name: mark('이름'), cap: mark('표제'), toc: mark('차례'), toc1: mark('목차'), toc2: mark('차절'), toc3: mark('차붙'), toc4: mark('차첫붙'), sec: mark('절'), end: mark('매듭'), turn: mark('새쪽'), day: mark('표지날'), org: mark('표지처'), org2: mark('둘째처'), far: mark('오른끝'), sub: mark('표지부'), blank: mark('빈줄'), dec: mark('결정'), sum: mark('요약'), by: mark('부서'), lead: mark('첫글'), app: mark('붙임줄'), app2: mark('붙임뒤'), ah: mark('붙임이름'), tocf: mark('차첫'), ul: mark('밑줄')};
+const M = {att: mark('붙임쪽'), band: mark('장'), unit: mark('단위'), name: mark('이름'), cap: mark('표제'), toc: mark('차례'), toc1: mark('목차'), toc2: mark('차절'), toc3: mark('차붙'), toc4: mark('차첫붙'), sec: mark('절'), end: mark('매듭'), turn: mark('새쪽'), long: mark('긴표'), day: mark('표지날'), org: mark('표지처'), org2: mark('둘째처'), far: mark('오른끝'), sub: mark('표지부'), blank: mark('빈줄'), dec: mark('결정'), sum: mark('요약'), by: mark('부서'), lead: mark('첫글'), app: mark('붙임줄'), app2: mark('붙임뒤'), ah: mark('붙임이름'), tocf: mark('차첫'), ul: mark('밑줄')};
 // 이 문단의 종류(0 주석, 1·2 항목, 3 절 제목, 4 장 바로 아래 절 제목), 글이 시작하는 자리(px), 붙일 기호.
 // kordoc이 센 번호는 표 뒤에서 처음부터 다시 시작하고 들여쓰기도 화면과 달라서 쓰지 않는다
 const SPOT = /\ue030자리(\d)(\d+),([^\ue031]*)\ue031/;
@@ -35,7 +35,6 @@ const picture = (x, pics, tabs) => {
   tabs.push(null);
   return table(x.rows?.length ? x.rows : [[plain(x.title)]]);
 };
-const unitOf = (x) => [x.base, x.unit].filter(Boolean).map(plain).join(', ');
 
 // 항목은 이어진 목록으로 묶고, 표·그림·주석이 나오면 끊는다
 function listing(out, each) {
@@ -63,8 +62,8 @@ function screenMd(m, pics, tabs, turn) {
     const L = listing(out);
     for (const x of list) {
       if (x.t === 'table') {
-        const u = unitOf(x);
-        if (x.title && !x.badges?.length && (!att || ownTitle(att, x))) L.block(`${turn(x)}${M.name}**${plain(x.title)}**${u ? ` ${M.far}(${u})` : ''}`);
+        const u = plain(tableNote(x));
+        if (x.title && (!att || ownTitle(att, x))) L.block(`${turn(x)}${M.name}**${plain(x.title)}**${u ? ` ${M.far}(${u})` : ''}`);
         else if (u) L.block(`${turn(x)}${M.unit}(${u})`);
         tabs.push(x.id);
         L.block(table(x.rows));
@@ -99,13 +98,13 @@ function paperMd(m, pics, tabs, turn, deep) {
   let tn = 0;
   let fn = 0;
   // deep: 항목이 `1.`에서 시작하는지(붙임, 절 제목이 없는 글) `가.`에서 시작하는지
-  const items = (every, deep, keepOne) => {
+  const items = (every, deep) => {
     const L = listing(out);
     const list = every.filter((x) => x.t !== 'item' || x.w);
-    const sign = signs(list, deep ? 0 : 1, keepOne);
+    const sign = signs(list, deep ? 0 : 1);
     list.forEach((x, i) => {
       if (x.t === 'table') {
-        const u = unitOf(x);
+        const u = plain(tableNote(x));
         tabs.push(x.id);
         return L.block(`${turn(x)}${M.cap}**표 ${++tn}.${x.title ? ` ${plain(x.title)}` : ''}**${u ? ` (${u})` : ''}`, table(x.rows));
       }
@@ -130,7 +129,7 @@ function paperMd(m, pics, tabs, turn, deep) {
   if (!m.atts.length) out.push(`${M.app}끝.`);
   m.atts.forEach((a, i) => {
     out.push(`${M.att}${M.band}붙임${many ? ` ${i + 1}` : ''} ${GAP}${plain(a.title)}`);
-    items(a.items, true, true);
+    items(a.items, true);
   });
   return out.join('\n\n');
 }
@@ -221,11 +220,11 @@ const fresh = (p) => p.replace('<hp:p ', '<hp:p pageBreak="1" ');
 
 const PX = 75; // 1px은 75HWPUNIT
 
-// look: 지금 화면의 모양. starts는 새 쪽을 여는 장, 절, 항목의 이름표, vars는 글자 크기와 간격(px), cols는 표의 열 폭(%), cells는 줄인 칸 여백(px), deep은 목차에 절까지 적었는지
+// look: 지금 화면의 모양. starts는 새 쪽을 여는 장, 절, 항목의 이름표, vars는 글자 크기와 간격(px), cols는 표의 열 폭(%), cells는 줄인 칸 여백(px), cuts는 표가 쪽마다 끊긴 줄, deep은 목차에 절까지 적었는지
 export async function make(m, view = 'screen', pics = {}, look = {}) {
   const paper = view === 'paper';
   const full = m.form === 'full';
-  const {starts = [], cols = {}, cells: tight = {}} = look;
+  const {starts = [], cols = {}, cells: tight = {}, cuts = {}} = look;
   const V = {...valuesOf(paper, full), ...look.vars};
   const tabs = [];
   const images = Object.fromEntries(Object.entries(pics).map(([k, v]) => [`fig:${k}`, v]));
@@ -441,6 +440,7 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
     const at = share.map((x) => Math.round((x * whole) / 100));
     at[n - 1] = whole - at.slice(0, -1).reduce((x, y) => x + y, 0);
     let high = 0;
+    let tallest = 0;
     // 글이 긴 열은 화면처럼 왼쪽에 맞춘다
     const said = rows.map((r) => r.match(/<hp:tc [\s\S]*?<\/hp:tc>/g).map((x) => free(x.replace(/<[^>]+>/g, ''), false).trim()));
     const long = at.map((_, j) => wordy(said.slice(1).map((r) => r[j])));
@@ -448,8 +448,10 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
       const cells = r.match(/<hp:tc [\s\S]*?<\/hp:tc>/g);
       // 칸마다 몇 줄이 되는지 어절 단위로 세어 줄 높이를 잡는다
       const lines = Math.max(...cells.map((x, j) => linesOf(x, (at[j] - 12 * PX) / (V.tb * PX))));
-      const h = Math.round((lines * V.tb * V.lt + 1) * PX + pad * 2); // 1px은 줄 사이의 선
+      // 1px은 줄 사이의 선. 한글의 종이는 화면의 쪽보다 0.5mm 높다. 표가 끊긴 줄을 그만큼 높여, 화면에서 넘어간 다음 줄이 앞쪽에 들지 않게 한다
+      const h = Math.round((lines * V.tb * V.lt + 1) * PX + pad * 2 + (cuts[id]?.slice(0, -1).includes(i) ? mm(0.5) : 0));
       high += h;
+      tallest = Math.max(tallest, h);
       return `<hp:tr>${cells.map((x, j) => x
         .replace(/borderFillIDRef="(\d+)"/, (y, id) => (i && !j && !paper ? `borderFillIDRef="${S.edge(id, (b) => b.replace('</hh:borderFill>', '<hc:fillBrush><hc:winBrush faceColor="#F2F2F2" hatchColor="#000000" alpha="0"/></hc:fillBrush></hh:borderFill>'))}"` : y))
         .replace('hasMargin="0"', 'hasMargin="1"')
@@ -459,9 +461,10 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
         .replace(/charPrIDRef="(\d+)"/g, (_, y) => `charPrIDRef="${S.char(y, chain(!i || !j ? bold : same, size(V.tb * PX)))}"`)).join('')}</hp:tr>`;
     });
     const first = t.indexOf('<hp:tr>');
-    const table_ = (t.slice(0, first) + out.join('') + t.slice(t.lastIndexOf('</hp:tr>') + 8)).replace(/<hp:sz width="\d+"([^>]*?)height="\d+"/, `<hp:sz width="${whole}"$1height="${high}"`).replace(/(<hp:outMargin [^>]*bottom=")\d+/, `$1${Math.round(V.gb * PX) - 100}`);
-    // 표 아래 간격은 표의 바깥 여백으로 둔다. 표가 매달린 빈 줄은 1포인트로 줄인다
-    return `${a}${S.para(pid, chain(gap(0, 0), tall(1)))}${b}${S.char(cid, size(100))}${c}${table_}`;
+    // 표는 줄 사이에서만 나뉜다(TABLE). 줄 하나가 한 쪽보다 길 때만 칸 안에서도 나뉘게 한다(CELL)
+    const table_ = (t.slice(0, first) + out.join('') + t.slice(t.lastIndexOf('</hp:tr>') + 8)).replace('pageBreak="CELL"', tallest > mm(297 - mt - mb) ? 'pageBreak="CELL"' : 'pageBreak="TABLE"').replace(/<hp:sz width="\d+"([^>]*?)height="\d+"/, `<hp:sz width="${whole}"$1height="${high}"`).replace(/(<hp:outMargin [^>]*bottom=")\d+/, '$10');
+    // 표가 매달린 빈 줄은 1포인트로 줄인다. 표 아래 간격은 뒤에 이어지는 것을 보고 맨 끝에서 준다
+    return `${a}${S.para(pid, chain(gap(0, 0), tall(1)))}${b}${S.char(cid, size(100))}${c}${table_}${cuts[id]?.length > 1 ? M.long : ''}`;
   });
   if (full) {
     const mid = chain(center, flat(0));
@@ -524,7 +527,7 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
     while (!cut(was[z])) z++;
     if (was.slice(i, z).reduce((a, x) => a + rise(x), 0) < page * 0.25) for (let k = i; k < z - 1; k++) flow[k] = repara(flow[k], stick);
   });
-  flow.forEach((p, i) => (flow[i] = (p.includes(M.turn) ? fresh(p).replace(M.turn, '') : p).replace(M.sec, '').replace(M.end, '').replace(M.ul, '')));
+  flow.forEach((p, i) => (flow[i] = (p.includes(M.turn) ? fresh(p).replace(M.turn, '') : p).replace(M.sec, '').replace(M.end, '').replace(M.ul, '').replace(M.long, '')));
   const day = flow.findIndex((p) => p.startsWith('<hp:p pageBreak')); // 풀버전은 목차까지 따로 짠다
   flow.forEach((_, i) => {
     if (full && i <= day) return;
@@ -545,7 +548,10 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
     if (!kind && flow[i].includes('<hp:tbl ')) flow[i + 1] = repara(next, above(upOf(next) + half(next))); // 제목 띠와 요약 상자 아래
     if (!kind) return;
     const room = Math.max((kind === 'band' ? (flow[i].includes(M.ah) ? 14 : 6) : V.gb) * PX, upOf(next)) + half(next);
-    if (kind === 'table') flow[i] = outer(flow[i], room - 100);
+    // 표 아래 간격은 표의 바깥 여백으로 둔다. 다만 한글은 표가 나뉘는 쪽마다 그 여백을 비워 화면보다 한 줄 먼저 넘긴다.
+    // 두 쪽에 걸친 표는 여백을 두지 않고, 아래에 그만큼 높은 빈 줄을 넣는다(다음 문단의 위 간격은 표 바로 아래에서만 사라진다)
+    if (kind === 'table' && was[i].includes(M.long)) flow[i] += `<hp:p paraPrIDRef="${ref(flow[i], 'para')}" styleIDRef="0"><hp:run charPrIDRef="${S.char(ref(flow[i], 'char'), size(Math.max(100, room - upOf(next))))}"/></hp:p>`;
+    else if (kind === 'table') flow[i] = outer(flow[i], room - 100);
     else flow[i] = kind === 'band' ? outer(flow[i], 0) : repara(flow[i], chain(gap(0, 0), tall(1)));
     flow[i + 1] = repara(next, above(kind === 'table' ? 0 : room));
   });

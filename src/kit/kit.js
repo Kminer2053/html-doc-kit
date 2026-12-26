@@ -703,8 +703,9 @@
     const parts = [];
     const others = editing ? overBy.map((v, i) => (v > 0 && i !== index && inView(i) ? pageNo(i) : 0)).filter(Boolean) : [];
     const more = ext.status ? ext.status() : '';
-    if (lastOver > 0) parts.push('⚠ ' + lastOver + 'px 넘침');
-    else if (others.length) parts.push('⚠ ' + others.join('·') + '쪽 넘침');
+    const told = /^⚠/.test(more); // 보고서는 인쇄 치수로 잰 넘침을 따로 알린다. 두 숫자가 나란히 나오면 어느 쪽이 맞는지 알 수 없다
+    if (!told && lastOver > 0) parts.push('⚠ ' + lastOver + 'px 넘침');
+    else if (!told && others.length) parts.push('⚠ ' + others.join('·') + '쪽 넘침');
     if (more) parts.push(more);
     if (dirty) parts.push('저장 안 됨');
     else if (savedNote) parts.push(savedNote);
@@ -712,7 +713,7 @@
     if (dirty && draftBroken) parts.push('임시 저장 안 됨');
     status.textContent = parts.join(' · ');
     status.title = parts.join(' · ');
-    status.classList.toggle('dk-warn', lastOver > 0 || others.length > 0 || /^⚠/.test(more) || (dirty && draftBroken));
+    status.classList.toggle('dk-warn', lastOver > 0 || others.length > 0 || told || (dirty && draftBroken));
   }
 
   // ── 글자 입력 ──

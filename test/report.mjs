@@ -8,13 +8,13 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {open, sleep} from './lib/cdp.mjs';
 import {timesOf} from '../src/cli/voice.mjs';
-import {advise, attrs, itemsOf, modelSource, parse, reconcile, toSource} from '../src/report/parse.mjs';
+import {advise, attrs, itemsOf, leftovers, modelSource, parse, reconcile, tablesOf, toSource} from '../src/report/parse.mjs';
 import {make as makeHwpx} from '../src/report/hwpx.mjs';
 import {mdOf, overlay, prune} from '../src/report/sync.mjs';
 import {emOf, wide} from '../src/report/face.mjs';
 import {charMap, fitWidths} from '../src/report/fit.mjs';
 import {clean, keep} from '../src/report/keep.mjs';
-import {draw} from '../src/report/figs.mjs';
+import {draw, knobOf} from '../src/report/figs.mjs';
 import {layout, rich, still} from '../src/report/pages.mjs';
 import {RANGES, ttfOf} from '../src/cli/font.mjs';
 import {parse as parseHtml} from '../src/cli/html.mjs';
@@ -455,6 +455,125 @@ const HARD = [
   check('칸이 모두 한 줄에 드는 표는 열 폭을 고르게 나눈다', w.length === 2 && w.every((x) => Math.max(...x) < 32 && Math.min(...x) > 12 && Math.abs(x.reduce((a, b) => a + b) - 100) < 0.1), w);
 }
 
+// ── 20쪽 보고서에서 나온 결함 ──
+{
+  const head = (form) => `---\n종류: 의사결정 보고서\n형식: ${form}\n부서: 시험처\n날짜: 2026. 11. 16.\n---\n\n# 긴 보고서 시험\n\n${form === '1쪽' ? '> 요약\n= 요약이다.\n\n' : ''}`;
+  const texts = (d, want, k = {}) => {
+    const x = itemsOf(d).find((y) => y.t === 'fig' && y.id === want) || d.cues.find((c) => c.id === want);
+    const out = draw(x.spec, {...still(modelSource(d), x, 262), ...k});
+    return [...out.matchAll(/<text x="([-\d.]+)" y="([-\d.]+)"[^>]*font-size="([\d.]+)"[^>]*>([^<]*)/g)].map((m) => ({x: +m[1], y: +m[2], z: +m[3], t: m[4]}));
+  };
+  // 합계 칸은 막대로 세우지 않는다. 0은 단위 없이 큰 단위를 붙이지 않는다
+  const sum = parse(`${head('풀버전')}## 예산\n\n### 연도별\n\n- 모두 60백만 원\n  = 모두 60백만 원이다.\n\n::: 표 {#yr 제목="연도별" 단위="백만 원"}\n| 구분 | 2027 | 2028 | 2029 | 합계 |\n| --- | --- | --- | --- | --- |\n| 설치비 | 0 | 20 | 40 | 60 |\n:::\n\n::: 도식 {#g 종류=막대 자료=yr 행=설치비 단위="백만 원" 제목="연도별"}\n:::\n\n::: 도식 {#h 종류=막대 자료=yr 행=설치비 강조=합계 단위="백만 원" 제목="합계까지"}\n:::\n`);
+  const [g, h] = ['g', 'h'].map((id) => texts(sum, id).map((x) => x.t).join('|'));
+  check('막대는 합계 칸을 빼고 그리고, 강조한 합계는 그린다', /2027/.test(g) && /2029/.test(g) && !/합계|60/.test(g) && /합계/.test(h) && /60/.test(h), {g, h});
+  // 강조가 없는 막대는 한도를 넘은 값마다 '초과'만 붙는다. 넘은 폭이 달라도 값과 '초과'의 간격은 같다
+  const far = parse(`${head('풀버전')}## 비교\n\n### 비용\n\n- 예산은 11,000백만 원\n  = 예산은 11,000백만 원이다.\n\n::: 표 {#cost 제목="비용" 단위="백만 원"}\n| 구분 | 현행 | 1안 동시 설치 | 2안 단계 설치 | 3안 민간 임차 |\n| --- | --- | --- | --- | --- |\n| 비용 | 0 | 13,000 | 9,880 | 11,944 |\n:::\n\n::: 도식 {#g3 종류=막대 자료=cost 행=비용 한도=11000 한도이름=예산 단위="백만 원" 제목="비용"}\n:::\n`);
+  const marks = texts(far, 'g3');
+  const gaps = marks.filter((x) => x.t === '예산 초과').map((x) => Math.round(x.y - marks.find((m) => Math.abs(m.x - x.x) < 1 && /백만/.test(m.t)).y));
+  check('한도를 넘은 막대마다 값과 초과 사이의 간격이 같다', gaps.length === 2 && gaps[0] === gaps[1], {gaps, marks});
+  check("값이 0이면 '0백만 원'이 아니라 0으로 적는다", /(^|\|)0(\||$)/.test(g) && !/(^|\|)0백만/.test(g), g);
+  // 조절바: 9.6건처럼 정수 사이의 경계까지 밀 수 있고, 나뉘지 않는 물건은 1씩 움직인다
+  const knob = (more) => {
+    const d = parse(`${head('1쪽')}## 대안검토\n\n- 한도 120\n  = 한도는 120이다.\n\n::: 표 {#tb 제목="비용" 단위="백만 원"}\n| 구분 | 현행 | 1안 |\n| --- | --- | --- |\n| 비용 | 0 | 100 |\n:::\n\n::: 대본\n### 경계 {도식=막대 자료=tb 행=비용 강조=1안 한도=120 단위="백만 원" ${more} 제목="경계"}\n자막: 비용은 100백만 원입니다.\n:::\n`);
+    const c = d.cues[0];
+    return knobOf(c.spec, still(modelSource(d), c, 262));
+  };
+  const k1 = knob('바꿀값="연평균 침수" 바꿀단위=건 기준=8 범위="4~16"');
+  const k2 = knob('바꿀값="설치 개소" 바꿀단위=개소 기준=8 범위="4~16"');
+  check('경계가 정수 사이에 있으면 0.1씩 움직이고, 기준값이 눈금 위에 있다', k1.step === 0.1 && Math.abs((k1.base - k1.lo) / k1.step - Math.round((k1.base - k1.lo) / k1.step)) < 1e-6 && k2.base === 8, [k1.step, k2.step]);
+  // 21조각이면 줄이라고 권한다
+  const many = (n) => advise(parse(`${head('풀버전')}## 장\n\n### 절\n\n- 항목 {#a}\n  = 항목이다.\n\n::: 대본\n${Array.from({length: n}, (_, i) => `### 조각${i + 1} {도식=핵심 말="하나" 제목="하나"}\n자막: [@a][!말]항목을 봅니다.`).join('\n\n')}\n:::\n`)).filter((x) => /\d+조각/.test(x));
+  check('자동 보고가 20조각을 넘으면 권함으로 알린다', !many(20).length && many(21).length === 1, [many(20), many(21)]);
+  // 서면 문장이 괄호로 끝나도 문장의 끝으로 본다
+  const end = (w) => parse(`${head('풀버전')}## 장\n\n### 절\n\n- 조사함\n  = ${w}\n`);
+  const plain = [end('운전자를 조사하였다(2026년 10월).'), end('운전자를 조사하였다.(붙임 1 참고)'), end('운전자를 조사하였다.')].map((d) => [...d.errors, ...advise(d)].filter((x) => /조사/.test(x) && /서면|문장/.test(x)));
+  check('괄호로 끝나는 서면 문장을 끝맺지 않은 문장으로 보지 않는다', plain.every((x) => !x.length), plain);
+  // 붙임에 항목이 하나뿐이면 번호를 붙이지 않고, 표의 단위는 기준과 구별된다
+  const one = layout(parse(`${head('풀버전')}## 장\n\n### 절\n\n- 가 항목\n  = 가 항목이다.\n- 나 항목\n  = 나 항목이다.\n\n::: 붙임 {#x 제목="계산"}\n- 하나뿐인 설명\n  = 하나뿐인 설명이다.\n\n::: 표 {제목="비용" 기준="5년 합계" 단위="백만 원"}\n| 구분 | 1안 |\n| --- | --- |\n| 비용 | 10 |\n:::\n:::\n`)).pages;
+  const attp = one.filter((p) => p.view === 'paper' && /하나뿐인/.test(p.html)).map((p) => p.html.replace(/<[^>]+>/g, '')).join('');
+  check('붙임의 하나뿐인 항목에는 번호가 없고, 단위에는 "단위:"가 붙는다', /하나뿐인 설명이다/.test(attp) && !/[1가][.)]\s*하나뿐인/.test(attp) && attp.includes('(5년 합계, 단위: 백만 원)'), attp.slice(0, 300));
+  // 표를 고치면 다른 표의 같은 이름 칸, 근거, 도식의 한도에 남은 옛 숫자도 알린다. 요약이 없는 풀버전에서도
+  const md = `${head('풀버전')}## 대안검토\n\n### 비교\n\n- 2안 비용은 9,880백만 원 {#a}\n  = 2안의 비용은 9,880백만 원이다.\n  ~ 계산: 7,440 + 2,440 = 9,880백만 원\n\n::: 표 {#cmp 제목="비교" 단위="백만 원"}\n| 구분 | 1안 | 2안 |\n| --- | --- | --- |\n| 추가 비용 | 13,000 | 9,880 |\n:::\n\n::: 도식 {#g 종류=막대 자료=cmp 행="추가 비용" 강조=1안 한도="9,880" 한도이름="2안 비용" 단위="백만 원" 제목="그림"}\n:::\n\n::: 붙임 {#x 제목="계산"}\n::: 표 {#y 제목="합계" 단위="백만 원"}\n| 구분 | 1안 | 2안 |\n| --- | --- | --- |\n| 10년 합계 | 13,000 | 9,880 |\n:::\n:::\n\n::: 대본\n### 비용 {도식=막대 자료=cmp 행="추가 비용" 강조=2안 단위="백만 원" 제목="비용"}\n자막: [@cmp-1-2][!솟음]비용은 9,880백만 원입니다.\n:::\n`;
+  const d = parse(md);
+  tablesOf(d).find((t) => t.id === 'cmp').rows[1][2] = '9,890';
+  const left = leftovers(d, {'cmp-1-2': '9,880'});
+  const kinds = [left.some((o) => o.id === 'a' && o.k === 's'), left.some((o) => o.id === 'a' && o.k === 'w'), left.some((o) => o.of === '근거'), left.some((o) => o.of === '도식'), left.some((o) => o.cell === 'y-1-2'), left.some((o) => o.cue === '비용')];
+  check('표를 고치면 본문·서면·근거·도식·다른 표·자막에 남은 옛 숫자를 자리마다 알린다', !d.sum && kinds.every(Boolean) && new Set(left.map((o) => JSON.stringify(o))).size === left.length, {kinds, left: left.map((o) => o.m)});
+  // 몇 px이 모자란 표는 칸 여백을 줄여 앞쪽에 담는다
+  const lines = (n) => Array.from({length: n}, (_, i) => `- ${i + 1}번째 항목 확인\n  = ${i + 1}번째 항목을 확인한다.`).join('\n');
+  const small = (n) => `::: 표 {#t 제목="승차" 단위="건"}\n| 정류장 | 아침 |\n| --- | --- |\n${Array.from({length: n}, (_, i) => `| 정류장${i + 1} | ${i + 1} |`).join('\n')}\n:::`;
+  let slim = 0;
+  const broken = [];
+  for (let n = 3; n <= 20; n++) for (const v of ['screen', 'paper']) {
+    const list = layout(parse(`${head('풀버전')}## 장\n\n### 절\n\n${lines(n)}\n\n${small(8)}\n`)).pages.filter((p) => p.view === v && /<table class="r-tb/.test(p.html));
+    if (list.length !== 1) broken.push([v, n]);
+    if (/--cell/.test(list[0].html) && ++slim && !/1번째 항목/.test(list[0].html)) broken.push([v, n, '새 쪽인데 줄임']);
+  }
+  // 한 쪽에 드는 표는 새 쪽으로 보낸다. 다만 통째로 보내면 앞쪽이 절반 넘게 비는 표는 줄 사이에서 나눈다
+  const whole = [];
+  for (let n = 14; n <= 22; n++) for (const lead of [1, 3, 6, 9, 12, 15, 18, 21]) for (const v of ['screen', 'paper']) {
+    const all = layout(parse(`${head('풀버전')}## 장\n\n### 절\n\n${lines(lead)}\n\n${small(n)}\n\n${lines(2)}\n`)).pages.filter((p) => p.view === v);
+    const list = all.filter((p) => /<table class="r-tb/.test(p.html));
+    whole.push({v, n, lead, rows: list.map((p) => (p.html.match(/<tr/g) || []).length - 1), moved: !/번째 항목/.test(list[0].html.split('<table class="r-tb')[0])});
+  }
+  const parted = whole.filter((x) => x.rows.length > 1);
+  // 항목 열둘이면 앞쪽이 절반 넘게 차고, 아홉이면 절반이 빈다
+  const odd = [...parted.filter((x) => x.lead >= 12 || Math.min(...x.rows) < 3), ...whole.filter((x) => x.moved && x.lead <= 9 && x.n >= 21)];
+  check('한 쪽에 드는 표는 통째로 옮기면 앞쪽이 절반 넘게 비는 때만 나눈다', !odd.length && parted.length > 0 && whole.some((x) => x.moved), odd);
+  check('짧은 표는 나누지 않고, 앞쪽에 몇 px이 모자랄 때만 칸 여백을 줄인다', slim > 0 && slim < 14 && !broken.length, {slim, broken});
+  // 사람 그림: 앞의 수가 다 사라진 뒤에 새 수가 나온다
+  const folk = parse(`${head('1쪽')}## 배경\n\n- 100명 가운데 64명\n  = 100명 가운데 64명이다.\n\n::: 대본\n### 이용자 {도식=사람 전체=100 남음=64 전체말="운전자를 100명으로 보면" 남음말="미리 알지 못함" 제목="셋 가운데 둘"}\n자막: 100명 가운데 64명입니다.\n:::\n`);
+  const both = [0.2, 0.35, 0.5, 0.65, 0.8].filter((q) => {
+    const t = texts(folk, '이용자', {done: false, p: (k) => (k === '!남음' ? q : 1)}).filter((x) => x.y === 58).map((x) => x.t);
+    return t.length > 1;
+  });
+  check('사람 그림의 앞 수와 새 수가 겹쳐 나오지 않는다', !both.length, both);
+  // 한 줄이 한 쪽보다 긴 표는 나눌 수 없으니 완성이라고 하지 않는다
+  const tall = `${head('풀버전').replace('부서:', '대본: 없음\n부서:')}## 장\n\n### 절\n\n- 항목\n  = 항목이다.\n\n::: 표 {제목="조건"}\n| 구분 | 내용 |\n| --- | --- |\n| 조건 | ${Array.from({length: 60}, (_, i) => `조건 ${i + 1}은 현장을 확인한 뒤 담당자가 적어 넣고 다시 살펴봄`).join('<br>')} |\n:::\n`;
+  fs.writeFileSync(at('tall.md'), tall);
+  cli(['build', at('tall.md'), '-o', at('tall.html')]);
+  const c = cli(['check', at('tall.html')]);
+  check('한 줄이 한 쪽보다 긴 표는 check가 실패로 알리고 줄을 나누라고 한다', c.code === 1 && /C7/.test(c.text) && c.text.includes('여러 줄로 나누세요'), c.text.slice(0, 300));
+}
+
+// ── 모든 본보기의 그림을 폭, 말하는 순간, 바꿔 본 값마다 그려 본다. 한 갈래만 깨져도 그림이 통째로 사라진다 ──
+{
+  const guide = (f) => /```markdown\n([\s\S]*?)\n```/.exec(fs.readFileSync(path.join(here, '..', 'skill/html-doc-kit/references', f), 'utf-8'));
+  const docs = {one: ONE, full: FULL, '지침 1쪽': guide('decision-report.md')?.[1] ?? '', '지침 풀버전': fs.readFileSync(path.join(here, '..', 'skill/html-doc-kit/references/decision-report-full.md'), 'utf-8').replace(/^[\s\S]*?```markdown\n/, '').replace(/\n```[\s\S]*$/, '')};
+  // 안의 수와 한도의 자리를 달리해 막대의 모든 갈래를 지난다: 안 2~4개, 한도보다 크고 작고 같음, 바꿔 보기
+  for (const [k, v] of Object.entries({둘: [40, 100], 셋: [80.5, 378.7, 176.7], 넷: [0, 13000, 9880, 11944]})) for (const [aim, L] of [['한도', Math.max(...v) * 0.6], ['한도', Math.max(...v)], ['한도', Math.max(...v) * 1.2], ['목표', Math.max(...v) * 0.5], ['목표', `${Math.max(...v) * 0.5} 이하`]]) for (const more of ['', ' 바꿀값="단가" 기준=10 범위="5~15"', ' 곁="인원" 곁말="명 근무"']) {
+    const names = ['현행', '1안', '2안', '3안'].slice(0, v.length);
+    docs[`${k} ${aim} ${L}${more}`] = `---\n종류: 의사결정 보고서\n부서: 시험처\n날짜: 2026. 11. 16.\n---\n\n# 그림 시험\n\n> 요약\n= 요약이다.\n\n## 대안검토\n\n- 항목\n  = 항목이다.\n\n::: 표 {#tb 제목="비교" 단위="억 원"}\n| 구분 | ${names.join(' | ')} |\n|${' --- |'.repeat(names.length + 1)}\n| 비용 | ${v.join(' | ')} |\n| 인원 | ${v.map((_, i) => 84 + i * 90).join(' | ')} |\n:::\n\n::: 대본\n${names.map((n) => `### ${n} {도식=막대 자료=tb 행=비용 강조=${n} ${aim}="${L}" 단위=억${more} 제목="${n}"}\n자막: 비용입니다.`).join('\n\n')}\n:::\n`;
+  }
+  const bad = [];
+  let drawn = 0;
+  const say = console.error;
+  console.error = (e) => bad.push(String(e?.stack || e).split('\n').slice(0, 2).join(' '));
+  for (const [name, md] of Object.entries(docs)) {
+    const d = parse(md);
+    const src = modelSource(d);
+    for (const x of [...d.cues, ...itemsOf(d).filter((y) => y.t === 'fig')]) for (const [W, H] of [[732, 440], [732, 262], [470, 400]]) {
+      const knob = x.spec.kind === '막대' && knobOf(x.spec, {...still(src, x, H), W});
+      // 말하는 동안(q)과 손으로 만지는 동안(r). 칸을 짚는 말이 있을 때와 없을 때
+      const moves = [0, 0.3, 0.6, 0.9, 1].flatMap((q) => [() => undefined, (n, i = 0) => 1 + i * 2].map((nth) => ({p: () => q, nth, gap: () => 1, done: q === 1, still: false, st: {r: null, L: null}})));
+      const turns = knob ? [knob.lo, knob.base, knob.hi].map((r) => ({nth: () => undefined, still: false, st: {r, L: null, k: undefined, live: true}})) : [];
+      for (const more of [{}, ...moves, ...turns]) {
+        const out = draw(x.spec, {...still(src, x, H), W, ...more});
+        drawn++;
+        if (/그리지 못했습니다|NaN|undefined|Infinity/.test(out)) bad.push(`${name} ${x.id} ${W}: ${/그리지 못했습니다|NaN|undefined|Infinity/.exec(out)[0]}`);
+      }
+    }
+  }
+  console.error = say;
+  check(`모든 갈래의 그림이 오류 없이 그려진다(${drawn}장)`, drawn > 3000 && !bad.length, [...new Set(bad)].slice(0, 6));
+  const paper = layout(parse(FULL)).pages.filter((p) => p.view === 'paper').map((p) => p.html).join('');
+  // 서면형은 도식만 색을 쓴다. 두 모습의 그림은 같은 색이다
+  const hues = (html) => [...new Set((html.match(/<svg[\s\S]*?<\/svg>/g) || []).join('').match(/#[0-9A-Fa-f]{6}\b/g))].sort().join();
+  const seen = layout(parse(FULL)).pages.filter((p) => p.view === 'screen').map((p) => p.html).join('');
+  check('서면형의 도식은 화면형과 같은 색이고, 그림 밖에는 색을 적지 않는다', /1F5FA8/i.test(hues(paper)) && hues(paper) === hues(seen) && !/#[0-9A-Fa-f]{6}\b/.test(paper.replace(/<svg[\s\S]*?<\/svg>/g, '')), {paper: hues(paper), seen: hues(seen)});
+}
+
 // ── 8. 브라우저 ──
 const b = await open(1440, 810);
 const HELP = `const $=(s)=>document.querySelector(s),$$=(s)=>[...document.querySelectorAll(s)],R=dkReport,K=dkKit,w=(ms)=>new Promise(r=>setTimeout(r,ms));const side=$('.r-side');const bd=(i)=>$$('.r-scr .r-bd')[i];`;
@@ -530,6 +649,10 @@ try {
   check('빈칸으로 이어 듣기', await js(`return R.P.on`));
   await b.key('Escape', 'Escape', 27);
   check('Esc로 닫으면 처음 누른 단추로 돌아간다', await js(`return side.hidden&&!R.P.on&&document.activeElement.id==='r-auto'`));
+
+  // 듣다가 다른 배지를 열면 막대의 단추가 '이어 듣기'가 되고, 듣던 조각부터 잇는다
+  await go();
+  check('다른 배지를 보고 와도 듣던 조각부터 잇는다', await js(`$('#r-auto').click();await w(200);R.go(2,true);await w(500);bd(0).click();await w(300);const a=$('#r-auto').textContent;side.querySelector('[data-a=close]').click();await w(200);const b=$('#r-auto').textContent;$('#r-auto').click();await w(400);const o=[/이어 듣기 3\\/\\d/.test(a),/이어 듣기 3/.test(b),R.P.mode==='auto'&&R.P.i===2&&R.P.on,/^자동 보고/.test($('#r-auto').textContent)];side.querySelector('[data-a=close]').click();await w(200);$('#r-auto').click();await w(300);o.push(R.P.i===0);side.querySelector('[data-a=close]').click();return o.every(Boolean)||o`) === true);
 
   // 바꿔 보기
   await go();
@@ -697,6 +820,14 @@ try {
   check('편집을 켠 채 인쇄해도 어긋난 곳 표시가 찍히지 않는다', await js(`const e=$$('.r-off');return e.length>1&&e.every(x=>getComputedStyle(x).outlineStyle==='none'||getComputedStyle(x).outlineWidth==='0px')`));
   await b.send('Emulation.setEmulatedMedia', {media: ''});
 
+  // 작은 휴대폰: 숫자가 길어도 조절바 아래 글이 오른쪽 값에 닿거나 왼쪽 이름과 겹치지 않는다
+  build('dial', `---\n종류: 의사결정 보고서\n부서: 시험\n날짜: 2026. 11. 30.\n---\n# 조절바 시험\n\n> 요약\n= 요약이다.\n\n## 대안검토\n\n- 예산 11,000백만 원, 개소당 설치비 200백만 원\n  = 예산은 11,000백만 원, 개소당 설치비는 200백만 원이다.\n\n::: 표 {#tb 제목="비교" 배지="바꿔 보기" 대본=가}\n| 구분 | 현행 유지 | 1안 | 2안 |\n|---|---:|---:|---:|\n| 비용 | 0 | 13,000 | 9,880 |\n:::\n\n::: 대본\n### 가 {도식=막대 자료=tb 행=비용 강조=2안 한도=11000 한도이름=예산 단위="백만 원" 바꿀값="개소당 설치비" 바꿀단위="백만 원" 기준=200 범위="120~320" 한도범위="8000~14000"}\n자막: 값을 [!올림]바꿔 봅니다.\n:::\n`);
+  for (const [w, h] of [[320, 568], [568, 320], [390, 844]]) {
+    await go(at('dial.html'), w, h);
+    const r = await js(`$('section[data-dk-view=screen] .r-bd').click();await w(700);R.pause();const box=(e)=>{const g=document.createRange();g.selectNodeContents(e);const r=g.getBoundingClientRect(),f=parseFloat(getComputedStyle(e).fontSize)*.42,m=(r.top+r.bottom)/2;return {l:r.left,r:r.right,t:m-f,b:m+f}};return $$('.r-kn').map(k=>{const [em,out,name]=['em','output','label'].map(s=>box(k.querySelector(s)));return {글:k.querySelector('em').textContent,값까지:Math.round(out.l-em.r),이름과:Math.min(em.r,name.r)-Math.max(em.l,name.l)>1&&Math.min(em.b,name.b)-Math.max(em.t,name.t)>.5}})`);
+    check(`${w}×${h}에서 조절바 아래 글이 값에 닿거나 이름과 겹치지 않는다`, r.length === 2 && r.every((x) => x['글'] && x['값까지'] >= 4 && !x['이름과']), r);
+  }
+
   // 크게 확대한 노트북과 휴대폰
   for (const [w, h] of [[960, 475], [911, 430], [720, 405], [390, 664]]) {
     await go(at('one.html'), w, h);
@@ -843,6 +974,59 @@ try {
     }
   }
 
+  await go(at('long.html'));
+  const spill = await js(`await w(900);return $('#dk-status').textContent`);
+  check('넘친 쪽의 알림은 인쇄 치수로 잰 것 하나만 나온다', (spill.match(/⚠/g) || []).length === 1 && /넘음/.test(spill), spill);
+  // 나누지 못해 한 쪽을 넘은 쪽도 글을 감추지 않는다. 화면에서는 쪽이 길어지고, 인쇄하면 다음 종이로 이어진다
+  await go(at('tall.html'));
+  for (const [v, name] of [['screen', '화면형'], ['paper', '서면형']]) {
+    await js(`$('#r-v-${v}').click();await w(700)`);
+    const cut = `(()=>{const p=dkKit.pages.find(p=>p.dataset.dkView==='${v}'&&p.querySelector('.r-over'));return p?[p,...p.querySelectorAll('.dk-page-inner,.r-doc')].map(e=>getComputedStyle(e).overflowY==='visible'?0:Math.max(0,e.scrollHeight-e.clientHeight)):null})()`;
+    const seen = await b.ev(cut);
+    await b.send('Emulation.setEmulatedMedia', {media: 'print'});
+    const inked = await b.ev(cut);
+    await b.send('Emulation.setEmulatedMedia', {media: ''});
+    const n = (Buffer.from((await b.send('Page.printToPDF', {preferCSSPageSize: true, printBackground: true})).data, 'base64').toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+    const own = await b.ev(`dkKit.pages.filter(p=>p.dataset.dkView==='${v}').length`);
+    check(`한 쪽보다 긴 표의 글이 화면에서도 인쇄에서도 잘리지 않는다: ${name}`, !!seen && [...seen, ...inked].every((x) => x < 2) && n > own, {seen, inked, n, own});
+  }
+  // 글꼴 차이로 몇 px 넘친 쪽은 아래 여백에서 받아 낸다. 거의 빈 종이가 한 장 더 나오지 않는다
+  await go(at('full.html'));
+  for (const [v, name] of [['screen', '화면형'], ['paper', '서면형']]) {
+    await js(`$('#r-v-${v}').click();await w(500)`);
+    const px = await b.ev(`(()=>{const i=dkKit.pages.findIndex(p=>p.dataset.dkView==='${v}'&&p.querySelector('.r-doc [data-p]')&&!p.querySelector('.r-toc,.r-cover')),d=dkKit.pages[i].querySelector('.r-doc'),z=document.createElement('div');z.id='zz';z.style.height='2000px';[...d.querySelectorAll('[data-p]')].pop().after(z);const over=()=>dkKit.ext.overPrint().find(x=>x.i===i)?.px||0;z.style.height=2000-over()+12+'px';return over()})()`);
+    const n = (Buffer.from((await b.send('Page.printToPDF', {preferCSSPageSize: true, printBackground: true})).data, 'base64').toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+    const own = await b.ev(`(()=>{document.querySelector('#zz').remove();dkKit.ext.overPrint();return dkKit.pages.filter(p=>p.dataset.dkView==='${v}').length})()`);
+    check(`몇 px 넘친 쪽은 종이를 늘리지 않는다: ${name}`, px === 12 && n === own, {px, n, own});
+  }
+  // 배지로 연 설명이 다른 쪽의 표를 짚다가 닫히면 배지가 있던 쪽으로 돌아온다. 읽는 사람이 스스로 넘긴 쪽에는 그대로 둔다
+  await go(at('full.html'));
+  const strayed = await js(`const far=async()=>{K.go(2);await w(100);bd(0).click();await w(300);R.P.list.push('비용1');R.go(1);await w(200);return K.state().index};
+    const shut=async()=>{document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await w(200);return K.state().index};
+    const a=[await far(),await shut()];if(document.activeElement!==bd(0))a[1]='초점이 배지에 없음';await far();K.go(4);await w(100);return [...a,await shut()]`);
+  check('설명을 닫으면 배지가 있던 쪽으로 돌아오고, 스스로 넘긴 쪽에는 그대로 있다', strayed?.[0] !== 2 && strayed?.[1] === 2 && strayed?.[2] === 4, strayed);
+  await b.send('Emulation.setEmulatedMedia', {media: 'print'});
+  const rim = await js(`return $$('.r-doc .r-pic text').filter((e)=>getComputedStyle(e).stroke!=='none').length+'/'+$$('.r-doc .r-pic text').length`);
+  await b.send('Emulation.setEmulatedMedia', {media: ''});
+  check('인쇄할 때 도식의 글자를 한 번만 그린다(PDF에서 복사해도 되풀이되지 않는다)', /^0\/[1-9]/.test(rim), rim);
+  // 한글의 종이는 화면의 쪽보다 0.5mm 높다. 표가 끊긴 줄을 그만큼 높여 다음 줄이 앞쪽에 들지 않게 한다
+  fs.writeFileSync(at('cuts.md'), `---\n종류: 의사결정 보고서\n형식: 풀버전\n대본: 없음\n부서: 시험처\n날짜: 2026. 11. 16.\n---\n\n# 긴 표 시험\n\n## 현황\n\n- 정류장마다 승차 인원을 셈\n  = 정류장마다 승차 인원을 세었다.\n\n::: 표 {#long 제목="정류장별 승차" 단위="건"}\n| 정류장 | 아침 |\n| --- | --- |\n${Array.from({length: 60}, (_, i) => `| 정류장${i + 1} | ${i + 1} |`).join('\n')}\n:::\n\n- 표 아래에 오는 항목\n  = 표 아래에 오는 항목이다.\n\n::: 표 {#shrt 제목="짧은 표" 단위="건"}\n| 구분 | 아침 |\n| --- | --- |\n| 첫차 | 1 |\n:::\n\n- 짧은 표 아래에 오는 항목\n  = 짧은 표 아래에 오는 항목이다.\n`);
+  cli(['build', at('cuts.md'), '-o', at('cuts.html')]);
+  await go(at('cuts.html'));
+  for (const v of ['screen', 'paper']) {
+    const cut = await js(`$('#r-v-${v}').click();await w(200);const u=await R.hwpx('${v}');let s='';for(const c of u)s+=String.fromCharCode(c);let n=0;return {f:btoa(s),ends:$$('.dk-page[data-dk-view=${v}] table[data-t=long]').map(t=>n+=t.tBodies[0].rows.length)}`);
+    fs.writeFileSync(at(`cuts-${v}.hwpx`), cut?.f ? Buffer.from(cut.f, 'base64') : '');
+    const xml = spawnSync('unzip', ['-p', at(`cuts-${v}.hwpx`), 'Contents/section0.xml'], {encoding: 'utf-8', maxBuffer: 1e8}).stdout || '';
+    const rows = ((xml.match(/<hp:tbl [\s\S]*?<\/hp:tbl>/g) || []).find((t) => t.includes('정류장60'))?.match(/<hp:tr>[\s\S]*?<\/hp:tr>/g) || []).map((r) => +/<hp:cellSz [^>]*height="(\d+)"/.exec(r)[1]);
+    const tall = rows.flatMap((h, i) => (h > Math.min(...rows) ? [i] : []));
+    check(`두 쪽에 걸친 표는 한글 파일에서도 같은 줄에서 끊긴다(${v})`, cut?.ends?.length > 1 && cut.ends.at(-1) === 60 && rows.length === 61 && tall.join() === cut.ends.slice(0, -1).join(), {ends: cut?.ends, tall});
+    // 한글은 나뉘는 표의 아래 바깥 여백을 쪽마다 비우고, CELL이면 한 줄을 두 쪽으로 가른다(한컴 한글 뷰어에서 확인)
+    const [long, short] = xml.match(/<hp:tbl [\s\S]*?<\/hp:tbl>/g).filter((t) => /정류장60|첫차/.test(t));
+    const under = (t) => +/<hp:outMargin [^>]*bottom="(\d+)"/.exec(t)[1];
+    const blank = /^<\/hp:run><\/hp:p>\s*<hp:p [^>]*><hp:run charPrIDRef="\d+"\/><\/hp:p>/.test(xml.slice(xml.indexOf(long) + long.length));
+    check(`나뉘는 표는 한글에서 줄 사이에서만 갈리고 아래 간격이 남는다(${v})`, [long, short].every((t) => t.includes('pageBreak="TABLE"')) && under(long) === 0 && blank && under(short) > 300, [under(long), blank, under(short)]);
+  }
+
   // 소리를 못 트는 곳, 화면 신호가 끊기는 곳, 움직임 줄이기, 좁은 화면
   await go();
   // 휴대폰 앱의 미리 보기처럼 소리 태그를 막는 곳에서도 담긴 목소리가 먼저다. 저절로 넘어간 것은 기억하지 않는다
@@ -928,6 +1112,26 @@ T.forEach((a,k)=>{T.slice(k+1).forEach(c=>{if(Math.min(a.r,c.r)-Math.max(a.l,c.l
       const shown = await js(`const n=(id)=>{R.open('badge',[id],-1);R.seek(0,99);R.draw();return [...$$('.r-film svg path')].filter(e=>e.getAttribute('fill')&&e.getAttribute('fill')!=='none').length};return [n('가'),n('다')]`);
       const hidden = names.length - 1 - names.findIndex((x) => x.startsWith(hi));
       check(`짚은 뒤의 안도 막대로 나온다: ${name}`, hidden ? shown[1] > shown[0] : shown[1] === shown[0], shown);
+    }
+  }
+
+  // ── 셈한 높이와 화면: 배지가 다음 줄로 넘어간 항목, 두 줄 표 제목이 쪽을 넘기지 않고, 쪽 아래를 비우지도 않는다 ──
+  {
+    const long = '지하차도 침수 때 통제를 앞당기려고 수위계와 차단기를 함께 두고 담당자가 화면으로 확인하는 방식을 검토한다';
+    const item = (i) => `- ${i}번 ${long.slice(0, 14 + ((i * 5) % 38)).trim()}\n  = ${i}번 ${long.slice(0, 18 + ((i * 7) % 36)).trim()}.${i % 3 ? `\n  ~ 출처: ${i}번 조사` : ''}`;
+    const small = (i) => `::: 표 {제목="지하차도별 통제 시간과 출동 인원을 함께 견준 ${i}번째 표" 기준="최근 5년 평균, 자동차단은 시범 운영 평균" 단위="분"}\n| 구분 | 지금 | 뒤 |\n| --- | --- | --- |\n| 통제 | 4${i % 10} | ${i % 10} |\n:::`;
+    const body = Array.from({length: 4}, (_, c) => `## ${c + 1}번째 장\n\n### 항목이 긴 절\n\n${Array.from({length: 34}, (_, i) => item(c * 34 + i + 1)).join('\n')}\n\n### 표가 이어지는 절\n\n${Array.from({length: 7}, (_, i) => `- ${i + 1}번째 표 앞의 글\n  = ${i + 1}번째 표를 앞에 둔다.\n\n${small(c * 7 + i + 1)}`).join('\n\n')}`).join('\n\n');
+    fs.writeFileSync(at('tight.md'), `---\n종류: 의사결정 보고서\n형식: 풀버전\n대본: 없음\n부서: 시험처\n날짜: 2026. 11. 16.\n---\n\n# 높이 시험\n\n${body}\n`);
+    const r = cli(['build', at('tight.md'), '-o', at('tight.html')]);
+    check('배지와 표가 많은 긴 보고서가 넘침 경고 없이 완성된다', r.code === 0 && !r.text.includes('넘습니다'), r.text.slice(0, 600));
+    await b.nav(at('tight.html'));
+    for (const [v, name] of [['screen', '화면형'], ['paper', '서면형']]) {
+      const m = await js(`$('#r-v-${v}').click();await w(300);const all=$$('.dk-page'),out=[];for(const p of all){if(p.dataset.dkView!=='${v}')continue;const d=p.querySelector('.r-doc');if(!d||p.querySelector('.r-cover,.r-tocp'))continue;K.go(all.indexOf(p));await w(60);const q=d.getBoundingClientRect(),k=q.width/d.offsetWidth,c=getComputedStyle(d);const kids=[...d.children].filter(x=>!x.matches('.r-no,style')&&x.getClientRects().length);const end=Math.max(...kids.map(x=>(x.getBoundingClientRect().bottom-q.top)/k));const f=kids[0].getBoundingClientRect();out.push({left:Math.round(d.clientHeight-parseFloat(c.paddingBottom)-end),open:!!kids[0].matches('.r-band,.r-un,.r-cp,h2,h3'),first:Math.round(f.height/k),wrap:[...d.querySelectorAll('.r-o')].filter(x=>{const b=x.querySelector('.r-bd'),t=x.querySelector('[data-dk-text]');if(!b||!t)return false;const l=[...t.getClientRects()].at(-1);return b.getBoundingClientRect().top>l.bottom-4}).length})}return out`);
+      const list = Array.isArray(m) ? m : [];
+      const over = list.map((x, i) => [i + 1, x.left]).filter((x) => x[1] < -2);
+      // 폭이 0.4% 안에서 갈리는 줄은 넉넉한 쪽으로 세므로 한 쪽까지는 봐준다
+    const waste = list.map((x, i) => [i + 1, x.left, list[i + 1]]).filter(([, left, next]) => next && !next.open && next.first < 70 && left > next.first + 16);
+      check(`${name}: 셈한 높이가 화면과 맞아 넘치는 쪽도, 더 들어갈 자리를 두고 넘긴 쪽도 없다`, list.length > 8 && !over.length && waste.length < 2 && (v === 'paper' || list.some((x) => x.wrap)), {over, waste, m: list.length ? undefined : m, wrap: list.reduce((n, x) => n + x.wrap, 0)});
     }
   }
 

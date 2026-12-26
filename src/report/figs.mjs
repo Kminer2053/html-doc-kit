@@ -53,6 +53,8 @@ const gapTo = (v, L, dec) => {
   return [Number((Number(v.toFixed(dec)) - L).toFixed(d)) + 0, d];
 };
 const decOf = (s) => (/\d\.(\d+)/.exec(String(s)) || ['', ''])[1].length;
+// 12.0건 대신 12건. 정수로 떨어지면 소수 자리를 쓰지 않는다
+export const atMost = (v, d) => (Math.abs(v - Math.round(v)) < 1e-6 ? 0 : d);
 export const fmt = (v, d = 0) => (Object.is(Math.round(v * 10 ** d) / 10 ** d, -0) ? 0 : Math.round(v * 10 ** d) / 10 ** d).toLocaleString('ko-KR', {minimumFractionDigits: d, maximumFractionDigits: d});
 const bare = (s) => String(s ?? '').replace(/\*\*/g, '').replace(/\s*\([^)]*\)/g, '').trim();
 export const pickAt = (list, want) => {
@@ -108,33 +110,40 @@ const raw = (s) => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/
 const block = (x, y, f, weight, color, a = 'middle', o = 1, gap = 1.32) => f.l.map((s, i) => T(x, y + i * f.z * gap, raw(s), f.z, weight, color, a, o)).join('');
 
 // ── 1. 막대: 얼마나 크고, 한도를 넘는가 ──
+const SUM = /^(?:합계|총계|소계|총합|총액|계)$/;
 export function barData(spec, env) {
   const t = spec.rows?.length ? spec.rows : env.rows(spec['자료']);
   // 화면에서 표를 고치다 보면 행이나 칸이 없어지기도 한다. 멈추지 않고 까닭을 돌려준다
-  const none = (broken) => ({names: [], v: [], line: 0, title: '', dec: 0, rough: false, side: null, sideDec: 0, hi: -1, broken});
+  const none = (broken) => ({names: [], v: [], cols: [], line: 0, title: '', dec: 0, rough: false, side: null, sideDec: 0, hi: -1, broken});
   if (!t?.[0]) return none('자료로 쓴 표를 찾지 못했습니다');
-  const names = t[0].slice(1);
   const line = spec['행'] ? pickAt(t.slice(1).map((r) => r[0]), spec['행']) : 0;
   const row = t.slice(1)[line];
   if (!row) return none(`표에서 "${spec['행'] || '첫째'}" 행을 찾지 못했습니다`);
+  // 합계 칸은 나머지를 더한 값이라 나란히 세우면 하나만 우뚝하다. 강조할 때만 그린다
+  const every = row.slice(1).map((_, i) => i + 1);
+  const parts = every.filter((j) => !SUM.test(bare(t[0][j])) || (spec['강조'] && pickAt([t[0][j]], spec['강조']) === 0));
+  const cols = parts.length > 1 ? parts : every;
+  const names = cols.map((j) => t[0][j] ?? '');
   const side = spec['곁'] ? t.slice(1)[pickAt(t.slice(1).map((r) => r[0]), spec['곁'])] : null;
   const k = scaleOf(spec['단위']);
-  const v = row.slice(1).map((x) => inUnit(x, spec['단위']));
-  const deep = row.slice(1).map((x, i) => (scaled(x) ? decOf(v[i]) : decOf(bare(x))));
+  const v = cols.map((j) => inUnit(row[j], spec['단위']));
+  const deep = cols.map((j, i) => (scaled(row[j]) ? decOf(v[i]) : decOf(bare(row[j]))));
   const hi = spec['강조'] ? pickAt(names, spec['강조']) : -1;
   const lost = v.findIndex((x) => !Number.isFinite(x));
   const broken = spec['강조'] && hi < 0 ? `표에서 "${spec['강조']}" 칸을 찾지 못했습니다` : lost >= 0 ? `표의 "${bare(row[0])}" 행 "${bare(names[lost])}" 칸에 숫자가 없습니다` : '';
-  return {names, v, line: line + 1, title: bare(row[0]), dec: Math.min(2, Math.max(0, ...deep)), rough: row.slice(1).some((x, i) => scaled(x) && Number.isNaN(v[i])) && !k, side: side ? side.slice(1).map(numOf) : null, sideDec: side ? Math.max(0, ...side.slice(1).map(decOf)) : 0, hi, broken};
+  return {names, v, line: line + 1, title: bare(row[0]), dec: Math.min(2, Math.max(0, ...deep)), rough: cols.some((j, i) => scaled(row[j]) && Number.isNaN(v[i])) && !k, side: side ? cols.map((j) => numOf(side[j])) : null, sideDec: side ? Math.max(0, ...cols.map((j) => decOf(side[j]))) : 0, hi, cols, broken};
 }
 // 강조한 안을 말한 뒤에 다음 안도 이어 말하는 조각: 그 안의 칸을 짚거나 [!솟음]이 다시 나올 때 솟는다
 export function laterOf(spec, d, nth) {
   const from = nth('!솟음') ?? 0;
   return d.v.map((v, i) => {
     if (d.hi < 0 || i <= d.hi || spec['바꿀값']) return undefined;
-    const cell = nth(`@${spec['자료']}-${d.line}-${i + 1}`);
+    const cell = nth(`@${spec['자료']}-${d.line}-${d.cols[i]}`);
     return cell > from ? cell : nth('!솟음', i - d.hi);
   });
 }
+// 어림한 간격을 1, 2, 5, 10, 20, 50 … 가운데 그보다 크지 않은 값으로
+const stepOf = (v) => [5, 2, 1].map((x) => x * 10 ** Math.floor(Math.log10(v))).find((x) => x <= v * 1.0001);
 export function knobOf(spec, env) {
   if (!spec['바꿀값']) return null;
   const d = barData(spec, env);
@@ -145,11 +154,17 @@ export function knobOf(spec, env) {
   const L = limitOf(spec);
   const at = (r) => fix + (d.v[d.hi] - fix) * (r / base);
   // 사람이나 물건은 4.2명처럼 나뉘지 않는다
-  const whole = /^(명|인|대|개|건|회|곳|권|석|팀|층|번|쌍|벌|채|마리|자리|교실|일|개월|주)$/.test(spec['바꿀단위'] || '') && Number.isInteger(base);
-  const step = hi - lo <= 5 ? (whole ? 1 : 0.1) : hi - lo > 400 ? 10 ** Math.floor(Math.log10((hi - lo) / 100)) : 1;
+  const whole = /^(명|인|대|개|건|회|곳|권|석|팀|층|번|쌍|벌|채|마리|자리|교실|일|개월|주)$/.test(spec['바꿀단위'] || '') && Number.isInteger(base) && !/평균/.test(spec['바꿀값']);
+  const e = ((L - fix) / (d.v[d.hi] - fix)) * base;
+  // 경계가 9.6건처럼 정수 사이에 있으면 그 자리까지 밀어 볼 수 있어야 한다
+  const between = !whole && e > lo && e < hi && Math.abs(e - Math.round(e)) > 0.02;
+  // 기준값이 눈금 위에 있게 한다
+  const on = (step, span) => [1, 2, 5, 10, 20, 50, 100].map((k) => step / k).find((x) => Math.abs(span / x - Math.round(span / x)) < 1e-6) || step;
+  const rough = hi - lo <= (between ? 40 : 5) ? (whole ? 1 : 0.1) : hi - lo > 400 ? 10 ** Math.floor(Math.log10((hi - lo) / 100)) : 1;
+  const step = whole ? rough : on(rough, base - lo);
   const nice = 10 ** Math.floor(Math.log10(Math.max(L, 1e-9))) / 20;
   const lr = /없음/.test(spec['한도범위'] || '') || !Number.isFinite(L) ? null : rangeIn(spec['한도범위'], spec['단위']) || [Math.round((L * 0.6) / nice) * nice, Math.round((L * 2) / nice) * nice];
-  return {name: spec['바꿀값'], unit: spec['바꿀단위'] || '%', base, lo, hi, step, fix, at, limit: L, goal: goalUp(spec, d), aim: isAim(spec), limitName: limitName(spec), limitRange: lr, limitStep: nice, edge: (x) => (((x ?? L) - fix) / (d.v[d.hi] - fix)) * base, d};
+  return {name: spec['바꿀값'], unit: spec['바꿀단위'] || '%', base, lo, hi, step, fix, at, limit: L, goal: goalUp(spec, d), aim: isAim(spec), limitName: limitName(spec), limitRange: lr, limitStep: lr ? on(Math.min(nice, stepOf((lr[1] - lr[0]) / 40)), L - lr[0]) : nice, edge: (x) => (((x ?? L) - fix) / (d.v[d.hi] - fix)) * base, d};
 }
 const limitName = (spec) => spec['한도이름'] || (spec['목표'] !== undefined ? '목표' : '한도');
 const unitOf = (spec) => spec['단위'] || '';
@@ -167,7 +182,7 @@ function bars(spec, env) {
   const u = unitOf(spec);
   const du = u === '%' ? '%p' : u;
   const name = limitName(spec);
-  const val = (v) => (Math.abs(v) < 1e-9 ? `0${/원$/.test(u) ? '원' : u}` : `${fmt(v, dec)}${u}`);
+  const val = (v) => (Math.abs(v) < 1e-9 ? (scaleOf(u) > 1 ? '0' : `0${u}`) : `${fmt(v, dec)}${u}`); // '0백만 원'이라고 쓰지 않는다
   const hi = d.hi;
   // 첫 막대가 한도 선보다 높으면 선 이름이 막대에 묻힌다. 이름 자리만큼 막대를 오른쪽으로 민다
   const tag = hasL ? `${name} ${fmt(L, decOf(String(L)))}${u}` : '';
@@ -178,8 +193,6 @@ function bars(spec, env) {
   const X = (i) => xb + slot * (i + 0.5) - bw / 2;
   const base = H - (d.side ? 74 : 50);
   const most = Math.max(...d.v, hasL ? L : 0, knob ? Math.max(knob.at(knob.lo), knob.at(knob.hi)) : 0) || 1;
-  const K = (base - 72) / (most * 1.02);
-  const ly = base - L * K;
   const r = knob ? st.r ?? knob.base : null;
   const amount = d.v.map((v, i) => (knob && i === hi ? knob.at(r) : v));
   const dec = Math.max(d.dec, 0);
@@ -190,48 +203,73 @@ function bars(spec, env) {
     return i < hi ? 1 : i === hi ? io(env.p('!솟음', env.gap('!솟음', '!한도', 1.7), 0.35)) : later[i] === undefined ? 0 : io(env.p(later[i], 1.2));
   });
   const alpha = d.v.map((v, i) => (hi < 0 ? 1 : i === hi ? 1 : i < hi || knob || env.still ? (env.still ? 0.8 : 0.5) : 0.3 + 0.7 * Math.min(1, grow[i] * 4)));
+  const fz = n > 4 ? 0.82 : 1;
+  const plain = env.still || knob; // 솟는 움직임 없이 한꺼번에 보이는 그림
+  // 값 a인 막대 i의 글을 어디에 어떤 크기로 놓을지. K는 값 1의 높이(px), g는 솟은 정도
+  const spot = (i, a, K, g = 1) => {
+    const h = a * g;
+    const ly = base - L * K;
+    const y = base - h * K;
+    const end = base - a * K;
+    const over = hasL && !goal && h > L;
+    const big = i === hi;
+    const [dif, dd] = gapTo(a, hasL ? L : 0, dec);
+    const bad = goal ? dif < 0 : dif > 0;
+    const told = hasL && (hi < 0 ? over || (goal && a < L) : big);
+    const say = dif === 0 ? `${josa(name, '과와')} 같음` : goal ? (bad ? `${name}보다 ${fmt(-dif, dd)}${du} 모자람` : `${name}보다 ${fmt(dif, dd)}${du} 많음`) : bad ? `${name}보다 ${fmt(dif, dd)}${du} 많음` : aim ? `${name}보다 ${fmt(-dif, dd)}${du} 적음` : `${name}까지 ${fmt(-dif, dd)}${du} 남음`;
+    // 높이가 비슷한 이웃 막대가 있으면 그 막대의 값과 글이 한 줄에 놓인다. 맞붙지 않게 폭을 줄인다
+    const beside = [i - 1, i + 1].filter((j) => amount[j] !== undefined && Math.abs(base - amount[j] * K - (goal ? (bad ? ly : end) : bad ? end : ly)) < 34);
+    const room = beside.length ? 2 * (slot - 7) - Math.max(...beside.map((j) => Math.min(env.w(val(amount[j]), 21 * fz, 700), nar ? slot * 0.86 : 999))) : slot + (nar ? 0 : 26);
+    const slim = hi >= 0 && env.w(say, 18, 700) > room; // 칸이 좁으면 두 줄로 나눈다. 강조가 없는 그림은 '초과'만 적으니 한 줄이다
+    const more = slim ? 20 : 0;
+    const right = big && !plain && bad && !goal && i < n - 1 && later[i + 1] === undefined && slot > 190;
+    const inside = hasL && h <= L && y - ly < 46 && h * K > 52;
+    const z = (big ? 32 : 21) * fz;
+    const vz = nar ? Math.min(z, (z * slot * (beside.length ? 0.86 : big ? 1.2 : 0.96)) / Math.max(1, env.w(val(h), z, 700))) : z;
+    let at = y - (told && !right && (over || (goal && !bad)) ? 36 + more : 12);
+    // 낮은 막대의 숫자가 한도 선에 걸리면, 막대가 솟는 동안 선 위로 옮긴다. 선 위에 이미 쓸 글이 있으면 그 위에 둔다
+    if (hasL && !inside && a <= L && end - ly < vz * 0.8 + 18) at += (ly - 12 - (big || i === 0 ? 26 + (big ? more : 0) : 0) - at) * (base - ly < 90 ? 1 : clamp((g - 0.85) / 0.15));
+    const above = goal ? (bad ? ly - 12 : y - 11) : bad ? y - 11 : ly - 12;
+    return {h, y, over, big, bad, told, say, dif, dd, room, slim, right, inside, vz, at, above, top: Math.min(inside ? 999 : at - vz * 0.8, told && !right && hi >= 0 ? above - more - 14 : 999)};
+  };
+  // 가장 높이 놓이는 글도 그림 안에 들게 막대를 낮춘다. 본문의 그림은 제목과도 떨어뜨린다
+  const free = env.still ? 32 : 6;
+  let K = (base - 72) / (most * 1.02);
+  const tops = () => Math.min(...d.v.flatMap((v, i) => (knob && i === hi ? [knob.at(knob.lo), v, knob.at(knob.hi)] : [v]).map((a) => spot(i, a, K).top)));
+  for (let k = 0; k < 8 && tops() < free - 0.5; k++) K *= Math.max(0.5, 1 - (free - tops()) / (most * K));
+  const ly = base - L * K;
   const near = (i) => (knob || env.still ? 1 : hi < 0 || i === hi ? env.p('!한도', 0.5, 0.72) : 0);
   const pre = knob || env.still ? 1 : io(env.p('시작', 1, 0.02));
   let s = `<line x1="${x0}" y1="${base}" x2="${x1}" y2="${base}" stroke="${C.ink}" stroke-width="2"/>`;
   const lab = [];
-  const fz = n > 4 ? 0.82 : 1;
+  const was = knob && Math.abs(r - knob.base) > (knob.hi - knob.lo) * 0.03 ? base - d.v[hi] * K : null;
   amount.forEach((a, i) => {
-    const h = a * grow[i];
+    const {h, y, over, big, bad, told, say, dif, dd, room, slim, right, inside, vz, at, above} = spot(i, a, K, grow[i]);
     const x = X(i);
-    const y = base - h * K;
     const mid = x + bw / 2;
     const c = NOW.test(d.names[i]) ? C.gray : C.blue;
-    const over = hasL && !goal && h > L;
     const body = over ? `<rect x="${r1(x)}" y="${r1(ly + 1)}" width="${r1(bw)}" height="${r1(L * K - 1)}" fill="${c}"/>${topR(x, y, bw, (h - L) * K - 1, C.red)}` : topR(x, y, bw, h * K, c);
     s += G(alpha[i], body);
     const op = Math.max(alpha[i], 0.8);
-    const big = i === hi;
-    const [dif, dd] = gapTo(a, hasL ? L : 0, dec);
-    const show = hasL && (hi < 0 ? over || (goal && a < L) : big) ? near(i) : 0;
-    const bad = goal ? dif < 0 : dif > 0;
-    const even = dif === 0; // 보이는 자릿수에서 차이가 없다
-    const say = even ? `${josa(name, '과와')} 같음` : goal ? (bad ? `${name}보다 ${fmt(-dif, dd)}${du} 모자람` : `${name}보다 ${fmt(dif, dd)}${du} 많음`) : bad ? `${name}보다 ${fmt(dif, dd)}${du} 많음` : aim ? `${name}보다 ${fmt(-dif, dd)}${du} 적음` : `${name}까지 ${fmt(-dif, dd)}${du} 남음`;
-    const slim = env.w(say, 18, 700) > slot + (nar ? 0 : 26); // 칸이 좁으면 두 줄로 나눈다
-    const more = slim ? 20 : 0;
-    const right = big && !knob && !env.still && bad && !goal && i < n - 1 && later[i + 1] === undefined && slot > 190;
-    const inside = hasL && h <= L && y - ly < 46 && h * K > 52;
-    const vz = Math.min((big ? 32 : 21) * fz, nar ? (((big ? 32 : 21) * slot * (big ? 1.2 : 0.96)) / Math.max(1, env.w(val(h), big ? 32 : 21, 700))) : 99);
+    const show = told ? near(i) : 0;
     const iz = big ? 27 * fz : vz;
-    let at = y - (show > 0 && !right && (over || (goal && !bad)) ? 36 + more : 12);
-    // 낮은 막대의 숫자가 한도 선에 걸리면, 막대가 솟는 동안 선 위로 옮긴다. 선 위에 이미 쓸 글이 있으면 그 위에 둔다
-    const end = base - a * K;
-    if (hasL && !inside && a <= L && end - ly < vz * 0.8 + 18) at += (ly - 12 - (big || i === 0 ? 26 + (big ? more : 0) : 0) - at) * (base - ly < 90 ? 1 : clamp((grow[i] - 0.85) / 0.15));
     if (grow[i] > 0.02) {
-      if (inside) lab.push(T(mid, y + 32 * fz, val(h), Math.min(iz, (iz * (bw - 18)) / Math.max(1, env.w(val(h), iz, 700))), 700, c === C.gray || alpha[i] < 0.6 ? C.ink : '#fff', 'middle', op));
+      const nz = Math.min(iz, (iz * (bw - 18)) / Math.max(1, env.w(val(h), iz, 700)));
+      const ty = y + 32 * fz;
+      // 보고서 기준을 나타내는 점선이 값을 가로지르면 값을 점선 아래로 내린다
+      const drop = i === hi && was !== null && was > ty - nz * 0.8 - 5 && was < ty + 7 ? was + nz * 0.8 + 8 : ty;
+      if (inside) lab.push(T(mid, Math.min(drop, base - 8), val(h), nz, 700, c === C.gray || alpha[i] < 0.6 ? C.ink : '#fff', 'middle', op));
       else lab.push(T(mid, at, val(h), vz, 700, over ? C.redT : C.ink, 'middle', op));
     }
     if (show > 0 && right) lab.push(G(show, `<path d="M${r1(x + bw + 8)} ${r1(ly - 2)}h12M${r1(x + bw + 14)} ${r1(ly - 2)}V${r1(y + 1)}M${r1(x + bw + 8)} ${r1(y + 1)}h12" stroke="${C.redT}" stroke-width="2" fill="none"/>${T(x + bw + 28, Math.min((ly + y) / 2, ly - 34) - 4, `${name}보다`, 18, 700, C.redT, 'start')}${T(x + bw + 28, Math.min((ly + y) / 2, ly - 34) + 20, `${fmt(dif, dec)}${du} 많음`, 20, 700, C.redT, 'start')}`));
     else if (show > 0 && hi < 0) lab.push(T(mid, over ? y - 12 : at - 23 * fz, goal ? `${name} 미달` : `${name} 초과`, 16 * fz, 700, C.redT, 'middle', show));
     else if (show > 0) {
-      const above = goal ? (bad ? ly - 12 : y - 11) : bad ? y - 11 : ly - 12;
       const ink = bad ? C.redT : C.grnT;
-      const cut = say.indexOf(' ');
-      if (slim) lab.push(T(mid, above - 20, say.slice(0, cut), 16, 700, ink, 'middle', show), T(mid, above, say.slice(cut + 1), 16, 700, ink, 'middle', show));
+      // 두 줄의 폭이 가장 고른 자리에서 나눈다('2안'만 홀로 남지 않게)
+      const wide = (k) => Math.max(env.w(say.slice(0, k), 16, 700), env.w(say.slice(k + 1), 16, 700));
+      const cut = [...say.matchAll(/ /g)].map((m) => m.index).reduce((a, b) => (wide(b) < wide(a) ? b : a), say.indexOf(' '));
+      const sz = Math.min(16, Math.max(12.5, (16 * room) / Math.max(1, wide(cut))));
+      if (slim) lab.push(T(mid, above - 20, say.slice(0, cut), sz, 700, ink, 'middle', show), T(mid, above, say.slice(cut + 1), sz, 700, ink, 'middle', show));
       else lab.push(T(clamp(mid, 110, W - 110), above, say, 18, 700, ink, 'middle', show));
     }
     const nm = fitLines(env, bare(d.names[i]) || d.names[i], 19 * fz, 700, slot - 10, 1, 13);
@@ -243,9 +281,8 @@ function bars(spec, env) {
       if (Number.isFinite(v)) s += T(mid, base + 53, side, nar ? Math.min(15.5, (15.5 * (slot - 6)) / env.w(side, 15.5, 400)) : 16.5 * fz, 400, C.ink, 'middle', p * op);
     }
   });
-  if (knob && Math.abs(r - knob.base) > (knob.hi - knob.lo) * 0.03) {
-    const y = base - d.v[hi] * K;
-    s += `<path d="M${r1(X(hi) + 2)} ${r1(y)}h${r1(bw - 4)}" stroke="#fff" stroke-width="2.5" stroke-dasharray="7 5" opacity=".9"/>`;
+  if (was !== null) {
+    s += `<path d="M${r1(X(hi) + 2)} ${r1(was)}h${r1(bw - 4)}" stroke="#fff" stroke-width="2.5" stroke-dasharray="7 5" opacity=".9"/>`;
   }
   if (hasL) {
     const hit = env.done || env.still ? 0 : env.p(knob ? '!넘음' : '!한도', 0.7, 0.72);
@@ -280,7 +317,7 @@ export function verdict(spec, env) {
   const v = k.at(r);
   const [dif, dd] = gapTo(v, L, k.d.dec);
   const won = /^(조|억|천만|백만|만|천)$/.test(u) ? `${u} 원` : u;
-  const rs = `${k.name} ${fmt(r, k.step < 1 ? 1 : 0)}${k.unit}`;
+  const rs = `${k.name} ${fmt(r, atMost(r, k.step < 1 ? 1 : 0))}${k.unit}`;
   return `${rs}${batchim(rs) ? '이면' : '면'} ${bare(k.d.names[k.d.hi])}의 ${josa(k.d.title, '은는')} ${josa(fmt(v, k.d.dec) + won, '으로로')}, ${dif ? `${k.limitName}보다 ${fmt(Math.abs(dif), dd)}${won} ${dif > 0 ? '많습니다' : '적습니다'}` : `${josa(k.limitName, '과와')} 같습니다`}.`;
 }
 
@@ -329,7 +366,7 @@ function axis(spec, env) {
     const lb = mo ? (step >= 12 ? `${Math.floor(v / 12)}년` : `${String(Math.floor(v / 12)).slice(2)}. ${(v % 12) + 1}월`) : `${fmt(v)}${u}`;
     s += `<line x1="${r1(x(v))}" y1="${r1(top)}" x2="${r1(x(v))}" y2="${H - 62}" stroke="#E3E8ED" stroke-width="1"/>${T(x(v), H - 36, lb, mo ? 14.5 : 16.5, marks.some((k) => k.v === v) ? 700 : 400, C.ink)}`;
   }
-  const color = [C.blue, C.grn, C.gray, '#7A5BA8', '#B0701E'];
+  const color = [C.blue, C.grn, '#64778A', '#7A5BA8', '#B0701E']; // 모두 흰 글자가 읽히는 짙기
   const at = rows.map((r, i) => {
     const pk = picks && i === 1 && env.done ? st.k ?? picks[st.pick ?? picks.length - 1].v : null;
     const a = pk ?? r.a + (r.a2 - r.a) * move;
@@ -437,8 +474,9 @@ function people(spec, env) {
   const nw = env.w(`${fmt(all)}${u}`, 42, 700);
   const stays = `${fmt(stay)}${u}${spec['남음말'] ? ` ${spec['남음말']}` : ''}`;
   const rest = `${fmt(all - stay)}${u}${spec['나머지말'] ? ` ${spec['나머지말']}` : ''}`;
-  s += G(1 - gone, T(34, 58, `${fmt(num)}${u}`, 42, 700, C.ink, 'start', clamp(come * 8)) + (nar ? T(34, 88, spec['전체말'] || '', 18, 400, C.ink, 'start', known) : T(48 + nw, 56, spec['전체말'] || '', 19, 400, C.ink, 'start', known)));
-  s += G(gone, T(34, 58, stays, nar ? Math.min(32, (32 * (W - 60)) / env.w(stays, 32, 700)) : 34, 700, C.blue, 'start') + (nar ? T(34, 88, rest, 19, 700, '#5b6975', 'start') : T(W - 34, 56, rest, 21, 700, '#5b6975', 'end')));
+  // 앞의 수가 다 사라진 뒤에 새 수가 나온다. 함께 바꾸면 두 수가 겹쳐 읽히지 않는다
+  s += G(clamp(1 - gone * 2.2), T(34, 58, `${fmt(num)}${u}`, 42, 700, C.ink, 'start', clamp(come * 8)) + (nar ? T(34, 88, spec['전체말'] || '', 18, 400, C.ink, 'start', known) : T(48 + nw, 56, spec['전체말'] || '', 19, 400, C.ink, 'start', known)));
+  s += G(clamp(gone * 2.2 - 1.2), T(34, 58, stays, nar ? Math.min(32, (32 * (W - 60)) / env.w(stays, 32, 700)) : 34, 700, C.blue, 'start') + (nar ? T(34, 88, rest, 19, 700, '#5b6975', 'start') : T(W - 34, 56, rest, 21, 700, '#5b6975', 'end')));
   if (per > 1) s += T(W - 34, nar ? 104 : 82, `${folk ? '사람 하나는' : '한 칸은'} ${fmt(per)}${u}`, 14, 400, '#4d5a66', 'end');
   return s;
 }

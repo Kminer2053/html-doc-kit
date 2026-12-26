@@ -6,6 +6,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
 import {findChrome} from './browser.mjs';
+import {newerThan} from './check.mjs';
 import {VERSION} from './core.mjs';
 import {STYLE_NAME, ttfOf} from './font.mjs';
 
@@ -124,12 +125,16 @@ const readJson = (f, fallback) => {
     throw new Error(`${f}을 읽지 못해 그대로 두었습니다(${e.message})`);
   }
 };
+// 사용자의 파일이 쓰던 줄바꿈. Windows에서 만든 설정과 지침(CRLF)을 LF로 바꿔 쓰면 내용이 같아도 모든 줄이 바뀐 것으로 보인다
+const eolOf = (s) => (/\r?\n/.exec(s)?.[0] === '\r\n' ? '\r\n' : '\n');
 // 처음 고칠 때 .doc-kit-bak을, 그 뒤로 내용이 바뀔 때마다 시각을 붙인 백업을 남긴다
 const writeJson = (f, v) => {
   fs.mkdirSync(path.dirname(f), {recursive: true});
-  const text = JSON.stringify(v, null, 2) + '\n';
+  let text = JSON.stringify(v, null, 2) + '\n';
   if (fs.existsSync(f)) {
-    if (fs.readFileSync(f, 'utf-8') === text) return;
+    const was = fs.readFileSync(f, 'utf-8');
+    text = text.replace(/\n/g, eolOf(was));
+    if (was === text) return;
     fs.copyFileSync(f, fs.existsSync(f + '.doc-kit-bak') ? `${f}.doc-kit-bak.${Date.now()}` : f + '.doc-kit-bak');
   }
   fs.writeFileSync(f, text);
@@ -146,16 +151,17 @@ function rules(cli) {
 function upsertBlock(file, text) {
   fs.mkdirSync(path.dirname(file), {recursive: true});
   let s = fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : '';
-  const block = `${START}\n${text}\n${END}\n`;
-  if (s.includes(START)) s = s.replace(new RegExp(`${START}[\\s\\S]*?${END}\\n?`), () => block);
-  else s = s + (s && !s.endsWith('\n') ? '\n' : '') + (s ? '\n' : '') + block;
+  const eol = eolOf(s);
+  const block = `${START}\n${text}\n${END}\n`.replace(/\n/g, eol);
+  if (s.includes(START)) s = s.replace(new RegExp(`${START}[\\s\\S]*?${END}(?:\\r?\\n)?`), () => block);
+  else s = s + (s && !s.endsWith('\n') ? eol : '') + (s ? eol : '') + block;
   fs.writeFileSync(file, s);
 }
 function dropBlock(file) {
   if (!fs.existsSync(file)) return;
   const s = fs.readFileSync(file, 'utf-8');
   if (!s.includes(START)) return;
-  const rest = s.replace(new RegExp(`\\n?${START}[\\s\\S]*?${END}\\n?`), '');
+  const rest = s.replace(new RegExp(`(?:\\r?\\n)?${START}[\\s\\S]*?${END}(?:\\r?\\n)?`), '');
   if (rest.trim() || isLink(file)) fs.writeFileSync(file, rest);
   else fs.rmSync(file, {force: true}); // 우리 지침만 있던 파일
 }
@@ -507,13 +513,25 @@ export function hookNode(home = os.homedir()) {
   return null;
 }
 
+// 지원되는 계열마다 가장 새 보안판. 키트를 낼 때 https://nodejs.org/dist/index.json의 security로 갱신한다
+export const SAFE_NODE = {22: '22.24.0', 24: '24.24.0', 26: '26.15.0'};
+// 낮은 판에서도 키트는 돌기 때문에 막지 않고 알린다. 회사 PC에서는 Node를 바로 올리지 못할 수 있다
+export function nodeNote(version = process.versions.node) {
+  const major = parseInt(version, 10);
+  if (major < 22) return [false, `Node v${version} (22 이상 필요)`];
+  const safe = SAFE_NODE[major];
+  const last = Object.values(SAFE_NODE).at(-1);
+  if (!safe && major < parseInt(last, 10)) return [null, `Node v${version}: 지원이 끝난 계열이라 보안 수정이 나오지 않습니다. ${last} 이상으로 올리세요(키트는 지금도 동작합니다)`];
+  if (safe && newerThan(safe, version)) return [null, `Node v${version}: 보안 수정이 빠진 버전입니다. ${safe} 이상으로 올리세요(키트는 지금도 동작합니다)`];
+  return [true, `Node v${version}`];
+}
+
 export function doctor({home = os.homedir(), agents, platform = process.platform, env = process.env, probe, readReg} = {}) {
   if (agents) checkAgents(agents);
   const p = paths(home);
   const lines = [];
   const say = (ok, m) => lines.push(`${ok === true ? '정상' : ok === false ? '문제' : '주의'}  ${m}`);
-  const major = Number(process.versions.node.split('.')[0]);
-  say(major >= 22, `Node ${process.version} (22 이상 필요)`);
+  say(...nodeNote());
   const chrome = findChrome();
   say(chrome ? true : null, chrome ? `브라우저 시험: ${chrome}` : '브라우저를 찾지 못해 C6이 미실행됩니다');
   say(fs.existsSync(p.bin), `실행 파일 ${p.bin} (키트 ${VERSION})`);

@@ -68,20 +68,47 @@ marked.use({tokenizer: {del: (src) => (src.startsWith('~~') ? false : undefined)
 // 둘째 줄의 2026이 2027로, 목록 뒤의 서명 날짜가 '3. 12. 26.'으로 바뀐다. 첫 점을 잠시 다른 글자로 바꿔 두었다가 되돌린다
 const DOT = '\uE000';
 const DATE_LINE = /^([ \t]*(?:>[ \t]*|[-*+][ \t]+|\d{1,3}[.)][ \t]+)*)((?:19|20)\d\d(?=\.(?:[ \t]|$))|(?:1[0-2]|0?[1-9])(?=\.[ \t]?(?:3[01]|[12]\d|0?[1-9])\.(?:[ \t(~]|$)))\./;
+// 본문에 직접 쓴 HTML 안의 빈 줄. 마크다운에서 HTML은 빈 줄에서 끝나므로, 막대마다 빈 줄로 나눠 쓴 <svg>는 첫 막대만 남고 나머지가 문단으로 떨어지고,
+// 들여 쓴 표의 행이나 카드는 코드 블록이 된다. SVG 안의 빈 줄은 빼고, 열린 HTML 안에서 빈 줄 뒤에 오는 들여 쓴 태그는 들여쓰기를 없앤다.
+// 빈 줄로 띄워 쓴 마크다운(<td> 안의 **굵게** 등)은 그대로 읽힌다
+const HTML_OPEN = /<(table|div|section|article|figure|ul|ol|dl|main|header|footer|aside|nav|details|form|fieldset)\b/gi;
+const HTML_CLOSE = /<\/(table|div|section|article|figure|ul|ol|dl|main|header|footer|aside|nav|details|form|fieldset)\s*>/gi;
+const countOf = (s, re) => (s.match(re) || []).length;
+function joinHtml(lines, fenced) {
+  let depth = 0;
+  let svg = 0;
+  let blank = false;
+  const lastSvg = lines.findLastIndex((l) => /<\/svg\s*>/i.test(l));
+  return lines.flatMap((line, i) => {
+    if (fenced[i]) return ((blank = false), [line]);
+    if (!line.trim()) return ((blank = true), svg ? [] : [line]);
+    const tag = /^[ \t]*<[a-z/!]/i.test(line);
+    const out = depth && blank && /^(?: {4}|\t| +\t)/.test(line) && tag ? line.trimStart() : line;
+    blank = false;
+    // 문장 속의 `<svg>` 같은 글은 세지 않는다. 태그로 시작하는 줄부터 센다
+    if (svg || depth || tag) {
+      depth = Math.max(0, depth + countOf(line, HTML_OPEN) - countOf(line, HTML_CLOSE));
+      svg = Math.max(0, svg + (i < lastSvg || svg ? countOf(line, /<svg\b(?![^>]*\/>)/gi) : 0) - countOf(line, /<\/svg\s*>/gi));
+    }
+    return [out];
+  });
+}
 const LIST_LINE = /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
 export function markdown(md) {
   let fence = '';
   let above = false; // 바로 윗줄이 날짜 줄이거나 목록이면 줄을 나눠 둔다. 그냥 두면 한 줄로 붙는다
   const out = [];
+  const fenced = [];
   for (const line of md.split('\n')) {
     const f = /^[ \t]*(?:>[ \t]*)*(`{3,}|~{3,})/.exec(line)?.[1];
+    fenced.push(!!(fence || f));
     if (f && (!fence || f.startsWith(fence))) fence = fence ? '' : f;
     const date = !fence && !f && DATE_LINE.test(line);
     if (date && above && !/^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d{1,3}[.)])[ \t]/.test(line.replace(DATE_LINE, `$1$2${DOT}`))) out[out.length - 1] += '  ';
     out.push(date ? line.replace(DATE_LINE, `$1$2${DOT}`) : line);
     above = date || (!fence && !f && LIST_LINE.test(line));
   }
-  return marked.parse(out.join('\n')).replaceAll(DOT, '.');
+  return marked.parse(joinHtml(out, fenced).join('\n')).replaceAll(DOT, '.');
 }
 // SVG 안의 <style>(차트 글자 모양 등)은 문서 전체 모양이 아니다. 문서 스타일로 옮기지 않고 그 자리에서 범위만 씌운다.
 // 그래야 이것만 있는 문서가 기본 모양을 쓰고, 본문을 꺼내 고쳐 되돌려도 어느 스타일이 SVG 몫인지 잃지 않는다
@@ -308,12 +335,51 @@ export const pageTitleOf = (p) => p.title || headingOf(p.html);
 
 // 스타일에 적힌 장표 크기. .slide{width:1280px;height:720px}를 1920×1080 쪽에 놓으면 왼쪽 위 일부만 채운다.
 // 맨 바깥 규칙만 본다(@media 안의 인쇄용 크기 등은 쓰지 않는다). 높이를 모르면 정하지 않는다
-const pxOf = (decl, name) => Number(new RegExp(`(?:^|[;\\s])${name}\\s*:\\s*(\\d+(?:\\.\\d+)?)px`, 'i').exec(decl)?.[1]) || 0;
-function boxOf(decl) {
-  const w = pxOf(decl, 'width');
-  const r = /(?:^|[;\s])aspect-ratio\s*:\s*(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?))?/i.exec(decl);
-  const h = pxOf(decl, 'height') || pxOf(decl, 'min-height') || (r && w ? (w * Number(r[2] || 1)) / Number(r[1]) : 0);
-  return w >= 400 && h >= 300 && w / h < 3 && h / w < 2 ? {w: Math.round(w), h: Math.round(h)} : null;
+// 크기는 변수(--page-w)·계산식(calc)·인쇄 단위(mm)로도 적는다. rem은 뷰어의 기본 글자 크기(16px)로 읽는다
+const UNIT = {px: 1, '': 1, mm: 96 / 25.4, cm: 96 / 2.54, in: 96, pt: 96 / 72, pc: 16, rem: 16};
+function withVars(v, vars, deep = 0) {
+  const at = v.search(/var\(/i);
+  if (at < 0 || deep > 12) return v;
+  let end = at + 4;
+  for (let d = 1; end < v.length && d; end++) d += v[end] === '(' ? 1 : v[end] === ')' ? -1 : 0;
+  const [, name, spare = ''] = /^\s*(--[^\s,]+)\s*(?:,([\s\S]*))?$/.exec(v.slice(at + 4, end - 1)) || [];
+  return withVars(v.slice(0, at) + (vars[name] ?? spare) + v.slice(end), vars, deep + 1);
+}
+// 숫자와 + - * / 괄호만 있는 식을 계산한다. 창 크기나 %처럼 여기서 알 수 없는 값이 있으면 0이다
+function amount(v) {
+  const known = v.replace(/!important/i, '').replace(/calc(?=\()/gi, '').replace(/(\d+(?:\.\d+)?|\.\d+)([a-z%]*)/gi, (all, n, u) => (u.toLowerCase() in UNIT ? `${Number(n) * UNIT[u.toLowerCase()]}` : '?'));
+  const t = known.match(/\d+(?:\.\d+)?(?:e-?\d+)?|\S/gi) || [];
+  let i = 0;
+  const one = () => {
+    if (t[i] === '(') {
+      i++;
+      const x = sum();
+      return t[i++] === ')' ? x : NaN;
+    }
+    if (t[i] === '-') return i++, -one();
+    return Number(t[i++] ?? NaN);
+  };
+  const times = () => {
+    let x = one();
+    while (t[i] === '*' || t[i] === '/') x = t[i++] === '*' ? x * one() : x / one();
+    return x;
+  };
+  const sum = () => {
+    let x = times();
+    while (t[i] === '+' || t[i] === '-') x = t[i++] === '+' ? x + times() : x - times();
+    return x;
+  };
+  const x = sum();
+  return i === t.length && Number.isFinite(x) && x > 0 ? x : 0;
+}
+const customProps = (decl) => Object.fromEntries([...decl.matchAll(/(?:^|[;\s])(--[\w\u0080-\uffff-]+)\s*:\s*([^;]*)/g)].map((m) => [m[1], m[2].trim()]));
+function boxOf(decl, vars = {}) {
+  const all = {...vars, ...customProps(decl)};
+  const pxOf = (name) => amount(withVars(new RegExp(`(?:^|[;\\s])${name}\\s*:\\s*([^;]+)`, 'i').exec(decl)?.[1] || '', all));
+  const w = pxOf('width');
+  const h = pxOf('height') || pxOf('min-height') || w / pxOf('aspect-ratio') || 0;
+  // 최소 높이만 적은 쪽은 내용만큼 길어진다
+  return w >= 400 && h >= 300 && w / h < 3 && h / w < 2 ? {w: Math.round(w), h: Math.round(h), ...(pxOf('height') ? {} : {grows: true})} : null;
 }
 const classRule = (name) => new RegExp(`(?:^|[\\s>+~])[a-z]*\\.${name}$`, 'i');
 // slide·page라는 이름이 없는 쪽(<section data-page>, 맨 위 <section>)의 규칙: 태그, [data-page], 모든 쪽이 함께 쓰는 클래스
@@ -322,18 +388,36 @@ function pageRule(nodes) {
   const shared = classes(nodes[0]).filter((c) => /^[\w-]+$/.test(c) && nodes.every((n) => classes(n).includes(c)));
   return new RegExp(`(?:^|[\\s>+~])(?:${tag}[a-z]*\\[data-page\\]${shared.length ? `|[a-z]*\\.(?:${shared.join('|')})` : ''})$`, 'i');
 }
-function boxInCss(css, own) {
+// 맨 바깥 규칙을 하나씩 넘긴다(@media 등의 안은 보지 않는다)
+function topRules(css, each) {
   const s = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  let box = null;
   for (let i = 0, from = 0, depth = 0, open = 0; i < s.length; i++) {
     if (s[i] === '{' && !depth++) open = i;
     else if (s[i] === '}' && depth && !--depth) {
       const sel = s.slice(from, open).trim();
-      if (!sel.startsWith('@') && sel.split(',').some((x) => own.test(x.trim()))) box = boxOf(s.slice(open + 1, i)) || box;
+      if (!sel.startsWith('@')) each(sel.split(',').map((x) => x.trim()), s.slice(open + 1, i));
       from = i + 1;
     } else if (s[i] === ';' && !depth) from = i + 1;
   }
+}
+function rootVars(css) {
+  const vars = {};
+  topRules(css, (sels, decl) => sels.some((x) => /^(?::root|html|body|\*)$/i.test(x)) && Object.assign(vars, customProps(decl)));
+  return vars;
+}
+function boxInCss(css, own, vars) {
+  let box = null;
+  topRules(css, (sels, decl) => sels.some((x) => own.test(x)) && (box = boxOf(decl, vars) || box));
   return box;
+}
+// 쪽 요소를 스스로 flex나 grid로 놓는 문서인지. 이름으로 찾은 쪽은 그 클래스가 든 모든 규칙(.slide.active 등)을 본다
+function laysOut(css, nodes, own) {
+  const set = /(?:^|[;\s])display\s*:\s*(?:inline-)?(?:flex|grid|table|flow-root)/i;
+  const names = [...new Set(nodes.flatMap(classes))].filter((c) => /^[\w-]+$/.test(c) && c !== 'active' && c !== 'dk-source-page');
+  const last = names.length ? new RegExp(`(?:^|[\\s>+~])[^\\s>+~]*\\.(?:${names.join('|')})(?![\\w-])[^\\s>+~]*$`, 'i') : null;
+  let hit = nodes.some((n) => set.test(attr(n, 'style') || ''));
+  topRules(css, (sels, decl) => (hit ||= set.test(decl) && sels.some((x) => own.test(x) || last?.test(x))));
+  return hit;
 }
 
 // HTML 입력을 쪽 목록으로 바꾼다
@@ -350,10 +434,13 @@ export function pagesFromHtml(source, baseDir, opts, warn) {
   const out = [];
   const kind = type || (how === 'slide' ? 'slide' : 'auto');
   const drawn = {};
+  const vars = rootVars(css);
   let boxed = 0;
+  // 최소 높이만 적은 세로 쪽은 폭만 정하고 내용만큼 길어지게 둔다
+  const sheet = (x, fixed) => (x.grows && !fixed && x.h > x.w ? {w: x.w} : {w: x.w, h: x.h});
   // 종류를 적지 않고 이름도 없는 쪽은 스타일에 적힌 크기로 알아본다. 가로로 긴 쪽이면 장표다.
   // auto로 보면 1280px 장표가 A4 폭에 갇혀 양옆이 잘리고, 끝내 문서 스타일을 버리게 된다
-  const plainBox = !type && (how === 'mark' || how === 'section') && !nodes.some((n) => hasAttr(n, 'data-dk-src') || ['slide', 'page'].some((x) => classes(n).includes(x))) ? boxInCss(css, pageRule(nodes)) : null;
+  const plainBox = !type && (how === 'mark' || how === 'section') && !nodes.some((n) => hasAttr(n, 'data-dk-src') || ['slide', 'page'].some((x) => classes(n).includes(x))) ? boxInCss(css, pageRule(nodes), vars) : null;
   if (how === 'whole') {
     if (!textOf(body).trim() && !find(body, (c) => ['img', 'svg', 'table'].includes(c.tagName))) warn('본문이 비어 있습니다');
     out.push({html: inner(body), kind, notes: '', key: '', fromSource: false});
@@ -367,19 +454,24 @@ export function pagesFromHtml(source, baseDir, opts, warn) {
       const h = Number(attr(n, 'data-h')) || undefined;
       const own = attr(n, 'data-type');
       const name = ['slide', 'page'].find((x) => classes(n).includes(x));
-      const box = !w && name && (own || kind) === (name === 'slide' ? 'slide' : 'auto') ? boxOf(attr(n, 'style') || '') || (drawn[name] ??= boxInCss(css, classRule(name)) || 0) : 0;
+      const box = !w && name && (own || kind) === (name === 'slide' ? 'slide' : 'auto') ? boxOf(attr(n, 'style') || '', vars) || (drawn[name] ??= boxInCss(css, classRule(name), vars) || 0) : 0;
       const std = SIZES[name === 'slide' ? 'slide' : 'auto'];
-      const size = box && !(box.w === std.w && (!std.h || box.h === std.h)) ? box : {w, h};
+      const size = box && !(box.w === std.w && (!std.h || box.h === std.h)) ? sheet(box) : {w, h};
       const wrapper = hasAttr(n, 'data-dk-src');
-      const seen = !type && !own && !w && !name && !wrapper ? boxOf(attr(n, 'style') || '') || plainBox : null;
+      const seen = !type && !own && !w && !name && !wrapper ? boxOf(attr(n, 'style') || '', vars) || plainBox : null;
       const wide = !!seen && seen.w / seen.h >= 1.2;
-      if (wide || (box && name === 'slide')) boxed++;
+      if (seen || box) boxed++;
       if (!wrapper) addClass(n, 'dk-source-page', 'active');
       remove(n);
-      out.push({html: wrapper ? inner(n) : framed(serialize({nodeName: '#document-fragment', childNodes: [n]})), kind: own || (wide ? 'slide' : kind), notes, key, seconds, title, ...(seen ? (wide && seen.w === SIZES.slide.w && seen.h === SIZES.slide.h ? {} : seen) : size), fromSource: !wrapper});
+      out.push({html: wrapper ? inner(n) : framed(serialize({nodeName: '#document-fragment', childNodes: [n]})), kind: own || (wide ? 'slide' : kind), notes, key, seconds, title, ...(seen ? ((wide ? seen.w === SIZES.slide.w && seen.h === SIZES.slide.h : seen.grows && seen.w === SIZES.auto.w) ? {} : sheet(seen, wide)) : size), fromSource: !wrapper});
     }
-    // 크기가 적힌 장표에서 body의 여백은 쪽을 세로로 늘어놓을 때 띄우는 간격이다. 두면 쪽이 그만큼 눌려 바닥글이 잘린다
-    if (boxed && boxed === nodes.length && css) css += '\nbody{padding:0;gap:0}';
+    // 크기가 적힌 쪽에서 body의 여백과 쪽 자신의 바깥 여백은 쪽을 세로로 늘어놓을 때 띄우는 간격이다.
+    // 두면 쪽이 그만큼 눌리거나 밀려 바닥글과 오른쪽 끝이 잘리고, A4는 인쇄할 때 빈 쪽이 하나씩 더 나온다.
+    // flow-root는 첫 제목의 위 여백이 쪽 밖으로 새는 것을 막는다(kit.css의 같은 규칙은 display를 적지 않은 문서에만 닿는다).
+    // 크기를 모르는 장표도 쪽 높이가 정해져 있어 바깥 여백만큼 밀려난다.
+    // box-sizing을 빠뜨리고 width:210mm;padding:20mm로 적은 쪽은 250mm가 되어 오른쪽이 잘린다. 적은 크기는 여백을 포함한 용지 크기로 본다
+    const sized = boxed && boxed === nodes.length;
+    if (css && (sized || (kind === 'slide' && out.every((p) => p.fromSource)))) css += `\nbody{margin:0${sized ? ';padding:0;gap:0' : ''}}.dk-source-page{margin:0!important${sized ? ';box-sizing:border-box' : ''}${laysOut(css, nodes, pageRule(nodes)) ? '' : ';display:flow-root!important'}}`;
     // 쪽 밖에 남은 글자는 버리지 않고 마지막 쪽으로 둔다
     findAll(body, (c) => ['nav', 'button', 'select'].includes(c.tagName)).forEach(remove);
     if (textOf(body).trim()) {

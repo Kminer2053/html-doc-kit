@@ -62,6 +62,14 @@ export async function open(width = 1920, height = 1166) {
     if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 800));
     return r.result.value;
   };
+  // 긴 글(저장본 등)은 나눠 받는다. Node 24.15의 WebSocket은 4MB가 넘는 답을 받으면 연결을 끊는다
+  const evText = async (expression) => {
+    const all = await ev(`(async()=>{window.__dkText=String(await (${expression}));return window.__dkText.length})()`);
+    const got = [];
+    for (let at = 0; at < all; at += 500000) got.push(await ev(`JSON.stringify(window.__dkText.slice(${at},${at + 500000}))`));
+    await ev('delete window.__dkText;1');
+    return got.map((x) => JSON.parse(x)).join('');
+  };
   await send('Page.enable');
   await send('Runtime.enable');
   // 움직임 줄이기를 켠 PC에서도 같은 조건으로 시험한다. 켠 모습은 시험마다 따로 흉내 낸다
@@ -129,6 +137,6 @@ export async function open(width = 1920, height = 1166) {
       await sleep(every);
     }
   };
-  return {send, ev, nav, shot, key, type, click, close, events, settle, until, args};
+  return {send, ev, evText, nav, shot, key, type, click, close, events, settle, until, args};
 }
 export const CAPTURE_CSS = `.controls,.app-footer,.speaker{display:none!important}html,body{margin:0;background:#fff;overflow:hidden}#workspace{display:block!important;height:auto!important;padding:0!important}#viewport{display:block!important;overflow:visible!important}#canvas{zoom:1!important}.slide{box-shadow:none!important}`;

@@ -118,12 +118,16 @@ function reviewReport(r, c6) {
   const guessed = c6?.status === 'pass' ? [] : r.warnings.filter((w) => w.over).map((w) => `${w.view === 'paper' ? '서면' : '화면'} 1쪽 내용이 쪽 높이를 약 ${w.over}px 넘습니다`);
   const crowded = r.warnings.filter((w) => w.badges).map((w) => `화면 ${w.page}쪽의 배지가 ${w.badges}개입니다. 한 쪽에 5개까지 두세요`);
   const measured = (c6?.warnings || []).filter((w) => OVER.test(w));
-  return {bad, notes: [...notes, ...crowded], guessed, measured: measured.length > 0, over: r.doc.form === 'short' ? [...measured, ...guessed] : []};
+  // 풀버전은 쪽을 나누므로 넘칠 일이 없다. 표의 한 줄이 한 쪽보다 길 때처럼 나눌 수 없는 것만 남는다. 몇 px은 글꼴 차이라 알리기만 한다
+  const short = r.doc.form === 'short';
+  const tall = measured.filter((w) => +/(\d+)px/.exec(w)[1] > 40);
+  return {bad, notes: [...notes, ...crowded], guessed, measured: measured.length > 0, short, over: short ? [...measured, ...guessed] : tall};
 }
 const SHORTER = '문장을 줄이거나 자세한 내용을 붙임(::: 붙임)으로 옮기세요';
+const UNCUT = '한 쪽보다 긴 것은 나누지 못해 인쇄하면 여러 장으로 이어집니다. 표의 한 줄이 길면 여러 줄로 나누세요';
 const reportNotes = (r, c6) => {
   const v = reviewReport(r, c6);
-  return {warnings: [...v.bad.map((m) => `숫자 대조: ${m}`), ...v.notes, ...(v.guessed || []), ...(v.over.length ? [`한 쪽을 넘었습니다. ${SHORTER}`] : [])], mismatch: v.bad};
+  return {warnings: [...v.bad.map((m) => `숫자 대조: ${m}`), ...v.notes, ...(v.guessed || []), ...(v.over.length ? [v.short ? `한 쪽을 넘었습니다. ${SHORTER}` : UNCUT] : [])], mismatch: v.bad};
 };
 
 // 시험 파일에 써 보고 브라우저 시험을 통과하는 판을 고른다(복구 사다리).
@@ -266,7 +270,7 @@ export async function check(file, opts = {}) {
   const errors = [...report.errors];
   if (c6.status === 'fail') errors.push(`C6 ${c6.reason}`);
   const rep = report.isReport && !report.errors.length ? reviewReport(readSourceText(source, dirOf(file), false, {}, () => {}).report, c6) : reviewReport(null);
-  errors.push(...rep.bad.map((m) => `C7 숫자가 맞지 않습니다: ${m}`), ...(rep.over.length ? [`C7 1쪽 보고서가 한 쪽을 넘습니다${rep.measured ? '' : '(브라우저 없이 글자 폭으로 어림)'}: ${rep.over.join(', ')}. ${SHORTER}`] : []));
+  errors.push(...rep.bad.map((m) => `C7 숫자가 맞지 않습니다: ${m}`), ...(rep.over.length && !rep.short ? [`C7 ${rep.over.join(', ')}. ${UNCUT}`] : rep.over.length ? [`C7 1쪽 보고서가 한 쪽을 넘습니다${rep.measured ? '' : '(브라우저 없이 글자 폭으로 어림)'}: ${rep.over.join(', ')}. ${SHORTER}`] : []));
   const inputFor = errors.length ? inputOf(file) : null;
   const fontWarn = (report.missing || []).length ? [`글꼴에 없는 글자 ${report.missing.length}자(${report.missing.slice(0, 10).join('')}${report.missing.length > 10 ? '…' : ''})가 다른 PC에서 다른 글꼴로 보일 수 있습니다. ensure를 실행하면 채웁니다`] : [];
   const looseWarn = (report.loose || []).length ? [`파일 안에 담기지 않은 그림·음성·영상 ${report.loose.length}개(${report.loose.slice(0, 3).map(nameOf).join(', ')}${report.loose.length > 3 ? ' 등' : ''}). 문서만 옮기면 보이거나 들리지 않습니다`] : [];

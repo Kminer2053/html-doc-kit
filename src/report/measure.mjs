@@ -69,9 +69,10 @@ export function width(text, px, weight = 400) {
   return w * px;
 }
 
-// 어절 단위로 줄을 나눈 줄 수. 굵은 글(**)은 굵은 폭으로 잰다. 여유를 3% 둔다
-export function lineCount(text, px, max, {weight = 400, spacing = 0} = {}) {
-  const room = max * 0.97;
+// 어절 단위로 줄을 나눈 줄 수. 굵은 글(**)은 굵은 폭으로 잰다. 여유를 3% 둔다(slack).
+// tail은 글 끝에 붙는 배지들이 차지하는 폭이다. 배지는 줄 끝에 들지 않으면 통째로 다음 줄로 간다
+export function lineCount(text, px, max, {weight = 400, spacing = 0, slack = 0.03, tail = []} = {}) {
+  const room = max * (1 - slack);
   const words = [];
   let bold = false;
   for (const part of String(text).replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').split(/(\*\*)/)) {
@@ -118,5 +119,12 @@ export function lineCount(text, px, max, {weight = 400, spacing = 0} = {}) {
     } else run += w.w;
   }
   flush();
+  for (const w of tail) {
+    if (x + w > room) {
+      lines++;
+      x = 0;
+    }
+    x += w;
+  }
   return lines;
 }

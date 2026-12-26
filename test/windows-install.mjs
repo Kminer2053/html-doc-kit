@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {codexTrusted, doctor, install, nodeToken, parseRegPath, pathNode, persistentPath, probeNode, stableNode, uninstall} from '../src/cli/install.mjs';
+import {SAFE_NODE, codexTrusted, doctor, install, nodeNote, nodeToken, parseRegPath, pathNode, persistentPath, probeNode, stableNode, uninstall} from '../src/cli/install.mjs';
 import {sweepProfiles} from '../src/cli/browser.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -97,6 +97,13 @@ try {
   ok('Windows 설치: 모든 훅이 node "<bin>" hook 꼴', all.length === 12 && all.every((c) => c.startsWith(`node "${bin}" hook `)), all.join('\n'));
   ok('재설치: 예전 따옴표 꼴 훅은 바뀌고 사용자 훅은 남음', !cmds(claude).some((c) => c.startsWith('"C:')) && !cmds(cursor).some((c) => c.startsWith('"C:')) && cmds(claude).includes('say done') && claude.hooks.Stop.flatMap((h) => h.hooks).filter((x) => x.command.includes('hook claude stop')).length === 1);
   ok('Claude Code PostToolUse 대상에 PowerShell', claude.hooks.PostToolUse.at(-1).matcher === 'Write|Edit|MultiEdit|Bash|PowerShell');
+
+  // Node 판: 낮아도 막지 않고 올릴 판을 알린다
+  const seen = Object.fromEntries(['20.20.2', '22.22.2', '22.24.0', '23.11.1', '24.15.0', '24.24.0', '25.9.0', '26.15.1', '27.0.0'].map((v) => [v, nodeNote(v)]));
+  ok('doctor: Node 22 미만은 문제', seen['20.20.2'][0] === false, seen['20.20.2'][1]);
+  ok('doctor: 보안 수정이 빠진 Node는 주의와 올릴 버전', seen['22.22.2'][0] === null && seen['22.22.2'][1].includes(SAFE_NODE[22]) && seen['24.15.0'][0] === null && seen['24.15.0'][1].includes(SAFE_NODE[24]), JSON.stringify(seen));
+  ok('doctor: 지원이 끝난 Node 계열은 주의', ['23.11.1', '25.9.0'].every((v) => seen[v][0] === null && seen[v][1].includes('지원이 끝난')), JSON.stringify(seen));
+  ok('doctor: 보안판과 그 뒤의 Node는 정상', ['22.24.0', '24.24.0', '26.15.1', '27.0.0'].every((v) => seen[v][0] === true), JSON.stringify(seen));
 
   // 3. doctor: 맨 node 꼴을 Node 경로 없음으로 보지 않는다
   const dOk = doctor({home, ...W(good)});

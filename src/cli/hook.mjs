@@ -201,11 +201,55 @@ const load = (f) => {
     return null;
   }
 };
+const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const store = (f, s) => {
   fs.mkdirSync(path.dirname(f), {recursive: true});
   const tmp = `${f}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(s));
-  fs.renameSync(tmp, f);
+  // Windows는 다른 훅이나 백신이 그 파일을 읽는 동안 이름을 바꾸지 못한다(EPERM). 잠깐 기다렸다 다시 하고, 끝내 안 되면 바로 쓴다
+  for (let i = 0; ; i++) {
+    try {
+      return fs.renameSync(tmp, f);
+    } catch (e) {
+      if (i < 20 && /^(EPERM|EACCES|EBUSY)$/.test(e.code)) {
+        nap(25);
+        continue;
+      }
+      try {
+        fs.writeFileSync(f, JSON.stringify(s));
+        return;
+      } finally {
+        fs.rmSync(tmp, {force: true});
+      }
+    }
+  }
+};
+// 도구 여러 개가 함께 끝나면 훅도 함께 돈다. 저마다 기록을 읽고 고쳐 쓰면 나중 것이 앞의 것을 지우므로 한 번에 하나씩 한다.
+// 잠근 훅이 도중에 죽었으면(5초 넘게 그대로) 풀고, 4초를 기다려도 안 되면 그냥 진행한다
+const inTurn = (f, work) => {
+  const lock = `${f}.lock`;
+  fs.mkdirSync(path.dirname(f), {recursive: true});
+  let mine = false;
+  for (const until = Date.now() + 4000; !mine && Date.now() < until; ) {
+    try {
+      fs.closeSync(fs.openSync(lock, 'wx'));
+      mine = true;
+    } catch (e) {
+      if (!/^(EEXIST|EPERM|EACCES|EBUSY)$/.test(e.code)) break;
+      const at = statOf(lock)?.mtimeMs;
+      if (at && Date.now() - at > 5000) fs.rmSync(lock, {force: true});
+      else nap(10 + Math.random() * 20);
+    }
+  }
+  try {
+    return work();
+  } finally {
+    if (mine) {
+      try {
+        fs.rmSync(lock, {force: true, maxRetries: 5, retryDelay: 20});
+      } catch {}
+    }
+  }
 };
 
 // 셸 명령을 단순 명령과 낱말로 나눈다. 따옴표, 이스케이프, 여기 문서(<<EOF)를 처리한다
@@ -702,6 +746,8 @@ export function readPowerShell(cmd, cwd) {
     if (n === 'pwd' && dir) return dir;
   };
   const expand = (w) => {
+    const known = parenPath(w);
+    if (known !== undefined) return {s: known, unresolved: false};
     let s = w.replace(/\$(?:\{([^}]+)\}|((?:env:)?\w+))/gi, (all, a, b) => lookup(a ?? b) ?? all);
     const unresolved = s.includes('$') || s.includes(PS_UNRES);
     s = s.replaceAll(LITERAL_DOLLAR, '$').replaceAll(PS_UNRES, '').replace(/^(?:[\w.]+\\)?FileSystem::/i, '');
@@ -750,6 +796,35 @@ export function readPowerShell(cmd, cwd) {
     const pick = (names) => names.map((n) => named[n]).find((v) => typeof v === 'string');
     return {named, pos, pick};
   };
+  // 경로를 돌려주는 명령의 값. Join-Path a b, Resolve-Path a, Get-Item a, [IO.Path]::Combine(a, b). 모르면 undefined
+  const pathOf = (a) => {
+    const name = (a[0] || '').toLowerCase();
+    const one = (w) => {
+      const v = typeof w === 'string' && !w.includes(PS_SEP) ? expand(w) : null;
+      return v && !v.unresolved && v.s ? v.s : undefined;
+    };
+    const net = /^\[(?:system\.)?io\.path\]::(combine|getfullpath)$/.exec(name);
+    if (net) {
+      const parts = a.slice(1).map(one);
+      return parts.length && parts.every((v) => v !== undefined) ? (net[1] === 'combine' ? path.join(...parts) : abs(parts[0]) ?? undefined) : undefined;
+    }
+    const {pos, pick} = params(a);
+    if (name === 'join-path') {
+      const parts = [pick(['path']) ?? pos.shift(), pick(['childpath']) ?? pos.shift()].map(one);
+      return parts.every((v) => v !== undefined) ? path.join(...parts) : undefined;
+    }
+    if (/^(?:resolve-path|rvpa|convert-path|cvpa|get-item|gi)$/.test(name)) {
+      const v = one(pick(PS_PATHS) ?? pos[0]);
+      return v === undefined || hasGlob(v) ? undefined : abs(v) ?? undefined;
+    }
+  };
+  // (Resolve-Path 'a.md').Path 처럼 괄호로 묶어 쓴 경로
+  function parenPath(w) {
+    if (!w.startsWith(PS_UNRES)) return;
+    const m = /^\$?\((.*)\)(?:\.(?:Path|ProviderPath|FullName))?$/is.exec(w.slice(PS_UNRES.length));
+    const inner = m && psCommands(m[1]);
+    if (inner?.length === 1 && inner[0].every((x) => typeof x === 'string')) return pathOf(inner[0]);
+  }
   const run = (a, call) => {
     // $x = 값 은 변수로 기억한다. 오른쪽이 명령이면 그 명령을 읽는다
     const asg = /^\$(\w+)(=(.*))?$/s.exec(a[0]);
@@ -761,12 +836,11 @@ export function readPowerShell(cmd, cwd) {
       if (rest.length === 1 && !psLike(rest[0]) && !call && a[1] !== '+=') {
         const v = expand(rest[0]);
         if (!v.unresolved) vars[name] = v.s;
-      } else if (/^join-path$/i.test(rest[0] || '') && a[1] !== '+=') {
-        // Join-Path a b 는 두 부분을 알면 이어 붙인다
-        const {pos, pick} = params(rest);
-        const parts = [pick(['path']) ?? pos.shift(), pick(['childpath']) ?? pos.shift()].map((w) => (typeof w === 'string' && !w.includes(PS_SEP) ? expand(w) : null));
-        if (parts.every((v) => v && !v.unresolved)) vars[name] = path.join(parts[0].s, parts[1].s);
-      } else if (rest.length) run(rest, call);
+      } else if (rest.length) {
+        const v = a[1] !== '+=' ? pathOf(rest) : undefined;
+        if (v !== undefined) vars[name] = v;
+        else run(rest, call);
+      }
       return;
     }
     let k = 0;
@@ -1232,7 +1306,7 @@ export function askReason(asks) {
   return [
     'html-doc-kit: 이번 작업에서 만든 HTML 중 문서인지 분명하지 않은 파일에는 뷰어·편집기(브라우저에서 바로 고치고 저장하는 기능)를 넣지 않았습니다.',
     ...asks.map((r) => `- ${r.file}: ${r.reason}`),
-    '사용자에게 이 파일에 뷰어·편집기를 넣을지 한 문장으로 묻고 이번 응답을 끝내세요. 지금 넣지 마세요.',
+    '이번 응답에는 만든 파일과 쓰는 법을 먼저 짧게 적고(앞에서 이미 적었어도 사용자에게는 마지막 글만 보일 수 있습니다), 끝에 이 파일에 뷰어·편집기를 넣을지 한 문장으로 묻고 마치세요. 지금 넣지 마세요.',
     `사용자가 원하면 다음을 실행하세요: ${asks.map(ensureLine).join(' / ')}. 원하지 않으면 그대로 둡니다.`,
   ].join('\n');
 }
@@ -1310,7 +1384,10 @@ function describe(results, state, extra, fixing = []) {
   skips.slice(0, SKIP_NOTES_MAX).forEach(important);
   if (skips.length > SKIP_NOTES_MAX) important(`그 밖에 넣지 않은 파일 ${skips.length - SKIP_NOTES_MAX}개`);
   extra.forEach(important);
-  for (const w of state.unknown || []) important(`위치를 찾지 못한 HTML 쓰기가 있습니다: ${w}. 뷰어가 없으면 그 파일에 ensure를 실행하세요`);
+  const nameless = (w) => !/\.html?\b/i.test(w);
+  for (const w of (state.unknown || []).filter((x) => !nameless(x))) important(`위치를 찾지 못한 HTML 쓰기가 있습니다: ${w}. 뷰어가 없으면 그 파일에 ensure를 실행하세요`);
+  // 이름도 모르는 쓰기는 명령 속 변수 이름을 보여 줘도 알아볼 수 없다. 작업 폴더 안은 어차피 훑으므로 밖에 만든 때만 할 일을 알린다
+  if ((state.unknown || []).some(nameless)) important('어느 파일에 썼는지 알 수 없는 명령이 있었습니다. 작업 폴더 밖에 HTML 문서를 만들었다면 그 파일에 ensure를 실행하세요');
   return {lines, urgent};
 }
 
@@ -1331,6 +1408,28 @@ function othersOf(own) {
     const at = statOf(p)?.mtimeMs;
     return at !== undefined && list.some((s) => (s.done || {})[p] === at || (s.open !== false && (s.paths || []).includes(p) && at <= (s.lastPost ?? 0) + 1500));
   };
+}
+
+const hasKit = (p) => {
+  try {
+    return fs.readFileSync(p, 'latin1').includes('data-doc-kit=');
+  } catch {
+    return false;
+  }
+};
+// 에이전트가 임시 폴더에 둔 시험 사본. 작업 폴더가 임시 폴더 안이면 그 안의 파일은 사본이 아니라 결과다
+const realDir = (p) => {
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return path.resolve(p);
+  }
+};
+export function spareIn(cwd, temps = [os.tmpdir(), ...(process.platform === 'win32' ? [] : ['/tmp', '/var/tmp'])]) {
+  const roots = temps.map(realDir);
+  const within = (p) => roots.some((r) => p.toLowerCase().startsWith((r + path.sep).toLowerCase()));
+  if (within(realDir(cwd) + path.sep)) return () => false;
+  return (p) => within(path.join(realDir(path.dirname(p)), path.basename(p)));
 }
 
 export async function runStop(state, cwd, opts = {}) {
@@ -1440,11 +1539,7 @@ export async function runStop(state, cwd, opts = {}) {
       skipNotes.push({file: p, kind: 'skip', note: `제외: ${p} (git이 무시하는 파일. 문서이면 ensure를 실행하세요)`});
       continue;
     }
-    let kit = false;
-    try {
-      kit = fs.readFileSync(p, 'latin1').includes('data-doc-kit=');
-    } catch {}
-    if (kit || excludedByConfig(p) || projectSignals(p, cwd).app) passThrough.push(p);
+    if (hasKit(p) || excludedByConfig(p) || projectSignals(p, cwd).app) passThrough.push(p);
     else candidates.push(p);
   }
   let chosen = candidates;
@@ -1458,7 +1553,10 @@ export async function runStop(state, cwd, opts = {}) {
   const list = [...explicit, ...chosen, ...passThrough, ...[...works].filter((p) => !explicit.includes(p) && !already(p, statOf(p) || {}))];
   const pending = [];
   const handled = {};
+  const spare = spareIn(cwd);
   for (const f of list) {
+    // 이미 키트가 든 시험 사본의 넘침이나 경고는 사용자에게도 모델에게도 필요 없는 말이다
+    if (spare(f) && hasKit(f)) continue;
     if (Date.now() - began > budgetMs()) {
       pending.push(f);
       continue;
@@ -1466,7 +1564,7 @@ export async function runStop(state, cwd, opts = {}) {
     try {
       let r = await handleFile(f, cwd, state.intent, {make: opts.make});
       // 이 세션에서 이미 물은 파일은 다시 묻지 않는다(사용자가 원하지 않았을 수 있다)
-      if (r.kind === 'ask' && (state.asked || []).includes(r.file)) r = {file: f, kind: 'skip', note: null};
+      if (r.kind === 'ask' && ((state.asked || []).includes(r.file) || spare(r.file))) r = {file: f, kind: 'skip', note: null};
       results.push(r);
       for (const p of [f, r.file]) {
         const st = statOf(p);
@@ -1503,36 +1601,40 @@ export async function hook(agent, event) {
       // 새 턴의 기준 시각은 지금이다. 지난 턴이 끝날 때 훅 없이 끝났으면(중단 등) 그 턴의 구간을
       // 미처리 구간으로 남겨 다음 끝날 때 함께 훑는다. 마지막 도구 사용 뒤부터 이 prompt까지는 알리기만 하려고 지금 시각도 적는다.
       // 도구로 쓴 경로 기록은 그대로 둔다
-      const s = load(f);
-      const now = Date.now();
-      const cwd = cwdOf(input);
-      const intent = nextIntent(s?.intent, input.prompt);
-      if (!s) store(f, {start: now, turnAt: now, cwd, paths: [], open: true, active: false, ...(intent ? {intent} : {})});
-      else {
-        const gaps = (s.gaps || []).filter((g) => g.to >= now - STALE_MS);
-        if (s.open && s.start) {
-          const to = Math.max(s.lastPost ?? 0, s.turnAt ?? s.start);
-          // 미처리 구간도 그 턴에 쓰기가 있었는지를 함께 적어 둔다
-          if (to >= now - STALE_MS) gaps.push({from: s.start, to, next: now, cwd: s.cwd, active: s.active !== false});
+      inTurn(f, () => {
+        const s = load(f);
+        const now = Date.now();
+        const cwd = cwdOf(input);
+        const intent = nextIntent(s?.intent, input.prompt);
+        if (!s) store(f, {start: now, turnAt: now, cwd, paths: [], open: true, active: false, ...(intent ? {intent} : {})});
+        else {
+          const gaps = (s.gaps || []).filter((g) => g.to >= now - STALE_MS);
+          if (s.open && s.start) {
+            const to = Math.max(s.lastPost ?? 0, s.turnAt ?? s.start);
+            // 미처리 구간도 그 턴에 쓰기가 있었는지를 함께 적어 둔다
+            if (to >= now - STALE_MS) gaps.push({from: s.start, to, next: now, cwd: s.cwd, active: s.active !== false});
+          }
+          const keep = gaps.length > 0;
+          const paths = s.paths || [];
+          const {dirs, ...rest} = s;
+          void dirs;
+          store(f, {...rest, ...(intent ? {intent} : {}), start: now, turnAt: now, cwd, open: true, active: false, lastPost: null, gaps: gaps.slice(-5), paths, pathsStart: paths.length ? (s.pathsStart ?? s.start) : null, scriptSince: keep ? s.scriptSince : null, maybe: keep ? s.maybe : [], notes: keep ? s.notes : []});
         }
-        const keep = gaps.length > 0;
-        const paths = s.paths || [];
-        const {dirs, ...rest} = s;
-        void dirs;
-        store(f, {...rest, ...(intent ? {intent} : {}), start: now, turnAt: now, cwd, open: true, active: false, lastPost: null, gaps: gaps.slice(-5), paths, pathsStart: paths.length ? (s.pathsStart ?? s.start) : null, scriptSince: keep ? s.scriptSince : null, maybe: keep ? s.maybe : [], notes: keep ? s.notes : []});
-      }
+      });
     } else if (event === 'post') {
-      const s = load(f) || {start: Date.now(), cwd: cwdOf(input), paths: []};
       const e = effectsOf(input);
-      const merge = (old, add) => [...new Set([...(old || []), ...add])];
-      s.paths = merge(s.paths, e.written).filter((p) => !e.removed.has(p) || e.written.has(p));
-      if (e.unknown.size) s.unknown = merge(s.unknown, e.unknown).slice(0, 10);
-      if (e.maybe.size) s.maybe = merge(s.maybe, e.maybe).slice(0, 20);
-      if (e.notes.size) s.notes = merge(s.notes, e.notes).slice(0, 10);
-      if (e.ran) s.scriptSince ||= s.turnAt ?? s.start;
-      if (e.active) s.active = true;
-      s.lastPost = Date.now();
-      store(f, s);
+      inTurn(f, () => {
+        const s = load(f) || {start: Date.now(), cwd: cwdOf(input), paths: []};
+        const merge = (old, add) => [...new Set([...(old || []), ...add])];
+        s.paths = merge(s.paths, e.written).filter((p) => !e.removed.has(p) || e.written.has(p));
+        if (e.unknown.size) s.unknown = merge(s.unknown, e.unknown).slice(0, 10);
+        if (e.maybe.size) s.maybe = merge(s.maybe, e.maybe).slice(0, 20);
+        if (e.notes.size) s.notes = merge(s.notes, e.notes).slice(0, 10);
+        if (e.ran) s.scriptSince ||= s.turnAt ?? s.start;
+        if (e.active) s.active = true;
+        s.lastPost = Date.now();
+        store(f, s);
+      });
     } else if (event === 'start') {
       // 세션 시작(Cursor sessionStart). prompt 훅이 오지 않는 실행(Cursor CLI의 -p)에서 기준 시각을 잡는다.
       // 이미 기록이 있으면(대화형에서 prompt가 먼저 온 경우 등) 건드리지 않는다

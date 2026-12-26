@@ -110,7 +110,8 @@ export function sweepProfiles({dir = os.tmpdir(), now = Date.now()} = {}) {
 async function openChrome(chrome) {
   sweepProfiles();
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-kit-'));
-  const proc = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', '--window-size=1440,900', 'about:blank'], {stdio: 'ignore'});
+  // 배율 100%이고 글꼴 다듬기를 끈 Windows의 크롬은 글자 폭을 픽셀로 반올림해 줄이 일찍 바뀐다. 인쇄에는 없는 일이므로 두 배 화면으로 재어, 멀쩡한 쪽을 넘쳤다고 하지 않는다
+  const proc = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', '--window-size=1440,900', '--force-device-scale-factor=2', 'about:blank'], {stdio: 'ignore'});
   proc.unref(); // Chrome이 끝나지 않아도 명령은 끝난다
   const release = guardChrome(proc, profile);
   let failed = null;
@@ -207,6 +208,19 @@ async function openChrome(chrome) {
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
       return r.result.value;
     };
+    // 긴 글은 나눠 받는다. Node 24.15의 WebSocket은 한 번에 4MB가 넘는 답을 받으면 연결을 끊는다(그림이 든 문서의 저장본은 쉽게 넘는다)
+    const evText = async (expression) => {
+      await ev(`(async()=>{window.__dkText=String(await (${expression}))})()`);
+      const got = [];
+      for (let at = 0, end = 1; at < end; ) {
+        const [part, next, all] = await ev(`(()=>{const t=window.__dkText;let e=Math.min(t.length,${at + 500000});const c=t.charCodeAt(e-1);if(e<t.length&&c>=0xD800&&c<0xDC00)e--;return [t.slice(${at},e),e,t.length]})()`);
+        got.push(part);
+        at = next;
+        end = all;
+      }
+      await ev('delete window.__dkText;1');
+      return got.join('');
+    };
     const nav = async (file) => {
       const n = events.length;
       await send('Page.navigate', {url: pathToFileURL(path.resolve(file)).href});
@@ -217,7 +231,7 @@ async function openChrome(chrome) {
       }
       return false;
     };
-    return {send, ev, nav, errors, close: async () => {
+    return {send, ev, evText, nav, errors, close: async () => {
       closed = true;
       await close();
       ws.close();
@@ -425,7 +439,7 @@ export async function browserCheck(file, {timeout = 45000} = {}) {
     await b.send('Input.insertText', {text: '시'});
     await sleep(60);
     if (!(await b.ev(`dkKit.state().dirty`))) return fail('글자 입력이 되지 않습니다', warnings);
-    const saved = await b.ev(`dkKit.cleanHtml()`);
+    const saved = await b.evText(`dkKit.cleanHtml()`);
     const leftovers = inspect(saved).errors;
     if (leftovers.length) return fail(`저장본이 온전하지 않습니다: ${leftovers[0]}`, warnings);
     const tmp = path.join(os.tmpdir(), `doc-kit-roundtrip-${process.pid}-${Date.now()}.html`);

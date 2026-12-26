@@ -24,13 +24,13 @@
 .r-o:before{content:'○';position:absolute;left:6px;letter-spacing:0}
 .r-doc .r-lv2{font-size:var(--d);padding-left:44px}.r-lv2:before{content:'-';left:30px}
 .r-doc .r-lv0{font-size:var(--nt);padding-left:44px;color:#333}.r-lv0:before{content:'※';left:24px}
-.r-bd{display:inline-flex;align-items:center;gap:5px;height:25px;margin:-1px -64px -1px 7px;border:1.5px solid var(--blue);border-radius:12px;color:var(--blue);font:700 13.5px/1 DocKitFull,'DocKit Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif;letter-spacing:0;padding:0 10px 0 3px;background:#fff;vertical-align:2px;white-space:nowrap;position:relative;z-index:1;cursor:pointer;user-select:none}
+.r-bd{display:inline-flex;align-items:center;gap:5px;height:25px;margin:-1px 0;border:1.5px solid var(--blue);border-radius:12px;color:var(--blue);font:700 13.5px/1 DocKitFull,'DocKit Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif;letter-spacing:0;padding:0 10px 0 3px;background:#fff;white-space:nowrap;position:relative;z-index:1;cursor:pointer;user-select:none}
 .r-bd:after{content:'';position:absolute;inset:-5px -4px}
 .r-bd i{width:18px;height:18px;border-radius:50%;background:var(--blue);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px}
 .r-bd:hover{background:#E6F0F8}.r-bd[aria-expanded=true]{background:var(--blue);color:#fff}.r-bd[aria-expanded=true] i{background:#fff;color:var(--blue)}
 .r-bd:focus-visible{outline:3px solid #F2A900;outline-offset:2px}
-.r-bd+.r-bd{margin-left:70px}.r-h2 .r-bd,.r-band .r-bd,.r-un .r-bd{margin-right:0}.r-h2 .r-bd+.r-bd,.r-band .r-bd+.r-bd{margin-left:7px}
-.r-un .r-bd{margin-left:0;vertical-align:0}
+.r-bds{display:inline-flex;gap:7px;white-space:nowrap;vertical-align:2px;user-select:none}.r-bsp{word-spacing:3px}.r-doc:not(.r-full) .r-o>.r-bds{margin-right:-64px}
+.r-un .r-bds{vertical-align:0;flex:none}
 .r-doc .r-un{display:flex;justify-content:flex-start;align-items:center;gap:8px;font-size:var(--un);margin:var(--gt) 0 4px;color:#333;min-height:24px;line-height:1.5}.r-un>span:last-child{margin-left:auto}
 .r-un b{color:#111}.r-doc .r-tb.r-cut{margin-bottom:0}.r-doc .r-un.r-more{height:0;min-height:0;margin:0;position:relative}.r-doc .r-more>span{position:absolute;right:0;bottom:4px}
 .r-doc .r-tb{width:100%;border-collapse:collapse;table-layout:fixed;font-size:var(--tb);border-top:2px solid #000;border-bottom:2px solid #000;text-align:center;line-height:var(--lt);margin-bottom:var(--gb)}
@@ -59,7 +59,7 @@
 .r-doc .r-t1{font-size:18.7px;font-weight:700;margin-top:18px}.r-doc .r-t2{padding-left:30px;margin-top:7px}
 .r-scr .r-toc{padding-bottom:14mm}.r-doc.r-scr .r-t1{font-size:20px;margin-top:26px}.r-doc.r-scr .r-t3{font-size:18.5px;margin-top:12px}
 .r-doc .r-t3{font-weight:400;font-size:17.3px;margin-top:8px}.r-t1:not(.r-t3)+.r-t3,.r-t2+.r-t3{margin-top:26px!important}
-.r-no{position:absolute;left:0;right:0;bottom:11mm;text-align:center;font-size:14.7px;color:#222}
+.r-no{position:absolute;left:0;right:0;bottom:11mm;text-align:center;font-size:14.7px;color:#222}.r-doc>:has(+.r-no){margin-bottom:0!important}
 /* 짚는 자리 */
 .r-tt,.r-sum,.r-o,.r-tb td{transition:background-color .25s,box-shadow .25s}
 .r-doc .r-hot{background-color:#FFF2B8!important}.r-doc td.r-hot,.r-doc th.r-hot{box-shadow:inset 0 0 0 3px #C9252B;font-weight:700!important}
@@ -135,14 +135,14 @@ body.r-on #dk-viewport{position:relative;transition:flex-basis .5s}}
 .r-film>svg{width:100%;height:100%;display:block}
 .r-film.r-sheet{overflow:auto;padding:22px 30px}
 .r-film .r-doc{padding:0;width:auto;min-height:0;--tb:16px;--o:17px;--d:16px;--cell:8px;position:static}
-.r-film .r-ah,.r-film .r-no,.r-film .r-bd{display:none}
+.r-film :is(.r-ah,.r-no,.r-bd,.r-bds,.r-bsp){display:none}
 .r-film .r-calc{border:1px solid #C6CFD8;border-radius:4px;padding:11px 14px;margin-bottom:10px;font-size:17.5px;line-height:1.6}
 .r-calc em{display:block;font-style:normal;font-size:14px;color:#0B6A51;font-weight:700}.r-calc.r-no1 em{color:#B0181E}
 .r-cap{padding:12px 20px;font-size:20px;line-height:1.5;min-height:84px;display:flex;align-items:center;gap:12px}
 .r-cap .r-cpt{flex:1;text-wrap:pretty}.r-cap.r-hide{display:none}
 .r-stale{flex:none;font-size:13px;color:#7A3E00;background:#FFF0D6;border-radius:4px;padding:4px 8px;max-width:150px}
 .r-knob{padding:13px 20px 12px;font-size:16px;display:grid;gap:11px}
-.r-kn{display:grid;grid-template-columns:140px 1fr 100px;align-items:center;gap:14px}
+.r-kn{display:grid;grid-template-columns:140px 1fr max(100px,calc(var(--kw,0)*22px));align-items:center;gap:14px}
 .r-kn output{font-size:22px;font-weight:700;color:#005FA3;text-align:right;white-space:nowrap}
 .r-rail{position:relative;height:42px}
 .r-rail input{position:absolute;left:0;top:0;width:100%;height:26px;margin:0;appearance:none;-webkit-appearance:none;background:none;z-index:2;cursor:grab}
@@ -197,10 +197,8 @@ body.dk-editing .r-bd{opacity:.85}
 @media (max-width:359px){.r-mini .dk-controls{gap:4px!important;padding:5px 5px!important}.r-mini .dk-ui.dk-controls button{padding:6px 7px;font-size:13px}.r-mini .dk-ui.r-side .r-ctl button{padding:6px 7px}}
 /* A4를 화면 폭에 맞춰 작게 볼 때는 배지만 조금 키우고 누르는 자리를 넓힌다. 줄바꿈은 바꾸지 않는다 */
 @media screen{
-.r-tiny #dk-document .r-bd{height:30px;margin-top:-4px;margin-bottom:-4px;margin-right:-77px;border-width:2px;border-radius:15px;font-size:16px;padding:0 8px 0 3px}
-.r-tiny #dk-document .r-bd i{width:22px;height:22px;font-size:14px}
-.r-tiny #dk-document .r-bd:after{inset:-9px -26px -9px -6px}
-.r-tiny #dk-document :is(.r-h2,.r-band,.r-un) .r-bd{margin-right:0}.r-tiny #dk-document .r-bd+.r-bd{margin-left:83px}.r-tiny #dk-document :is(.r-h2,.r-band) .r-bd+.r-bd{margin-left:7px}
+.r-tiny #dk-document .r-bds{transform:scale(1.2);transform-origin:0 50%}
+.r-tiny #dk-document .r-bd:after{inset:-8px -5px}.r-tiny #dk-document .r-bd:last-child:after{right:-21px}
 }
 /* 설명 화면은 위, 보고서는 아래. 둘이 화면을 나눠 써서 서로 가리지 않는다 */
 @media screen{body.r-stack #dk-workspace{flex-direction:column;padding:0}
@@ -215,7 +213,7 @@ body.r-stack #dk-viewport{width:100%;min-height:0}}
 .r-stack .r-side>.r-film.r-sheet{height:auto;flex:0 1 auto;min-height:120px;padding:14px 16px}
 .r-stack .r-hd{font-size:16px;line-height:1.3;min-height:34px;gap:8px}.r-stack .r-cap{font-size:15.5px;line-height:1.45;padding:7px 12px;min-height:58px}
 .r-stack .r-ctl{padding:5px 8px;gap:6px;position:sticky;bottom:-2px;z-index:1}.r-stack .r-tm{display:none}
-.r-stack .r-side:has(.r-kn){max-height:82%}.r-stack .r-knob{padding:8px 12px 6px;gap:2px}.r-stack .r-rail{height:39px}.r-stack .r-film .r-doc{--tb:14px;--o:16px;--d:15.5px;--cell:6px}.r-stack .r-film .r-doc .r-tb th,.r-stack .r-film .r-doc .r-tb td{padding-left:3px;padding-right:3px;letter-spacing:-.3px}.r-stack .r-kn{grid-template-columns:84px 1fr 66px;gap:8px;font-size:14px}.r-stack .r-kn output{font-size:17px}.r-stack .r-hint{display:none}.r-stack .r-kf{justify-content:flex-end}
+.r-stack .r-side:has(.r-kn){max-height:82%}.r-stack .r-knob{padding:8px 12px 6px;gap:2px}.r-stack .r-rail{height:39px}.r-stack .r-film .r-doc{--tb:14px;--o:16px;--d:15.5px;--cell:6px}.r-stack .r-film .r-doc .r-tb th,.r-stack .r-film .r-doc .r-tb td{padding-left:3px;padding-right:3px;letter-spacing:-.3px}.r-stack .r-kn{grid-template-columns:84px 1fr max(66px,calc(var(--kw,0)*17px));gap:8px;font-size:14px}.r-stack .r-kn output{font-size:17px}.r-stack .r-hint{display:none}.r-stack .r-kf{justify-content:flex-end}
 .r-mini .dk-ui.r-side button{padding:6px 10px;min-height:40px;touch-action:manipulation}.r-mini .dk-ui.r-side .r-ctl button{min-height:40px}.r-mini .dk-ui.r-side .r-seg button{height:38px;padding:0}.r-mini .r-seg button:before{top:15px}.r-mini .r-seg{gap:3px;overflow:hidden;min-width:40px}.r-mini .dk-ui.r-side .r-seg button{min-width:1px}
 .r-stack.r-big .r-side{flex:1;max-height:none}.r-stack.r-big .r-side>.r-film{flex:1 1 auto;height:auto;min-height:90px}
 .r-mini .r-pop{left:8px!important;width:auto;right:8px}
@@ -232,6 +230,7 @@ body.dk-js.r-mini #dk-document:not(.dk-measuring) .dk-page{zoom:1;width:calc(var
 body.dk-js.r-mini #dk-document:not(.dk-measuring) .dk-page-inner{width:var(--dk-w);overflow:visible;transform:scale(var(--dk-scale,1));transform-origin:0 0;margin-bottom:calc(297mm*(var(--dk-scale,1) - 1))}
 /* 눕힌 작은 휴대폰: 바꿔 보기처럼 칸이 많으면 줄이지 말고 밀어 본다. 단추는 아래에 붙어 있다 */
 .r-mini:not(.r-stack) .r-side{overflow-y:auto;overscroll-behavior:contain}.r-mini:not(.r-stack) .r-side>*{flex:none}.r-mini:not(.r-stack) .r-side>.r-film{flex:1 0 100px}.r-mini:not(.r-stack) .r-side>.r-film.r-sheet{flex:1 1 100px;min-height:100px}.r-mini:not(.r-stack) .r-ctl{position:sticky;bottom:-2px;z-index:1}
+.r-mini .r-kn>:not(.r-rail),.r-stack .r-kn>:not(.r-rail){align-self:start;line-height:26px}/* 이름과 값을 조절바 높이에 맞춰, 아래 눈금 글과 떨어지게 */
 .r-mini .r-side{padding-right:10px}.r-mini.r-short .r-cap{font-size:16.5px;line-height:1.4;padding:5px 12px}.r-mini.r-short .r-rail{height:39px}/* 말이 두 줄에서 세 줄로 바뀌어도 단추 자리가 움직이지 않게 */
 .r-mini.r-stack .r-side{padding-right:8px}.r-mini.r-stack .r-hd{min-height:42px}.r-mini.r-stack .r-cap{min-height:81px}
 }
@@ -241,7 +240,7 @@ body.dk-js.r-mini #dk-document:not(.dk-measuring) .dk-page-inner{width:var(--dk-
 /* 종이에 찍을 때. 재 볼 때(.r-asprint)도 같은 값을 쓴다. 배지는 종이에 나오지 않는다 */
 @printlike{
 .r-scr{min-height:0;height:auto}
-.r-scr .r-bd{display:none!important}
+.r-scr :is(.r-bd,.r-bds,.r-bsp){display:none!important}
 .r-scr .r-un:not(:has(b)){min-height:0}
 }
 /* 결정 기록 한 줄이 더해진 만큼 줄 간격을 줄여 한 장을 지킨다 */
@@ -249,10 +248,12 @@ body.dk-js.r-mini #dk-document:not(.dk-measuring) .dk-page-inner{width:var(--dk-
 .r-scr.r-tight2{--lh:1.45;--gs:9px;--cell:4px;--gt:6px;--gb:6px;--go:0px}
 .r-scr.r-tight3{--lh:1.4;--gs:7px;--cell:3px;--gt:5px;--gb:5px;--go:0px;padding-top:20mm;padding-bottom:15mm}
 .r-ppr.r-tight1{--lh:1.52;--ct:10px;--gs:7px;--go:0px;--gt:6px;--gb:5px;--cell:3px}.r-ppr.r-tight2{--lh:1.46;--ct:8px;--gs:6px;--go:0px;--gt:5px;--gb:4px;--cell:2.5px}.r-ppr.r-tight3{--lh:1.4;--ct:7px;--gs:5px;--go:0px;--gt:4px;--gb:3px;--cell:2px;padding-top:20mm;padding-bottom:15mm}
+/* 나누지 못해 한 쪽을 넘은 쪽은 잘라 감추지 않고 그만큼 길어진다. 인쇄하면 다음 종이로 이어진다 */
+.dk-page:has(>.dk-page-inner>.r-over){height:auto!important;min-height:var(--dk-h);overflow:visible}.dk-page>.dk-page-inner:has(>.r-over),.r-ppr.r-over{height:auto}
 @media print{
 html:has(body.r-on),body.dk-js.r-on{background:#fff}
 .r-scr{height:296.5mm;overflow:hidden}
-.r-scr.r-over{height:auto;overflow:visible}
+.r-over.r-over{height:auto;overflow:visible;-webkit-box-decoration-break:clone;box-decoration-break:clone} /* 이어진 종이에도 여백을 둔다 */
 .r-scr.r-cover{padding-bottom:24.5mm} /* 인쇄 쪽을 0.5mm 낮춘 만큼. 표지 맨 아래 글이 화면과 같은 자리에 놓인다 */
 .r-doc .r-hot,.r-doc tr.r-warm td:not(.r-hot){background:none!important;box-shadow:none!important}
 .r-doc .r-sum.r-hot{background:#EFEFEF!important}
@@ -261,4 +262,6 @@ body.dk-js .r-doc .r-off.r-off,body.dk-js .r-off.r-off{outline:0!important;backg
 body.r-auto [data-w]{opacity:1!important}
 .r-on #dk-viewport{display:block!important}
 .r-tb,.r-fig{break-inside:avoid}
+.r-over .r-tb{break-inside:auto}
+.r-pic text{stroke:none} /* 글자의 흰 테두리까지 그리면 PDF에 글이 두 번 들어가, 복사하면 '현행 현행'이 된다 */
 }

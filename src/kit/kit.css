@@ -1,14 +1,16 @@
 /* html-doc-kit 화면. 문서의 CSS는 만들 때 쪽 안으로 가두므로 여기를 건드리지 못한다. 저장한 파일을 인쇄해도 조작 막대는 나오지 않는다 */
 .dk-page{position:relative;box-sizing:border-box;width:var(--dk-w,794px);min-height:var(--dk-min,0);background:#fff;color:#182d42;contain:layout paint;zoom:var(--dk-scale,1);margin:0 auto 24px}
 .dk-page[data-dk-fixed]{height:var(--dk-h);overflow:hidden}
-.dk-page-inner{position:relative;box-sizing:border-box;width:100%;min-height:100%;height:auto}
+/* 폭은 auto다. 100%로 두면 문서의 body에 바깥 여백이 있을 때 그만큼 쪽 밖으로 밀려 오른쪽이 잘린다 */
+.dk-page-inner{position:relative;box-sizing:border-box;width:auto;min-height:100%;height:auto}
 .dk-page[data-dk-fixed] .dk-page-inner{height:100%}
 /* 높이가 내용만큼인 쪽에서 폭을 넘는 표·그림은 잘리지 않고 가로로 스크롤해 본다. 세로는 쪽과 함께 늘어난다 */
 .dk-page:not([data-dk-fixed]) .dk-page-inner{overflow-x:auto;overflow-y:hidden}
 .dk-measuring .dk-page{zoom:1!important}
 .dk-source-page{top:auto;left:auto}
 /* 고정 크기 쪽에서는 원래 쪽 요소가 쪽 높이를 채운다. 안쪽에서 height:100%로 쪽을 채우는 장표가 높이 0으로 접히지 않게. 문서 CSS가 높이를 정하면 그쪽이 이긴다 */
-:where(.dk-page[data-dk-fixed]>.dk-page-inner>.dk-source-page){box-sizing:border-box;height:100%}
+/* flow-root는 첫 제목의 위 여백이 쪽 요소 밖으로 새어 쪽 전체를 아래로 미는 것을 막는다(바닥글이 그만큼 잘린다) */
+:where(.dk-page[data-dk-fixed]>.dk-page-inner>.dk-source-page){box-sizing:border-box;height:100%;display:flow-root}
 body.dk-js{margin:0;height:100vh;overflow:hidden;background:#24384c}
 body.dk-js #dk-document>.dk-page:not(.dk-active){display:none}
 body.dk-js.dk-reading #dk-document>.dk-page:not(.dk-active){display:block}

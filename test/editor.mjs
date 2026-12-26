@@ -178,7 +178,7 @@ await scenario('입력·메모·제목·저장·다시 열기', '#15', async () 
   check('다시 열면 고친 글자 유지', await b.ev(`${findHost('둘째 줄')}!=null&&${findHost('뷁쀍테스')}!=null`));
   check('다시 열면 제목·메모 유지', await b.ev(`document.querySelector('#dk-picker').options[14].textContent.endsWith('(수정)')&&dkKit.state().book.pages[14].notes.endsWith('메모추가문장')`));
   check('다시 열어도 편집 켜짐', await b.ev(`document.body.classList.contains('dk-editing')&&document.querySelectorAll('[contenteditable=true]').length>500`));
-  const again = await b.ev(`dkKit.cleanHtml()`);
+  const again = await b.evText(`dkKit.cleanHtml()`);
   check('다시 저장해도 파일이 그대로(찌꺼기 안 쌓임)', again === saved, again.length + ' vs ' + saved.length);
   if (again !== saved) {
     let i = 0;
@@ -550,7 +550,7 @@ await scenario('그림 옮기기: 저장 뒤 다시 열기', '#1', async () => {
   await drag(60, 40);
   const trSaved = await translate();
   const movedRect = await rectOf(IMG);
-  const html = await b.ev(`dkKit.cleanHtml()`);
+  const html = await b.evText(`dkKit.cleanHtml()`);
   const file = path.join(out, 'moved.html');
   fs.writeFileSync(file, html);
   await b.nav('about:blank');
@@ -561,7 +561,7 @@ await scenario('그림 옮기기: 저장 뒤 다시 열기', '#1', async () => {
   check('옮긴 위치가 저장 파일에 남음', trSaved !== '' && html.includes('translate'), trSaved);
   const reopened = await rectOf(`document.querySelector('${ACTIVE} img')`);
   check('다시 열어도 같은 위치', trAfter === trSaved && Math.abs(reopened.left - movedRect.left) < 1.5 && Math.abs(reopened.top - movedRect.top) < 1.5, `${trAfter} / ${trSaved}`);
-  const again = await b.ev(`dkKit.cleanHtml()`);
+  const again = await b.evText(`dkKit.cleanHtml()`);
   check('옮긴 뒤 다시 저장해도 파일이 그대로', again === html, again.length + ' vs ' + html.length);
 });
 

@@ -65,7 +65,7 @@ fs.copyFileSync(to, moved);
 const b = await open(1200, 800);
 await b.nav(moved);
 await sleep(400);
-const played = await b.ev(`(async()=>{const o=[];for(const a of [...document.querySelectorAll('#dk-document audio')].slice(0,2)){a.muted=true;await a.play();await new Promise(r=>setTimeout(r,250));o.push(a.duration>0.4&&a.currentTime>0)}return o.join()})()`);
+const played = await b.ev(`(async()=>{const o=[];for(const a of [...document.querySelectorAll('#dk-document audio')].slice(0,2)){a.muted=true;await a.play();for(let i=0;i<60&&!(a.currentTime>0);i++)await new Promise(r=>setTimeout(r,50));o.push(a.duration>0.4&&a.currentTime>0)}return o.join()})()`);
 check('문서만 옮겨도 음성이 재생된다', played === 'true,true', String(played));
 await b.close();
 

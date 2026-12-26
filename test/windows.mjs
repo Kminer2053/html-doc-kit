@@ -86,8 +86,14 @@ try {
     ok('W4 변수에 담은 경로', has(r.written, P('h.html')), show(r));
     r = ps(`Set-Content -Path "$dir\\i.html" -Value x`);
     ok('W4 모르는 변수는 위치 미상', r.written.size === 0 && [...r.unknown].some((u) => u.includes('i.html')) && r.ran, show(r));
-    r = ps(`Set-Content -Path (Join-Path $env:TEMP 'j0.html') -Value x`);
-    ok('W4 괄호 식 경로는 위치 미상', r.written.size === 0 && [...r.unknown].some((u) => u.includes('j0.html')), show(r));
+    r = ps(`Set-Content -Path (Join-Path $env:TEMP 'j0.html') -Value x; $q = (Join-Path '${P('src')}' 'j1.html'); Out-File $q; $c = [IO.Path]::Combine('${P('src')}', 'j2.html'); sc $c x`);
+    ok('W4 괄호로 묶은 Join-Path와 Path.Combine을 따라감', has(r.written, path.join(os.tmpdir(), 'j0.html')) && has(r.written, P('src', 'j1.html')) && has(r.written, P('src', 'j2.html')) && r.unknown.size === 0, show(r));
+    r = ps(`Set-Content -Path (Get-OutPath 'j3.html') -Value x`);
+    ok('W4 값을 모르는 괄호 식 경로는 위치 미상', r.written.size === 0 && [...r.unknown].some((u) => u.includes('j3.html')), show(r));
+    r = ps(`$sourcePath = (Resolve-Path -LiteralPath '${P('src', '원고.md')}').Path\n$t = [System.IO.File]::ReadAllText($sourcePath)\n[System.IO.File]::WriteAllText($sourcePath, $t, (New-Object System.Text.UTF8Encoding($false)))`);
+    ok('W4 (Resolve-Path …).Path로 정한 마크다운 쓰기는 알리지 않음', r.unknown.size === 0 && r.written.size === 0 && r.wrote, show(r));
+    r = ps(`$f = (Get-Item '${P('src', 'a.html')}').FullName; Set-Content -Path $f -Value x`);
+    ok('W4 (Get-Item …).FullName으로 정한 HTML 쓰기', has(r.written, P('src', 'a.html')) && r.unknown.size === 0, show(r));
     r = ps(`Set-Location ${P('src')}; New-Item -ItemType File -Name j.html; cd ..; New-Item -Path ${P('dest')} -Name k.html -ItemType File -Force; ni l.html`);
     ok('W4 Set-Location·cd 뒤 New-Item', has(r.written, P('src', 'j.html')) && has(r.written, P('dest', 'k.html')) && has(r.written, P('l.html')), show(r));
     r = ps(`Copy-Item ${P('src', 'a.html')} ${P('dest')}; Copy-Item -Path ${P('src', 'a.html')} -Destination ${P('m.html')}; cp ${P('src', '*.html')} ${P('dest')}\\`);
@@ -168,6 +174,7 @@ try {
     fs.writeFileSync(near, page('안에 쓴 문서'));
     hook('claude', 'post', {...sid, tool_name: 'PowerShell', tool_input: {command: `$p = Get-DocPath\n$html | Set-Content -Path $p`}});
     const st2 = hook('claude', 'stop', sid);
+    ok('W4 훅: 이름을 모르는 쓰기는 변수 이름 대신 할 일을 알림', st2.stdout.includes('어느 파일에 썼는지 알 수 없는 명령') && !st2.stdout.includes('$p'), st2.stdout.slice(0, 300));
     ok('W4 훅: 위치를 모르는 PowerShell 쓰기도 쓰기 턴으로 보고 작업 폴더를 고침', kit(near) && !st2.stdout.includes('쓰기 도구나 쓰기 명령이 없었는데'), st2.stdout.slice(0, 300));
     hook('claude', 'prompt', sid);
     const idle = path.join(proj, 'idle.html');

@@ -605,25 +605,52 @@ function misread(doc, c, src) {
   }
   return out;
 }
-// 표의 칸을 고친 뒤 본문과 자막에 옛 숫자가 남은 곳. was는 {칸 이름: 고치기 전 글}
+// 표의 칸을 고친 뒤 다른 표, 본문, 근거, 도식, 자막에 옛 숫자가 남은 곳. was는 {칸 이름: 고치기 전 글}
 export function leftovers(doc, was = doc.was) {
   const out = [];
-  const spots = [[doc.sum, '요약'], ...[...itemsOf(doc), ...attItems(doc)].filter((x) => x.t === 'item').map((x) => [x, `"${short(x.s || x.w)}"`])];
+  const seen = new Set();
+  const put = (o) => {
+    const key = [o.id, o.k, o.cell, o.cue, o.of].join('|');
+    if (!seen.has(key)) out.push(o);
+    seen.add(key);
+  };
+  const owners = [...itemsOf(doc), ...attItems(doc)];
+  const spots = [...(doc.sum ? [[doc.sum, '요약']] : []), ...owners.filter((x) => x.t === 'item').map((x) => [x, `"${short(x.s || x.w)}"`])];
+  const headsOf = (t, i, j) => [t.rows[i][0], t.rows[0][j]].map((h) => bareName(h).replace(/\([^)]*\)/g, '').replace(/\s/g, '')).filter((h) => h && !/^(합계|계|총계|소계|구분|금액|값|비고)$/.test(h));
+  const limitsOf = (spec) => ['한도', '목표'].filter((k) => spec[k]).map((k) => [spec['한도이름'] || k, numbers(dressed(spec[k], spec['단위']))]);
   for (const [id, old] of Object.entries(was || {})) {
     const m = /^(.+)-(\d+)-(\d+)$/.exec(id);
     const t = m && tablesOf(doc).find((x) => x.id === m[1]);
     const now = t?.rows[m[2]]?.[m[3]];
     if (now === undefined || now === old || !+m[2] || !+m[3]) continue;
-    const kept = [...tablesOf(doc).flatMap(tableFigures)];
+    const mine = headsOf(t, m[2], m[3]);
     for (const f of cellFigures(t, +m[2], +m[3], old)) {
-      // 단위를 모르는 작은 수는 우연히 같은 수가 많다. 다른 칸에도 있는 수는 그 칸의 이야기일 수 있다
-      if (f.soft || (blank(f) && !f.as && f.n < 100) || kept.some((x) => same(f, x))) continue;
+      // 단위를 모르는 작은 수는 우연히 같은 수가 많다
+      if (f.soft || (blank(f) && !f.as && f.n < 100)) continue;
+      const hit = (l) => l.some((n) => same(f, n));
       const say = (where) => `표의 ${josa(bareName(old), '을를')} ${josa(bareName(now) || '빈칸', '으로로')} 고쳤는데 ${where}에는 옛 숫자가 남아 있습니다`;
+      // 다른 표에서 같은 줄이나 칸 이름 아래에 적힌 같은 큰 수는 같은 값이다(본문의 비교표와 붙임의 합계)
+      const twin = (x, i, j) => x !== t && f.n >= 1000 && i && j && hit(cellFigures(x, i, j)) && headsOf(x, i, j).some((h) => mine.includes(h));
+      let kept = false;
+      for (const x of tablesOf(doc)) {
+        if (hit([...figures(x.title), ...figures(x.base)])) kept = true;
+        x.rows.forEach((r, i) => r.forEach((_, j) => {
+          if (twin(x, i, j)) put({cell: `${x.id}-${i}-${j}`, from: id, m: say(`표 "${bareName(x.title)}"의 '${[r[0], x.rows[0][j]].map(bareName).join(', ')}' 칸`)});
+          else if (hit(cellFigures(x, i, j))) kept = true;
+        }));
+      }
+      // 이름이 다른 칸에도 있는 수는 그 칸의 이야기일 수 있어, 글에 남은 것을 옛 숫자라고 하지 않는다
+      if (kept) continue;
       // 옛 숫자가 남은 자리마다 하나씩 알린다. 화면 문장과 서면 문장은 다른 자리다
-      for (const [x, name] of spots) for (const [k, side] of [['s', '화면'], ['w', '서면']]) if (numbers(x[k]).some((n) => same(f, n))) out.push({id: x.id, k, from: id, m: say(`${side} 문장 ${name}`)});
-      for (const c of doc.cues) if (numbers(c.cap).some((n) => same(f, n))) out.push({cue: c.id, from: id, m: say(`대본 "${c.id}"`)});
+      for (const [x, name] of spots) for (const [k, side] of [['s', '화면'], ['w', '서면']]) if (hit(numbers(x[k]))) put({id: x.id, k, from: id, m: say(`${side} 문장 ${name}`)});
+      for (const x of owners) for (const w of x.why || []) if (hit(numbers(w))) put({id: x.t === 'item' ? x.id : `${x.id}.title`, of: '근거', from: id, m: `${say(`${x.t === 'item' ? `"${short(x.s || x.w)}"` : `"${bareName(x.title)}"`}의 근거(${bareName(w).slice(0, 40)})`)}. 근거는 원고에서 고쳐야 하니 문서를 만든 에이전트에게 맡기세요`});
+      for (const x of owners) if (x.t === 'fig') for (const [k, l] of limitsOf(x.spec)) if (hit(l)) put({id: `${x.id}.title`, of: '도식', from: id, m: `${say(`도식 "${bareName(x.title)}"의 ${k}`)}. 도식의 선은 원고에서 고쳐야 하니 문서를 만든 에이전트에게 맡기세요`});
+      for (const c of doc.cues) {
+        if (hit(numbers(c.cap))) put({cue: c.id, from: id, m: say(`대본 "${c.id}"`)});
+        for (const [k, l] of limitsOf(c.spec)) if (hit(l)) put({cue: c.id, of: '도식', from: id, m: `${say(`설명 "${c.id}"의 그림(${k})`)}. 그림의 선은 원고에서 고쳐야 하니 문서를 만든 에이전트에게 맡기세요`});
+      }
       // 지워서 빈 칸은 그 칸도 짚는다. 고친 칸은 숫자가 있으니 옛 숫자가 남은 자리만 짚는다
-      if (!bareName(now) && out.some((x) => x.from === id) && !out.some((x) => x.cell === id)) out.push({cell: id, from: id, m: `표의 ${josa(bareName(old), '을를')} 지워 칸이 비었습니다`});
+      if (!bareName(now) && out.some((x) => x.from === id) && !out.some((x) => x.cell === id)) put({cell: id, from: id, m: `표의 ${josa(bareName(old), '을를')} 지워 칸이 비었습니다`});
     }
   }
   return out;
@@ -801,7 +828,9 @@ export function advise(doc) {
     const more = c.auto ? [] : missingIn(figures(digitsOf(c.say)).filter((x) => !x.soft && (x.u || x.big)), figures(c.cap));
     if (more.length) out.push(`설명 "${c.id}"의 읽는 글에 자막에 없는 숫자가 있습니다: ${more.join(', ')}. 소리로만 들리는 숫자가 없게 자막과 맞추세요`);
   }
-  const clipped = [doc.sum?.w, ...items.concat(attItems(doc)).map((x) => x.w)].map((w) => noTags(w || '').replace(/\*\*/g, '').trim()).filter((w) => w && !/[다까요오][.?!]?["”'’)\]]*$/.test(w));
+  const told = doc.cues.filter((c) => !c.skip).length;
+  if (told > 20) out.push(`자동 보고가 ${told}조각입니다. 5분을 넘지 않게 20조각 안으로 줄이세요. 배지로만 열 설명은 다른 조각과 합치거나 근거(~ …)로 옮기세요`);
+  const clipped = [doc.sum?.w, ...items.concat(attItems(doc)).map((x) => x.w)].map((w) => noTags(w || '').replace(/\*\*/g, '').replace(/\s*\([^()]*\)(?=[.?!]*\s*$)/, '').trim()).filter((w) => w && !/[다까요오][.?!]?["”'’)\]]*$/.test(w));
   if (clipped.length) out.push(`서면 문장이 "~다."로 끝나지 않습니다: "${clipped[0].slice(0, 24)}…"${clipped.length > 1 ? ` 외 ${clipped.length - 1}곳` : ''}. 서면형은 끝까지 갖춘 문장으로 씁니다`);
   if (doc.decision.options.some((o) => /또는|혹은|\s\/\s/.test(o))) out.push('결정 묶음의 안은 한 줄에 하나씩 적으세요');
   return out;
