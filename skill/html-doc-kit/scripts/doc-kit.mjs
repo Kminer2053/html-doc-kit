@@ -15472,6 +15472,23 @@ x.use(
 );
 x.use(C3({ description: "\uAC01\uC8FC", refMarkers: false }));
 x.use({ tokenizer: { del: (src) => src.startsWith("~~") ? false : void 0 } });
+var DOT = "\uE000";
+var DATE_LINE = /^([ \t]*(?:>[ \t]*|[-*+][ \t]+|\d{1,3}[.)][ \t]+)*)((?:19|20)\d\d(?=\.(?:[ \t]|$))|(?:1[0-2]|0?[1-9])(?=\.[ \t]?(?:3[01]|[12]\d|0?[1-9])\.(?:[ \t(~]|$)))\./;
+var LIST_LINE = /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
+function markdown(md) {
+  let fence = "";
+  let above = false;
+  const out = [];
+  for (const line of md.split("\n")) {
+    const f = /^[ \t]*(?:>[ \t]*)*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (f && (!fence || f.startsWith(fence))) fence = fence ? "" : f;
+    const date = !fence && !f && DATE_LINE.test(line);
+    if (date && above && !/^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d{1,3}[.)])[ \t]/.test(line.replace(DATE_LINE, `$1$2${DOT}`))) out[out.length - 1] += "  ";
+    out.push(date ? line.replace(DATE_LINE, `$1$2${DOT}`) : line);
+    above = date || !fence && !f && LIST_LINE.test(line);
+  }
+  return x.parse(out.join("\n")).replaceAll(DOT, ".");
+}
 var inSvg2 = (n) => {
   for (let p = n.parentNode; p; p = p.parentNode) {
     if (p.tagName === "foreignObject") return false;
@@ -15757,7 +15774,7 @@ function pagesFromMarkdown(source2, baseDir, opts, warn) {
     const nm = /^(?:Notes|메모):\s*$/m.exec(chunk);
     const bodyMd = nm ? chunk.slice(0, nm.index) : chunk;
     const notes = nm ? chunk.slice(nm.index + nm[0].length).trim() : "";
-    const tree = parse(`<body>${x.parse(bodyMd)}</body>`);
+    const tree = parse(`<body>${markdown(bodyMd)}</body>`);
     cssAll += sanitize(tree, baseDir, warn);
     trees.push(tree);
     parts.push({ kind, notes, key: "", fromSource: false });

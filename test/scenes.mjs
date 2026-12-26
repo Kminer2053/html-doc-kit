@@ -50,6 +50,10 @@ const page = (body, head = '') => `<!doctype html><html lang="ko"><head><meta ch
     const r = cli(args);
     check(`${name}: 실행하지 않고 종료 2로 알린다`, r.code === 2 && say.test(r.text) && !/at .*\.mjs:\d/.test(r.text) && !fs.existsSync(at('x.html')), r);
   }
+  // 날짜로 시작하는 줄이 번호 목록으로 읽히면 연도가 하나씩 늘거나(2026 → 2027) 서명 날짜가 '3. 12. 26.'이 된다
+  cli(['build', write('dates.md', '# 일정\n\n2026. 1. 2. 시작\n2026. 3. 4. 끝\n\n3. 4.(화) 개강\n3. 11.(화) 휴강\n\n1. 하나\n2. 둘\n\n2026. 12. 26.\n\n1. 2026. 5. 6. 발표\n2. 그냥\n\n```\n2026. 7. 8.\n2026. 7. 9.\n```\n'), '-o', 'dates.html', '--no-browser']);
+  const dates = read('dates.html').replace(/^[\s\S]*?id="dk-document"/, '');
+  check('날짜로 시작하는 줄은 적은 그대로 나온다', ['<p>2026. 1. 2. 시작<br>2026. 3. 4. 끝</p>', '<p>3. 4.(화) 개강<br>3. 11.(화) 휴강</p>', '<p>2026. 12. 26.</p>', '<li>2026. 5. 6. 발표</li>', '2026. 7. 8.\n2026. 7. 9.\n</code>'].every((x) => dates.includes(x)) && !/<ol start|\uE000/.test(dates), dates.slice(dates.indexOf('<h1'), dates.indexOf('<h1') + 700));
   check('--help는 종료 0', ['--help', '-h', 'help'].every((x) => cli([x]).code === 0));
   if (process.platform !== 'win32' && process.getuid?.() !== 0) {
     fs.mkdirSync(at('잠김'));

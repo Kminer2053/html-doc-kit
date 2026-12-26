@@ -63,6 +63,25 @@ marked.use(
 marked.use(markedFootnote({description: '각주', refMarkers: false}));
 // 물결표 하나는 취소선으로 읽지 않는다. '오전(07~09시), 오후(17~19시)'처럼 범위가 두 번 나오면 그 사이가 통째로 그어진다. 취소선은 ~~글~~만 쓴다
 marked.use({tokenizer: {del: (src) => (src.startsWith('~~') ? false : undefined)}});
+// 날짜로 시작하는 줄('2026. 12. 26.', '3. 4.(화) 개강')은 번호 목록이 아니다. 마크다운 규칙대로 두면 목록으로 읽혀
+// 둘째 줄의 2026이 2027로, 목록 뒤의 서명 날짜가 '3. 12. 26.'으로 바뀐다. 첫 점을 잠시 다른 글자로 바꿔 두었다가 되돌린다
+const DOT = '\uE000';
+const DATE_LINE = /^([ \t]*(?:>[ \t]*|[-*+][ \t]+|\d{1,3}[.)][ \t]+)*)((?:19|20)\d\d(?=\.(?:[ \t]|$))|(?:1[0-2]|0?[1-9])(?=\.[ \t]?(?:3[01]|[12]\d|0?[1-9])\.(?:[ \t(~]|$)))\./;
+const LIST_LINE = /^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
+export function markdown(md) {
+  let fence = '';
+  let above = false; // 바로 윗줄이 날짜 줄이거나 목록이면 줄을 나눠 둔다. 그냥 두면 한 줄로 붙는다
+  const out = [];
+  for (const line of md.split('\n')) {
+    const f = /^[ \t]*(?:>[ \t]*)*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (f && (!fence || f.startsWith(fence))) fence = fence ? '' : f;
+    const date = !fence && !f && DATE_LINE.test(line);
+    if (date && above && !/^[ \t]*(?:>[ \t]*)*(?:[-*+]|\d{1,3}[.)])[ \t]/.test(line.replace(DATE_LINE, `$1$2${DOT}`))) out[out.length - 1] += '  ';
+    out.push(date ? line.replace(DATE_LINE, `$1$2${DOT}`) : line);
+    above = date || (!fence && !f && LIST_LINE.test(line));
+  }
+  return marked.parse(out.join('\n')).replaceAll(DOT, '.');
+}
 // SVG 안의 <style>(차트 글자 모양 등)은 문서 전체 모양이 아니다. 문서 스타일로 옮기지 않고 그 자리에서 범위만 씌운다.
 // 그래야 이것만 있는 문서가 기본 모양을 쓰고, 본문을 꺼내 고쳐 되돌려도 어느 스타일이 SVG 몫인지 잃지 않는다
 const inSvg = (n) => {
@@ -380,7 +399,7 @@ export function pagesFromMarkdown(source, baseDir, opts, warn) {
     const nm = /^(?:Notes|메모):\s*$/m.exec(chunk);
     const bodyMd = nm ? chunk.slice(0, nm.index) : chunk;
     const notes = nm ? chunk.slice(nm.index + nm[0].length).trim() : '';
-    const tree = parse(`<body>${marked.parse(bodyMd)}</body>`);
+    const tree = parse(`<body>${markdown(bodyMd)}</body>`);
     cssAll += sanitize(tree, baseDir, warn);
     trees.push(tree);
     parts.push({kind, notes, key: '', fromSource: false});
