@@ -1,4 +1,4 @@
-// 세 에이전트에 스킬·지침·훅을 넣고 뺀다. 사용자의 기존 설정은 보존한다
+// 에이전트에 스킬·지침·훅을 넣고 뺀다. 사용자의 기존 설정은 보존한다
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -10,8 +10,8 @@ import {STYLE_NAME, ttfOf} from './font.mjs';
 
 const START = '<!-- html-doc-kit:start -->';
 const END = '<!-- html-doc-kit:end -->';
-const ALL_AGENTS = ['claude', 'codex', 'cursor'];
-const AGENT_NAMES = {claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor'};
+const ALL_AGENTS = ['claude', 'codex', 'cursor', 'antigravity'];
+const AGENT_NAMES = {claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', antigravity: 'Antigravity'};
 // 우리가 넣은 훅 명령의 모양. 같은 실행 파일을 쓰는 사용자 명령(check 등)은 건드리지 않는다
 const OUR_COMMAND = /doc-kit\.mjs"?\s+hook\s/;
 const isOurCommand = (c) => typeof c === 'string' && OUR_COMMAND.test(c);
@@ -176,21 +176,36 @@ function paths(home) {
     codexMd: path.join(home, '.codex', 'AGENTS.md'),
     cursorRule: cursorRule(home),
     codexConfig: path.join(home, '.codex', 'config.toml'),
+    // Antigravity는 앱, CLI(agy), IDE가 모두 이 폴더를 읽는다. ~/.agents/skills는 IDE가 읽지 않는다
+    gravitySkill: path.join(home, '.gemini', 'config', 'skills', 'html-doc-kit'),
+    gravityHooks: path.join(home, '.gemini', 'config', 'hooks.json'),
+    gravityMd: path.join(home, '.gemini', 'config', 'AGENTS.md'),
   };
 }
 const HOOK_EVENTS = {
   claude: ['UserPromptSubmit', 'PostToolUse', 'Stop'],
   codex: ['UserPromptSubmit', 'PostToolUse', 'Stop'],
   cursor: ['beforeSubmitPrompt', 'afterFileEdit', 'afterShellExecution', 'stop', 'sessionStart', 'sessionEnd'],
+  antigravity: ['PreInvocation', 'PostToolUse', 'Stop'],
 };
+// Antigravity의 hooks.json은 맨 위 이름마다 훅 묶음이 하나다. 우리 묶음만 바꾸고 다른 묶음은 건드리지 않는다.
+// 쓰기 도구 이름은 write_file·edit_file이고, 앞 판의 이름(write_to_file 등)도 함께 받는다
+const GRAVITY_KEY = 'html-doc-kit';
+const GRAVITY_TOOLS = 'write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|sed_file|run_command';
+const gravityHooks = (cmd) => {
+  const one = (e) => ({type: 'command', command: cmd('antigravity', e), timeout: 120});
+  return {PreInvocation: [one('prompt')], PostToolUse: [{matcher: GRAVITY_TOOLS, hooks: [one('post')]}], Stop: [one('stop')]};
+};
+// 이 PC에 Antigravity를 쓴 흔적이 있는지. 없는 PC에 설정 폴더를 만들지 않으려고 본다(--agents antigravity로 고르면 묻지 않고 넣는다)
+const hasGravity = (home) => ['config', 'antigravity', 'antigravity-cli', 'antigravity-ide'].some((d) => fs.existsSync(path.join(home, '.gemini', d)));
 // Cursor 이벤트와 doc-kit 훅 처리 이름. Cursor CLI의 -p(print) 실행에서는 beforeSubmitPrompt·stop이 오지 않고
 // sessionStart·afterFileEdit·afterShellExecution·sessionEnd는 온다. 그래서 세션 시작·끝에도 같은 처리를 건다
 const CURSOR_HOOKS = [['beforeSubmitPrompt', 'prompt'], ['afterFileEdit', 'post'], ['afterShellExecution', 'post'], ['stop', 'stop'], ['sessionStart', 'start'], ['sessionEnd', 'end']];
 // Cursor 지침에만 덧붙인다. Cursor CLI는 승인 목록 밖의 셸 명령을 거절해 build를 못 하는 일이 있다
 const CURSOR_EXTRA = `- HTML 코드를 대화창에 출력하지 말고 작업 폴더의 파일로 쓴다. 문서 요청인데 셸 명령이 거절돼 build를 못 하면 묻지 말고 완성 HTML 파일을 직접 쓴다. 작업이 끝날 때 훅이 뷰어·편집기를 넣는다. 의사결정 보고서만은 HTML을 쓰지 말고 원고(.md)를 작업 폴더에 둔다. 끝날 때 훅이 같은 이름의 .html로 만든다고 사용자에게 알린다.`;
-const hookFile = (p, a) => ({claude: p.claudeSettings, codex: p.codexHooks, cursor: p.cursorHooks})[a];
-const instructionFile = (p, a) => ({claude: p.claudeMd, codex: p.codexMd, cursor: p.cursorRule})[a];
-const skillDir = (p, a) => (a === 'claude' ? p.claudeSkill : p.agentsSkill);
+const hookFile = (p, a) => ({claude: p.claudeSettings, codex: p.codexHooks, cursor: p.cursorHooks, antigravity: p.gravityHooks})[a];
+const instructionFile = (p, a) => ({claude: p.claudeMd, codex: p.codexMd, cursor: p.cursorRule, antigravity: p.gravityMd})[a];
+const skillDir = (p, a) => ({claude: p.claudeSkill, antigravity: p.gravitySkill})[a] || p.agentsSkill;
 // 1.8.0: 문서에는 쓴 글자만 담으므로, 브라우저에서 새로 친 글자가 같은 모양으로 보이도록 PC에 같은 글꼴(DocKit Sans KR)을 넣는다.
 // 사용자 글꼴 폴더라 관리자 권한이 필요 없다. Windows는 사용자 글꼴 목록(HKCU)에도 올린다(실제 홈일 때만)
 const FONT_FILES = [400, 700].map((w) => ({w, file: `DocKitSansKR-${STYLE_NAME[w]}.ttf`, reg: `DocKit Sans KR ${STYLE_NAME[w]} (TrueType)`}));
@@ -223,7 +238,8 @@ export const fontsInstalled = (o = {}) => FONT_FILES.every((f) => fs.existsSync(
 // 설정 파일을 못 읽어도 점검과 제거는 계속한다. 이 에이전트에 우리 훅이 있는지만 본다
 function hooksOf(p, a) {
   try {
-    return readJson(hookFile(p, a), {}).hooks || {};
+    const c = readJson(hookFile(p, a), {});
+    return (a === 'antigravity' ? c[GRAVITY_KEY] : c.hooks) || {};
   } catch {
     return {};
   }
@@ -237,7 +253,7 @@ function checkAgents(agents) {
 // 설치할 스킬 원본을 찾는다. 설치된 실행 파일(~/.doc-kit/bin)에서 돌려도 찾을 수 있어야 한다
 function findSource(p) {
   const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-  const src = [here, p.claudeSkill, p.agentsSkill].find(isSkill);
+  const src = [here, p.claudeSkill, p.agentsSkill, p.gravitySkill].find(isSkill);
   if (!src) throw new Error('스킬 원본을 찾지 못해 아무것도 바꾸지 않았습니다. skill/html-doc-kit/scripts/doc-kit.mjs로 설치하세요');
   return src;
 }
@@ -252,7 +268,7 @@ function copySkill(src, to) {
   fs.renameSync(tmp, to);
 }
 
-export function install({home = os.homedir(), agents = ALL_AGENTS, platform = process.platform, env = process.env, probe, readReg} = {}) {
+export function install({home = os.homedir(), agents = ALL_AGENTS.filter((a) => a !== 'antigravity' || hasGravity(home)), platform = process.platform, env = process.env, probe, readReg} = {}) {
   checkAgents(agents);
   const p = paths(home);
   const src = findSource(p);
@@ -293,6 +309,14 @@ export function install({home = os.homedir(), agents = ALL_AGENTS, platform = pr
     fs.writeFileSync(p.cursorRule, `---\n${CURSOR_NOTE}\nalwaysApply: true\n---\n${rules(p.bin)}\n${CURSOR_EXTRA}\n`);
     done.push(AGENT_NAMES.cursor);
   }
+  if (agents.includes('antigravity')) {
+    const c = readJson(p.gravityHooks, {});
+    copySkill(src, p.gravitySkill);
+    // 사용자가 우리 묶음을 꺼 두었으면(enabled: false) 다시 깔아도 꺼 둔다
+    writeJson(p.gravityHooks, {...c, [GRAVITY_KEY]: {...(c[GRAVITY_KEY]?.enabled === false ? {enabled: false} : {}), ...gravityHooks(cmd)}});
+    upsertBlock(p.gravityMd, rules(p.bin));
+    done.push(AGENT_NAMES.antigravity);
+  }
   try {
     installFonts({home, platform, env});
   } catch (e) {
@@ -310,7 +334,8 @@ export function uninstall({home = os.homedir(), agents = ALL_AGENTS} = {}) {
     const f = hookFile(p, a);
     if (!fs.existsSync(f)) continue;
     const c = readJson(f, {});
-    for (const e of Object.keys(c.hooks || {})) {
+    if (a === 'antigravity') delete c[GRAVITY_KEY];
+    for (const e of Object.keys((a !== 'antigravity' && c.hooks) || {})) {
       if (!Array.isArray(c.hooks[e])) continue;
       c.hooks[e] = stripOurs(c.hooks[e]);
       if (!c.hooks[e].length) delete c.hooks[e];
@@ -323,6 +348,10 @@ export function uninstall({home = os.homedir(), agents = ALL_AGENTS} = {}) {
   }
   if (agents.includes('codex')) dropBlock(p.codexMd);
   if (agents.includes('cursor')) fs.rmSync(p.cursorRule, {force: true});
+  if (agents.includes('antigravity')) {
+    dropBlock(p.gravityMd);
+    fs.rmSync(p.gravitySkill, {recursive: true, force: true});
+  }
   if (!isInstalled(p, 'codex') && !isInstalled(p, 'cursor')) fs.rmSync(p.agentsSkill, {recursive: true, force: true});
   if (!ALL_AGENTS.some((a) => isInstalled(p, a))) {
     fs.rmSync(p.bin, {force: true});
@@ -367,7 +396,7 @@ function smoke(prefix, env, persist) {
 
 // 업데이트가 쓰는 정보. 설치된 실행 파일·스킬 위치, 우리 훅이 있는 에이전트, 훅 명령이 부르는 node
 export const binPath = (home = os.homedir()) => paths(home).bin;
-export const skillDirs = (home = os.homedir()) => [paths(home).claudeSkill, paths(home).agentsSkill];
+export const skillDirs = (home = os.homedir()) => [paths(home).claudeSkill, paths(home).agentsSkill, paths(home).gravitySkill];
 export const installedAgents = (home = os.homedir()) => ALL_AGENTS.filter((a) => isInstalled(paths(home), a));
 // 같은 node로 다시 설치해야 훅 명령 글자가 그대로라 Codex 승인이 유지된다. 따옴표 경로가 아니면(Windows의 맨 node) null
 export function hookNode(home = os.homedir()) {
@@ -397,7 +426,7 @@ export function doctor({home = os.homedir(), agents, platform = process.platform
     return fs.existsSync(f) && fs.readFileSync(f, 'utf-8').includes('html-doc-kit');
   };
   const traced = ALL_AGENTS.filter((a) => isInstalled(p, a) || hasRules(a));
-  const targets = agents || (traced.length ? traced : ALL_AGENTS);
+  const targets = agents || (traced.length ? traced : ALL_AGENTS.filter((a) => a !== 'antigravity' || hasGravity(home)));
   // 따옴표 경로는 그 파일이 있는지, 맨 node는 PATH에서 찾히는지 본다
   const nodeOk = (cmds) =>
     cmds.every((c) => {
@@ -414,6 +443,7 @@ export function doctor({home = os.homedir(), agents, platform = process.platform
     const missing = HOOK_EVENTS[a].filter((e) => !hasOurs(hooks[e]));
     const lost = nodeOk(ourCommands(hooks)) ? '' : ', Node 경로 없음';
     say(!missing.length && !lost, `${AGENT_NAMES[a]} 훅 ${f}${missing.length ? ` (없음: ${missing.join(', ')})` : ''}${lost}`);
+    if (hooks.enabled === false) say(null, `${AGENT_NAMES[a]} 훅이 꺼져 있습니다(${f}의 ${GRAVITY_KEY}에 "enabled": false). 켜려면 그 줄을 지우세요`);
     say(hasRules(a), `${AGENT_NAMES[a]} 지침 ${instructionFile(p, a)}`);
   }
   if (platform === 'win32') {

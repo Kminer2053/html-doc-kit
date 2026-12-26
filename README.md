@@ -6,7 +6,7 @@
 _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 브라우저에서 바로 고치고 저장할 수 있는 파일이 나옵니다._
 
 ![Node 22+](https://img.shields.io/badge/Node-22%2B-339933?logo=nodedotjs&logoColor=white)
-![에이전트](https://img.shields.io/badge/에이전트-Claude%20Code·Codex·Cursor-5E35B1)
+![에이전트](https://img.shields.io/badge/에이전트-Claude%20Code·Codex·Cursor·Antigravity-5E35B1)
 ![출력](https://img.shields.io/badge/출력-HTML%20한%20파일-267A68)
 ![키트](https://img.shields.io/badge/키트-1.9.0-2563EB)
 ![확인](https://img.shields.io/badge/확인-macOS·Windows-6B7280)
@@ -22,7 +22,7 @@ https://github.com/user-attachments/assets/296cbfc6-51db-434e-8e7b-6471c58b9ccd
 
 ---
 
-> macOS·Windows에서 Claude Code·Codex·Cursor에 실제로 요청을 보내 확인했습니다. 기록은 [실측 표](test/probe/RESULTS.md)에 있습니다.
+> macOS·Windows에서 Claude Code·Codex·Cursor에, macOS에서 Antigravity CLI에 실제로 요청을 보내 확인했습니다. 기록은 [실측 표](test/probe/RESULTS.md)에 있습니다.
 
 ## 이런 분께 좋습니다
 
@@ -30,7 +30,7 @@ https://github.com/user-attachments/assets/296cbfc6-51db-434e-8e7b-6471c58b9ccd
 
 - **에이전트에게 보고서·장표를 HTML로 시키는 분** — 받은 파일을 다시 에이전트에게 맡기지 않고 브라우저에서 바로 고치고 싶을 때
 - **낮은 등급 모델을 쓰는 분** — 뷰어와 편집기가 빠진 파일이 나오면 안 될 때
-- **세 에이전트를 섞어 쓰는 분** — Claude Code, Codex, Cursor 어디서 만들어도 같은 모양의 파일이 필요할 때
+- **여러 에이전트를 섞어 쓰는 분** — Claude Code, Codex, Cursor, Antigravity 어디서 만들어도 같은 모양의 파일이 필요할 때
 
 ---
 
@@ -166,7 +166,7 @@ https://github.com/user-attachments/assets/296cbfc6-51db-434e-8e7b-6471c58b9ccd
 git clone https://github.com/Kminer2053/html-doc-kit.git
 cd html-doc-kit
 
-# 2. 세 에이전트에 설치
+# 2. 에이전트에 설치
 node skill/html-doc-kit/scripts/doc-kit.mjs install
 
 # 3. 점검 (문제가 있으면 종료 코드 1)
@@ -179,7 +179,7 @@ node skill/html-doc-kit/scripts/doc-kit.mjs doctor
 이번 분기 실적 보고서를 HTML로 만들어줘. 내용은 예시로 채워.
 ```
 
-`install`은 세 에이전트의 스킬, 전역 지침, 훅을 넣습니다. 기존 설정은 보존합니다. 설치한 뒤로는 키트가 문서 명령(`build`·`ensure`·`check` 등)을 실행할 때 한 시간에 한 번 GitHub의 최신 릴리스를 확인해, 새 버전이 있으면 스스로 받아 다시 설치하고 하던 명령을 이어 갑니다. 훅은 확인하지 않습니다. 끄려면 환경 변수 `DOC_KIT_NO_UPDATE=1`, 손으로 하려면 `doc-kit update`입니다. 처음 고칠 때 `*.doc-kit-bak`을, 그 뒤로 내용이 바뀔 때마다 시각을 붙인 백업을 남깁니다. 다시 설치하거나 제거할 때는 키트가 넣은 훅 항목만 빼므로 같은 그룹의 사용자 훅은 남습니다.
+`install`은 Claude Code, Codex, Cursor와 이 PC에 있는 Antigravity에 스킬, 전역 지침, 훅을 넣습니다. 기존 설정은 보존합니다. 설치한 뒤로는 키트가 문서 명령(`build`·`ensure`·`check` 등)을 실행할 때 한 시간에 한 번 GitHub의 최신 릴리스를 확인해, 새 버전이 있으면 스스로 받아 다시 설치하고 하던 명령을 이어 갑니다. 훅은 확인하지 않습니다. 끄려면 환경 변수 `DOC_KIT_NO_UPDATE=1`, 손으로 하려면 `doc-kit update`입니다. 처음 고칠 때 `*.doc-kit-bak`을, 그 뒤로 내용이 바뀔 때마다 시각을 붙인 백업을 남깁니다. 다시 설치하거나 제거할 때는 키트가 넣은 훅 항목만 빼므로 같은 그룹의 사용자 훅은 남습니다.
 
 ### Claude Code
 
@@ -208,6 +208,14 @@ node skill/html-doc-kit/scripts/doc-kit.mjs install --agents cursor
 
 스킬은 `~/.agents/skills/html-doc-kit`, 지침은 `~/.cursor/rules/html-doc-kit.mdc`(같은 이름의 파일을 직접 만들어 두었으면 건드리지 않고 `html-doc-kit-rules.mdc`), 훅은 `~/.cursor/hooks.json`에 들어갑니다. CLI에서 다른 점은 [주의할 점](#주의할-점)에 있습니다.
 
+### Antigravity
+
+```bash
+node skill/html-doc-kit/scripts/doc-kit.mjs install --agents antigravity
+```
+
+앱, CLI(`agy`), IDE가 함께 읽는 `~/.gemini/config`에 넣습니다. 스킬은 `skills/html-doc-kit`, 지침은 `AGENTS.md`, 훅은 `hooks.json`의 `html-doc-kit` 묶음입니다. 다른 이름의 훅 묶음은 건드리지 않습니다. `--agents` 없이 설치하면 이 PC에 Antigravity를 쓴 흔적(`~/.gemini` 아래의 설정 폴더)이 있을 때만 넣습니다. 키트를 먼저 깔고 Antigravity를 나중에 깔았거나 1.8.x에서 자동으로 올라왔으면 위 명령을 한 번 실행하세요.
+
 ### 일부 에이전트만
 
 `--agents codex`처럼 일부만 넣고 뺄 수 있습니다(`uninstall --agents cursor`). 함께 쓰는 스킬 폴더와 실행 파일은 쓰는 에이전트가 없어질 때 지웁니다.
@@ -228,7 +236,7 @@ upgrade <파일.html>                  키트를 최신으로 바꿉니다
 voice <보고서.html>                  의사결정 보고서에 담긴 목소리를 보여 줍니다
       --voice 이름 [--agree]         타입캐스트로 합성해 담습니다(환경변수 TYPECAST_API_KEY)
       --script 폴더 | --from 폴더    읽을 글을 내주고, 녹음한 파일을 담습니다
-install | uninstall | doctor         에이전트 설치·제거·점검(--home 경로, --agents claude,codex,cursor)
+install | uninstall | doctor         에이전트 설치·제거·점검(--home 경로, --agents claude,codex,cursor,antigravity)
 update                               새 버전이 있으면 받아 다시 설치합니다
 공통: --no-browser 브라우저 시험 생략
 ```
@@ -266,6 +274,7 @@ node skill/html-doc-kit/scripts/doc-kit.mjs check 결과.html   # -> 종료 코�
 - **작업 폴더 밖·점 폴더** — 스크립트가 안에서 정한 경로에 쓴 HTML은 찾지 못할 수 있습니다.
 - **코드 프로젝트의 앱 폴더** — `build/`, `dist/`, `public/`에 생긴 HTML은 문서여도 알리기만 합니다. 문서이면 `ensure`를 직접 실행하세요.
 - **Cursor CLI `-p`(print) 실행** — 끝날 때 결과를 화면에 보여 주지 못하고 `~/.doc-kit/hook.log`에만 남깁니다. 쪽 넘침도 모델에게 돌려보내지 못해 남을 수 있습니다(대화형 Cursor는 돌려보냅니다). 명령을 실행하지 못해 의사결정 보고서의 원고(.md)만 남기면, 끝날 때 훅이 같은 이름의 .html로 만듭니다. 예전에 설치했으면 `install`을 다시 실행하세요.
+- **Antigravity CLI `-p` 실행** — 작업 폴더 밖 파일을 읽을 때 승인을 물을 수 없어, 권한 설정에 따라 전역 스킬을 읽다가 답 없이 끝날 수 있습니다. 설정의 `permissions.allow`에 `read_file(~/.gemini/config/skills/html-doc-kit의 전체 경로)`를 넣거나 대화형으로 쓰세요. Windows의 Antigravity는 아직 확인하지 않았습니다.
 - **Cursor CLI 전역 지침** — 작업 폴더가 홈 밖(`/tmp`, 외장 디스크 등)이면 전역 지침이 빠집니다. 스킬과 훅은 그대로 돕니다.
 - **모델이 파일을 쓰지 않을 때** — 되묻기만 하거나 대화창에 HTML을 출력하면 고칠 파일이 없어 키트가 들어가지 않습니다.
 - **다른 포맷 변환** — PDF·HWPX·DOCX·PPTX를 고칠 수 있는 HTML로 바꾸는 기능은 지원하지 않습니다.
@@ -349,7 +358,7 @@ npm test        # 전체 시험(수십 분)
 | **[docs/HOOKS.md](docs/HOOKS.md)** | 훅이 건드리는 파일과 남는 한계 |
 | **[docs/WINDOWS_TEST.md](docs/WINDOWS_TEST.md)** | Windows 시험 안내(에이전트에 붙여 넣을 프롬프트) |
 | **[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)** | 버전 올리기와 릴리스 절차 |
-| **[test/probe/RESULTS.md](test/probe/RESULTS.md)** | 세 에이전트 실측 |
+| **[test/probe/RESULTS.md](test/probe/RESULTS.md)** | 에이전트별 실측 |
 | **[skill/html-doc-kit/references/input.md](skill/html-doc-kit/references/input.md)** | 본문 표기법 |
 | **[skill/html-doc-kit/references/decision-report.md](skill/html-doc-kit/references/decision-report.md)** | 의사결정 보고서 원고 규격 |
 

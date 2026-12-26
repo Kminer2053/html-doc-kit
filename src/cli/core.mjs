@@ -314,9 +314,15 @@ function boxOf(decl) {
   const h = pxOf(decl, 'height') || pxOf(decl, 'min-height') || (r && w ? (w * Number(r[2] || 1)) / Number(r[1]) : 0);
   return w >= 400 && h >= 300 && w / h < 3 && h / w < 2 ? {w: Math.round(w), h: Math.round(h)} : null;
 }
-function boxInCss(css, name) {
+const classRule = (name) => new RegExp(`(?:^|[\\s>+~])[a-z]*\\.${name}$`, 'i');
+// slide·page라는 이름이 없는 쪽(<section data-page>, 맨 위 <section>)의 규칙: 태그, [data-page], 모든 쪽이 함께 쓰는 클래스
+function pageRule(nodes) {
+  const tag = nodes.every((n) => n.tagName === nodes[0].tagName) && ['section', 'article'].includes(nodes[0].tagName) ? `${nodes[0].tagName}|` : '';
+  const shared = classes(nodes[0]).filter((c) => /^[\w-]+$/.test(c) && nodes.every((n) => classes(n).includes(c)));
+  return new RegExp(`(?:^|[\\s>+~])(?:${tag}[a-z]*\\[data-page\\]${shared.length ? `|[a-z]*\\.(?:${shared.join('|')})` : ''})$`, 'i');
+}
+function boxInCss(css, own) {
   const s = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  const own = new RegExp(`(?:^|[\\s>+~])[a-z]*\\.${name}$`, 'i');
   let box = null;
   for (let i = 0, from = 0, depth = 0, open = 0; i < s.length; i++) {
     if (s[i] === '{' && !depth++) open = i;
@@ -334,7 +340,7 @@ export function pagesFromHtml(source, baseDir, opts, warn) {
   const tree = parse(source);
   const head = headOf(tree);
   const body = bodyOf(tree);
-  const css = sanitize(tree, baseDir, warn);
+  let css = sanitize(tree, baseDir, warn);
   const type = opts.type || metaOf(head, 'doc-type');
   const titleTag = head && find(head, (c) => c.tagName === 'title');
   let docTitle = opts.title || (titleTag ? textOf(titleTag).trim() : '');
@@ -343,6 +349,10 @@ export function pagesFromHtml(source, baseDir, opts, warn) {
   const out = [];
   const kind = type || (how === 'slide' ? 'slide' : 'auto');
   const drawn = {};
+  let boxed = 0;
+  // 종류를 적지 않고 이름도 없는 쪽은 스타일에 적힌 크기로 알아본다. 가로로 긴 쪽이면 장표다.
+  // auto로 보면 1280px 장표가 A4 폭에 갇혀 양옆이 잘리고, 끝내 문서 스타일을 버리게 된다
+  const plainBox = !type && (how === 'mark' || how === 'section') && !nodes.some((n) => hasAttr(n, 'data-dk-src') || ['slide', 'page'].some((x) => classes(n).includes(x))) ? boxInCss(css, pageRule(nodes)) : null;
   if (how === 'whole') {
     if (!textOf(body).trim() && !find(body, (c) => ['img', 'svg', 'table'].includes(c.tagName))) warn('본문이 비어 있습니다');
     out.push({html: inner(body), kind, notes: '', key: '', fromSource: false});
@@ -356,14 +366,19 @@ export function pagesFromHtml(source, baseDir, opts, warn) {
       const h = Number(attr(n, 'data-h')) || undefined;
       const own = attr(n, 'data-type');
       const name = ['slide', 'page'].find((x) => classes(n).includes(x));
-      const box = !w && name && (own || kind) === (name === 'slide' ? 'slide' : 'auto') ? boxOf(attr(n, 'style') || '') || (drawn[name] ??= boxInCss(css, name) || 0) : 0;
+      const box = !w && name && (own || kind) === (name === 'slide' ? 'slide' : 'auto') ? boxOf(attr(n, 'style') || '') || (drawn[name] ??= boxInCss(css, classRule(name)) || 0) : 0;
       const std = SIZES[name === 'slide' ? 'slide' : 'auto'];
       const size = box && !(box.w === std.w && (!std.h || box.h === std.h)) ? box : {w, h};
       const wrapper = hasAttr(n, 'data-dk-src');
+      const seen = !type && !own && !w && !name && !wrapper ? boxOf(attr(n, 'style') || '') || plainBox : null;
+      const wide = !!seen && seen.w / seen.h >= 1.2;
+      if (wide || (box && name === 'slide')) boxed++;
       if (!wrapper) addClass(n, 'dk-source-page', 'active');
       remove(n);
-      out.push({html: wrapper ? inner(n) : framed(serialize({nodeName: '#document-fragment', childNodes: [n]})), kind: own || kind, notes, key, seconds, title, ...size, fromSource: !wrapper});
+      out.push({html: wrapper ? inner(n) : framed(serialize({nodeName: '#document-fragment', childNodes: [n]})), kind: own || (wide ? 'slide' : kind), notes, key, seconds, title, ...(seen ? (wide && seen.w === SIZES.slide.w && seen.h === SIZES.slide.h ? {} : seen) : size), fromSource: !wrapper});
     }
+    // 크기가 적힌 장표에서 body의 여백은 쪽을 세로로 늘어놓을 때 띄우는 간격이다. 두면 쪽이 그만큼 눌려 바닥글이 잘린다
+    if (boxed && boxed === nodes.length && css) css += '\nbody{padding:0;gap:0}';
     // 쪽 밖에 남은 글자는 버리지 않고 마지막 쪽으로 둔다
     findAll(body, (c) => ['nav', 'button', 'select'].includes(c.tagName)).forEach(remove);
     if (textOf(body).trim()) {

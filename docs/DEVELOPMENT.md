@@ -95,6 +95,6 @@ HTML은 담긴 키트 글꼴(Noto Sans KR 바탕), 한글 파일은 한글에 �
 
 | 문서 | 내용 |
 |---|---|
-| [test/probe/RESULTS.md](../test/probe/RESULTS.md) | 세 에이전트 실측 |
+| [test/probe/RESULTS.md](../test/probe/RESULTS.md) | 에이전트별 실측 |
 | [test/REGRESSION_STATUS.md](../test/REGRESSION_STATUS.md) | 회귀 목록 이행 현황 |
 | [docs/WINDOWS_TEST.md](WINDOWS_TEST.md) | Windows 시험 안내 |

@@ -17,7 +17,7 @@ const USAGE = `html-doc-kit ${VERSION}: HTML 문서에 뷰어와 편집기를 �
   upgrade <파일.html>                  키트를 최신으로 바꿉니다
   voice <보고서.html> [--voice 이름 --agree | --from 폴더 [--name 이름] | --script 폴더] [--only 설명,설명] [--all]
                                        의사결정 보고서의 설명에 목소리를 담습니다. --voice는 대본을 타입캐스트로 보냅니다
-  install | uninstall | doctor         에이전트 설치·제거·점검(--home 경로, --agents claude,codex,cursor)
+  install | uninstall | doctor         에이전트 설치·제거·점검(--home 경로, --agents claude,codex,cursor,antigravity)
   update                               새 버전이 있으면 받아 다시 설치합니다
 공통: --no-browser 브라우저 시험 생략
 설치된 키트는 위 문서 명령을 실행할 때 한 시간에 한 번 새 버전을 확인해 스스로 업데이트합니다(DOC_KIT_NO_UPDATE=1이면 끔)`;
@@ -174,7 +174,7 @@ try {
   } else if (cmd === 'install') {
     console.log(`설치: ${install(o).join(', ')}`);
     doctor(o).forEach((l) => console.log(l));
-    console.log('참고: 훅은 macOS의 Claude Code·Codex·Cursor에서 확인했습니다. Cursor CLI(agent -p)에서는 결과가 ~/.doc-kit/hook.log에만 남습니다. 자세한 범위는 README를 보세요');
+    console.log('참고: 훅은 macOS의 Claude Code·Codex·Cursor와 Antigravity CLI에서 확인했습니다. Cursor CLI(agent -p)에서는 결과가 ~/.doc-kit/hook.log에만 남습니다. 자세한 범위는 README를 보세요');
   } else if (cmd === 'uninstall') {
     console.log(`제거: ${uninstall(o).join(', ')}`);
   } else if (cmd === 'update') {

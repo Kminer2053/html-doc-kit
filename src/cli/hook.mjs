@@ -169,6 +169,24 @@ const readStdin = () => {
     return {};
   }
 };
+// Antigravity는 입력 이름이 다르다(conversationId, toolCall.args …). 공통 꼴로 바꿔 나머지 처리를 함께 쓴다
+function fromAntigravity(i) {
+  const a = i.toolCall?.args || {};
+  const file = [a.Path, a.TargetFile, a.AbsolutePath].find((p) => typeof p === 'string');
+  // 앱이 대화마다 따로 두는 보관 폴더(계획서 등)는 사용자의 문서가 아니다
+  const own = file && i.artifactDirectoryPath && !path.relative(i.artifactDirectoryPath, file).startsWith('..');
+  return {
+    session_id: i.conversationId,
+    cwd: i.cwd || i.workspacePaths?.[0],
+    prompt: i.lastUserInput,
+    tool_name: i.toolCall?.name,
+    tool_input: {...(file && !own ? {file_path: file} : {}), ...(typeof a.CommandLine === 'string' ? {command: a.CommandLine} : {})},
+    // 훅 때문에 이어 가는 중이거나 한도에 걸려 끝났으면 다시 이어 가게 하지 않는다
+    stop_hook_active: !!i.continuationActive || /MAX_/.test(i.terminationReason || ''),
+    // PreInvocation은 모델을 부를 때마다 온다. 턴의 첫 번째만 새 요청이다. 사용자가 멈췄거나 오류로 끊긴 턴은 다음 턴 끝에 함께 본다
+    skip: i.invocationNum > 0 || /CANCEL|ERROR/.test(i.terminationReason || ''),
+  };
+}
 const cwdOf = (i) => fromMsys(i.cwd || (i.workspace_roots && i.workspace_roots[0])) || process.cwd();
 const stateFile = (i) => {
   const key = i.session_id || i.conversation_id || cwdOf(i);
@@ -1465,7 +1483,11 @@ export async function runStop(state, cwd, opts = {}) {
 }
 
 export async function hook(agent, event) {
-  const input = readStdin();
+  const input = agent === 'antigravity' ? fromAntigravity(readStdin()) : readStdin();
+  if (input.skip) {
+    process.stdout.write('{}');
+    return;
+  }
   const log = path.join(HOME(), '.doc-kit', 'hook.log');
   const note = (m) => {
     try {
@@ -1546,11 +1568,13 @@ export async function hook(agent, event) {
       const other = ask ? lines.filter((l) => !asks.some((r) => l.startsWith(`${r.file}: ${r.reason}`))) : lines;
       const reason = [ask ? askReason(asks) : '', fix ? overflowReason(overflows) : ''].filter(Boolean).join('\n\n');
       const message = other.length ? 'html-doc-kit: ' + other.join('\n') : '';
-      if (agent === 'cursor') {
-        // Cursor는 끝날 때 사용자에게 바로 보여 줄 길이 없어 모델을 거쳐 전한다. 평범한 완료는 조용히 넘긴다
+      if (agent === 'cursor' || agent === 'antigravity') {
+        // 끝날 때 사용자에게 바로 보여 줄 길이 없어 모델을 거쳐 전한다. 평범한 완료는 조용히 넘긴다
         const tell = message && (urgent || failed.length) ? `${message}\n위 내용을 사용자에게 그대로 알려 주세요. 파일을 직접 고치지 마세요.` : '';
         const parts = [tell, reason].filter(Boolean);
-        process.stdout.write(parts.length ? JSON.stringify({followup_message: parts.join('\n')}) : '{}');
+        // Antigravity는 모르는 이름이 하나라도 있으면 응답을 통째로 버린다. 이어 가는 중에는 다시 잇지 않는다(기록은 hook.log에 남는다)
+        const go = agent === 'cursor' ? {followup_message: parts.join('\n')} : input.stop_hook_active ? {} : {decision: 'continue', reason: parts.join('\n')};
+        process.stdout.write(JSON.stringify(parts.length ? go : {}));
         return;
       }
       if (reason || message) {
@@ -1561,7 +1585,7 @@ export async function hook(agent, event) {
     process.stdout.write('{}');
   } catch (e) {
     note(`오류 ${e.stack || e.message}`);
-    if (agent === 'cursor') process.stdout.write('{}');
+    if (agent === 'cursor' || agent === 'antigravity') process.stdout.write('{}');
     else process.stdout.write(JSON.stringify({systemMessage: `html-doc-kit 훅 오류: ${e.message}`}));
   }
 }

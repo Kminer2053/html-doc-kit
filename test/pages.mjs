@@ -47,5 +47,27 @@ execFileSync('node', [CLI, 'ensure', path.join(OUT, 'sections.html')], {stdio: '
 const again = fs.readFileSync(path.join(OUT, 'sections.html'), 'utf8');
 check('다시 ensure해도 틀이 겹치지 않는다', (again.match(/<main class="paper" data-x="1">/g) || []).length === 2);
 
+// 5. 이름(slide·page) 없이 크기만 적은 장표(1.9.0): 쪽 크기로 장표를 알아보고 스타일을 지킨다
+const deck = (css, attrs = '') => {
+  const f = path.join(OUT, 'deck.html');
+  const one = (n) => `<section data-page data-title="쪽${n}"${attrs}><h1>제목 ${n}</h1><table><tr><td>왼쪽 칸</td><td>오른쪽 칸</td></tr></table><footer>바닥글 ${n}</footer></section>`;
+  fs.writeFileSync(f, `<!doctype html><html><head><title>장표</title><style>${css}</style></head><body>${one(1)}${one(2)}</body></html>`);
+  const log = execFileSync('node', [CLI, 'ensure', f], {encoding: 'utf8'});
+  execFileSync('node', [CLI, 'check', f], {stdio: 'ignore'});
+  const html = fs.readFileSync(f, 'utf8');
+  return {log, html, tag: /<section class="dk-page[^>]*>/.exec(html)[0]};
+};
+const outer = 'body{background:#1e293b;display:flex;flex-direction:column;align-items:center;gap:28px;padding:28px 0}h1{color:#0a5}table{width:100%}footer{margin-top:auto}';
+const box = 'background:#fff;display:flex;flex-direction:column;overflow:hidden;padding:40px';
+const d1 = deck(`${outer}section[data-page]{width:1280px;height:720px;${box}}`);
+check('크기를 스타일에 적은 장표를 알아본다', /--dk-w:1280px;--dk-h:720px/.test(d1.tag) && !d1.log.includes('스타일을 버리고'), d1.tag);
+check('장표에서는 쪽 사이를 띄우던 body 여백을 없앤다', /padding:\s*0;\s*gap:\s*0/.test(d1.html));
+const d2 = deck(`${outer}section{${box}}`, ' style="width:1280px;height:720px"');
+check('크기를 태그에 적은 장표도 알아본다', /--dk-w:1280px;--dk-h:720px/.test(d2.tag) && !d2.log.includes('경고'), d2.log.trim());
+const d3 = deck(`${outer}section[data-page]{width:794px;height:1123px;${box}}`);
+check('세로로 긴 쪽은 적힌 크기 그대로 둔다', /--dk-w:794px;--dk-h:1123px/.test(d3.tag) && !d3.log.includes('스타일을 버리고'), d3.tag);
+const d4 = deck('body{padding:28px 0}section{max-width:900px}');
+check('크기를 적지 않은 구획은 예전과 같다', /data-dk-size="auto"/.test(d4.tag) && !/padding:\s*0;\s*gap:\s*0/.test(d4.html), d4.tag);
+
 console.log(fails ? `\n실패 ${fails}건 / 통과 ${passes}건` : `\n모두 통과 (${passes}건)`);
 process.exit(fails ? 1 : 0);

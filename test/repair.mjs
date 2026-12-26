@@ -921,6 +921,35 @@ ok('설치: 기존 설정 보존, 두 번 설치해도 중복 없음', cl.theme 
   const rule = fs.readFileSync(path.join(ih, '.cursor/rules/html-doc-kit.mdc'), 'utf-8');
   ok('설치: Cursor 지침에 대화창 출력 금지·셸 거절 시 파일로 쓰기', rule.includes('대화창에 출력하지 말고') && rule.includes('셸 명령이 거절돼'), rule);
 }
+// Antigravity: 쓰는 흔적이 없는 PC에는 폴더를 만들지 않고, 흔적이 있거나 골라 넣으면 넣는다
+ok('설치: Antigravity 흔적이 없으면 건너뜀', !fs.existsSync(path.join(ih, '.gemini')));
+{
+  const gh = path.join(OUT, 'ghome');
+  const conf = path.join(gh, '.gemini/config');
+  const hooksFile = path.join(conf, 'hooks.json');
+  const mine = {mine: {Stop: [{type: 'command', command: 'mine'}]}};
+  fs.mkdirSync(conf, {recursive: true});
+  fs.writeFileSync(hooksFile, JSON.stringify(mine));
+  fs.writeFileSync(path.join(conf, 'AGENTS.md'), '# 내 지침\n');
+  const out = run('install', '--home', gh).stdout;
+  run('install', '--home', gh, '--agents', 'antigravity');
+  const read = () => JSON.parse(fs.readFileSync(hooksFile, 'utf-8'));
+  const j = read();
+  ok('설치: Antigravity 훅 묶음, 사용자 묶음 보존, 두 번 설치해도 하나', out.includes('Antigravity') && JSON.stringify(j.mine) === JSON.stringify(mine.mine) && Object.keys(j).length === 2 && j['html-doc-kit'].Stop.length === 1 && /hook antigravity stop$/.test(j['html-doc-kit'].Stop[0].command) && /hook antigravity post$/.test(j['html-doc-kit'].PostToolUse[0].hooks[0].command) && /hook antigravity prompt$/.test(j['html-doc-kit'].PreInvocation[0].command), JSON.stringify(j));
+  ok('설치: Antigravity 스킬과 지침', fs.existsSync(path.join(conf, 'skills/html-doc-kit/SKILL.md')) && /^# 내 지침[\s\S]*html-doc-kit 스킬을 쓴다/.test(fs.readFileSync(path.join(conf, 'AGENTS.md'), 'utf-8')));
+  ok('doctor: Antigravity만 보면 정상', run('doctor', '--home', gh, '--agents', 'antigravity').status === 0);
+  fs.writeFileSync(hooksFile, JSON.stringify({...j, 'html-doc-kit': {...j['html-doc-kit'], enabled: false}}));
+  run('install', '--home', gh, '--agents', 'antigravity');
+  const off = run('doctor', '--home', gh, '--agents', 'antigravity');
+  ok('설치: 사용자가 끈 Antigravity 훅은 다시 깔아도 꺼 두고 doctor가 알림', read()['html-doc-kit'].enabled === false && off.stdout.includes('훅이 꺼져 있습니다'), off.stdout);
+  const cut = read();
+  delete cut['html-doc-kit'].Stop;
+  fs.writeFileSync(hooksFile, JSON.stringify(cut));
+  const lost = run('doctor', '--home', gh, '--agents', 'antigravity');
+  ok('doctor: Antigravity 훅이 빠지면 문제', lost.status === 1 && lost.stdout.includes('없음: Stop'), lost.stdout);
+  run('uninstall', '--home', gh, '--agents', 'antigravity');
+  ok('제거: Antigravity 몫만 빼고 다른 에이전트는 남김', JSON.stringify(read()) === JSON.stringify(mine) && fs.readFileSync(path.join(conf, 'AGENTS.md'), 'utf-8').trim() === '# 내 지침' && !fs.existsSync(path.join(conf, 'skills/html-doc-kit')) && fs.existsSync(path.join(gh, '.agents/skills/html-doc-kit/SKILL.md')) && fs.existsSync(path.join(gh, '.doc-kit/bin/doc-kit.mjs')));
+}
 ok('설치: 스킬·지침 세 곳',['.claude/skills/html-doc-kit/SKILL.md', '.agents/skills/html-doc-kit/SKILL.md', '.cursor/rules/html-doc-kit.mdc', '.codex/AGENTS.md'].every((x) => fs.existsSync(path.join(ih, x))) && fs.readFileSync(path.join(ih, '.claude/CLAUDE.md'), 'utf-8').includes('# 내 지침'));
 // 13: Codex 미승인은 문제다. 세 훅이 모두 승인돼야 통과한다
 {
@@ -1439,6 +1468,37 @@ ok('제거: 기존 설정만 남음', cl2.theme === 'dark' && JSON.stringify(cl2
     const c = hk('cursor', 'stop', cid).stdout;
     ok('7 스크립트 있는 파일은 그대로 두고 사본 없음', !hasKit(dash) && !fs.existsSync(path.join(cur, 'dash_편집용.html')));
     ok('7·20 Cursor도 묻기·제외를 알림', c.includes('followup_message') && c.includes('dash.html') && c.includes('dash_편집용.html') && c.includes('off.html'), c);
+
+    // Antigravity: 입력 이름이 다르고(실측한 꼴), PreInvocation은 모델을 부를 때마다 온다
+    const gdir = path.join(root, `gravity${n}`);
+    const own = path.join(root, `brain${n}`);
+    [gdir, own].forEach((d) => fs.mkdirSync(d, {recursive: true}));
+    const base = {conversationId: `ag${n}`, cwd: gdir, workspacePaths: [gdir], artifactDirectoryPath: own, lastUserInput: '회의록을 HTML 문서로 만들어 주세요'};
+    const ag = (event, more = {}) => hk('antigravity', event, {...base, ...more}).stdout;
+    const agWrite = (f, text) => {
+      fs.writeFileSync(f, text);
+      return ag('post', {toolCall: {name: 'write_file', args: {Path: f, Content: text}}});
+    };
+    const end = {terminationReason: 'NO_TOOL_CALL', continuationActive: false};
+    ok('Antigravity prompt·post는 빈 응답', ag('prompt', {invocationNum: 0}) === '{}' && agWrite(path.join(gdir, '회의록.html'), plain('', `<h1>${WORD}</h1>`)) === '{}');
+    const plan = path.join(own, 'plan.html');
+    agWrite(plan, plain('', '<h1>계획</h1>'));
+    pause(30);
+    ag('prompt', {invocationNum: 1});
+    const cancel = ag('stop', {terminationReason: 'USER_CANCELED'});
+    ok('Antigravity 사용자가 멈춘 턴은 건드리지 않음', cancel === '{}' && !hasKit(path.join(gdir, '회의록.html')), cancel);
+    const g1 = ag('stop', end);
+    ok('Antigravity 손으로 쓴 문서를 끝날 때 복구', hasKit(path.join(gdir, '회의록.html')), g1);
+    ok('Antigravity 앱이 따로 두는 파일은 건드리지 않음', !hasKit(plan) && !g1.includes('plan.html'), g1);
+    ag('prompt', {invocationNum: 0, lastUserInput: '망치와 톱을 html로 만들어 주세요'});
+    fs.writeFileSync(path.join(gdir, 'list.html'), plain('', '<h1>공구</h1>'));
+    ag('post', {toolCall: {name: 'run_command', args: {CommandLine: 'python3 gen.py > list.html'}}});
+    const again = ag('stop', {...end, continuationActive: true});
+    ok('Antigravity 이어 가는 중에는 다시 잇지 않음', again === '{}' && !hasKit(path.join(gdir, 'list.html')), again);
+    ag('prompt', {invocationNum: 0, lastUserInput: '망치와 톱을 html로 만들어 주세요'});
+    agWrite(path.join(gdir, 'tools.html'), plain('', '<h1>공구</h1>'));
+    const g2 = JSON.parse(ag('stop', end));
+    ok('Antigravity 애매하면 묻게 이어 감(아는 이름만)', g2.decision === 'continue' && g2.reason.includes('tools.html') && Object.keys(g2).join() === 'decision,reason' && !hasKit(path.join(gdir, 'tools.html')), JSON.stringify(g2));
 
     const s = session();
     s.prompt();

@@ -15697,9 +15697,14 @@ function boxOf(decl) {
   const h = pxOf(decl, "height") || pxOf(decl, "min-height") || (r && w2 ? w2 * Number(r[2] || 1) / Number(r[1]) : 0);
   return w2 >= 400 && h >= 300 && w2 / h < 3 && h / w2 < 2 ? { w: Math.round(w2), h: Math.round(h) } : null;
 }
-function boxInCss(css, name) {
+var classRule = (name) => new RegExp(`(?:^|[\\s>+~])[a-z]*\\.${name}$`, "i");
+function pageRule(nodes) {
+  const tag2 = nodes.every((n) => n.tagName === nodes[0].tagName) && ["section", "article"].includes(nodes[0].tagName) ? `${nodes[0].tagName}|` : "";
+  const shared = classes(nodes[0]).filter((c2) => /^[\w-]+$/.test(c2) && nodes.every((n) => classes(n).includes(c2)));
+  return new RegExp(`(?:^|[\\s>+~])(?:${tag2}[a-z]*\\[data-page\\]${shared.length ? `|[a-z]*\\.(?:${shared.join("|")})` : ""})$`, "i");
+}
+function boxInCss(css, own) {
   const s = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  const own = new RegExp(`(?:^|[\\s>+~])[a-z]*\\.${name}$`, "i");
   let box2 = null;
   for (let i = 0, from = 0, depth = 0, open = 0; i < s.length; i++) {
     if (s[i] === "{" && !depth++) open = i;
@@ -15715,7 +15720,7 @@ function pagesFromHtml(source2, baseDir, opts, warn) {
   const tree = parse(source2);
   const head = headOf(tree);
   const body = bodyOf(tree);
-  const css = sanitize(tree, baseDir, warn);
+  let css = sanitize(tree, baseDir, warn);
   const type = opts.type || metaOf(head, "doc-type");
   const titleTag = head && find(head, (c2) => c2.tagName === "title");
   let docTitle = opts.title || (titleTag ? textOf(titleTag).trim() : "");
@@ -15724,6 +15729,8 @@ function pagesFromHtml(source2, baseDir, opts, warn) {
   const out = [];
   const kind = type || (how === "slide" ? "slide" : "auto");
   const drawn = {};
+  let boxed = 0;
+  const plainBox = !type && (how === "mark" || how === "section") && !nodes.some((n) => hasAttr(n, "data-dk-src") || ["slide", "page"].some((x3) => classes(n).includes(x3))) ? boxInCss(css, pageRule(nodes)) : null;
   if (how === "whole") {
     if (!textOf(body).trim() && !find(body, (c2) => ["img", "svg", "table"].includes(c2.tagName))) warn("\uBCF8\uBB38\uC774 \uBE44\uC5B4 \uC788\uC2B5\uB2C8\uB2E4");
     out.push({ html: inner(body), kind, notes: "", key: "", fromSource: false });
@@ -15737,14 +15744,18 @@ function pagesFromHtml(source2, baseDir, opts, warn) {
       const h = Number(attr(n, "data-h")) || void 0;
       const own = attr(n, "data-type");
       const name = ["slide", "page"].find((x3) => classes(n).includes(x3));
-      const box2 = !w2 && name && (own || kind) === (name === "slide" ? "slide" : "auto") ? boxOf(attr(n, "style") || "") || (drawn[name] ??= boxInCss(css, name) || 0) : 0;
+      const box2 = !w2 && name && (own || kind) === (name === "slide" ? "slide" : "auto") ? boxOf(attr(n, "style") || "") || (drawn[name] ??= boxInCss(css, classRule(name)) || 0) : 0;
       const std = SIZES[name === "slide" ? "slide" : "auto"];
       const size = box2 && !(box2.w === std.w && (!std.h || box2.h === std.h)) ? box2 : { w: w2, h };
       const wrapper = hasAttr(n, "data-dk-src");
+      const seen = !type && !own && !w2 && !name && !wrapper ? boxOf(attr(n, "style") || "") || plainBox : null;
+      const wide2 = !!seen && seen.w / seen.h >= 1.2;
+      if (wide2 || box2 && name === "slide") boxed++;
       if (!wrapper) addClass(n, "dk-source-page", "active");
       remove(n);
-      out.push({ html: wrapper ? inner(n) : framed(serialize({ nodeName: "#document-fragment", childNodes: [n] })), kind: own || kind, notes, key: key2, seconds, title, ...size, fromSource: !wrapper });
+      out.push({ html: wrapper ? inner(n) : framed(serialize({ nodeName: "#document-fragment", childNodes: [n] })), kind: own || (wide2 ? "slide" : kind), notes, key: key2, seconds, title, ...seen ? wide2 && seen.w === SIZES.slide.w && seen.h === SIZES.slide.h ? {} : seen : size, fromSource: !wrapper });
     }
+    if (boxed && boxed === nodes.length && css) css += "\nbody{padding:0;gap:0}";
     findAll(body, (c2) => ["nav", "button", "select"].includes(c2.tagName)).forEach(remove);
     if (textOf(body).trim()) {
       warn("\uCABD \uBC16\uC5D0 \uC788\uB358 \uB0B4\uC6A9\uC744 \uB9C8\uC9C0\uB9C9 \uCABD\uC5D0 \uBAA8\uC558\uC2B5\uB2C8\uB2E4");
@@ -16528,8 +16539,8 @@ import path5 from "node:path";
 import { fileURLToPath } from "node:url";
 var START = "<!-- html-doc-kit:start -->";
 var END = "<!-- html-doc-kit:end -->";
-var ALL_AGENTS = ["claude", "codex", "cursor"];
-var AGENT_NAMES = { claude: "Claude Code", codex: "Codex", cursor: "Cursor" };
+var ALL_AGENTS = ["claude", "codex", "cursor", "antigravity"];
+var AGENT_NAMES = { claude: "Claude Code", codex: "Codex", cursor: "Cursor", antigravity: "Antigravity" };
 var OUR_COMMAND = /doc-kit\.mjs"?\s+hook\s/;
 var isOurCommand = (c2) => typeof c2 === "string" && OUR_COMMAND.test(c2);
 function stripOurs(list2) {
@@ -16679,19 +16690,31 @@ function paths(home2) {
     claudeMd: path5.join(home2, ".claude", "CLAUDE.md"),
     codexMd: path5.join(home2, ".codex", "AGENTS.md"),
     cursorRule: cursorRule(home2),
-    codexConfig: path5.join(home2, ".codex", "config.toml")
+    codexConfig: path5.join(home2, ".codex", "config.toml"),
+    // Antigravity는 앱, CLI(agy), IDE가 모두 이 폴더를 읽는다. ~/.agents/skills는 IDE가 읽지 않는다
+    gravitySkill: path5.join(home2, ".gemini", "config", "skills", "html-doc-kit"),
+    gravityHooks: path5.join(home2, ".gemini", "config", "hooks.json"),
+    gravityMd: path5.join(home2, ".gemini", "config", "AGENTS.md")
   };
 }
 var HOOK_EVENTS = {
   claude: ["UserPromptSubmit", "PostToolUse", "Stop"],
   codex: ["UserPromptSubmit", "PostToolUse", "Stop"],
-  cursor: ["beforeSubmitPrompt", "afterFileEdit", "afterShellExecution", "stop", "sessionStart", "sessionEnd"]
+  cursor: ["beforeSubmitPrompt", "afterFileEdit", "afterShellExecution", "stop", "sessionStart", "sessionEnd"],
+  antigravity: ["PreInvocation", "PostToolUse", "Stop"]
 };
+var GRAVITY_KEY = "html-doc-kit";
+var GRAVITY_TOOLS = "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content|sed_file|run_command";
+var gravityHooks = (cmd2) => {
+  const one = (e) => ({ type: "command", command: cmd2("antigravity", e), timeout: 120 });
+  return { PreInvocation: [one("prompt")], PostToolUse: [{ matcher: GRAVITY_TOOLS, hooks: [one("post")] }], Stop: [one("stop")] };
+};
+var hasGravity = (home2) => ["config", "antigravity", "antigravity-cli", "antigravity-ide"].some((d2) => fs6.existsSync(path5.join(home2, ".gemini", d2)));
 var CURSOR_HOOKS = [["beforeSubmitPrompt", "prompt"], ["afterFileEdit", "post"], ["afterShellExecution", "post"], ["stop", "stop"], ["sessionStart", "start"], ["sessionEnd", "end"]];
 var CURSOR_EXTRA = `- HTML \uCF54\uB4DC\uB97C \uB300\uD654\uCC3D\uC5D0 \uCD9C\uB825\uD558\uC9C0 \uB9D0\uACE0 \uC791\uC5C5 \uD3F4\uB354\uC758 \uD30C\uC77C\uB85C \uC4F4\uB2E4. \uBB38\uC11C \uC694\uCCAD\uC778\uB370 \uC178 \uBA85\uB839\uC774 \uAC70\uC808\uB3FC build\uB97C \uBABB \uD558\uBA74 \uBB3B\uC9C0 \uB9D0\uACE0 \uC644\uC131 HTML \uD30C\uC77C\uC744 \uC9C1\uC811 \uC4F4\uB2E4. \uC791\uC5C5\uC774 \uB05D\uB0A0 \uB54C \uD6C5\uC774 \uBDF0\uC5B4\xB7\uD3B8\uC9D1\uAE30\uB97C \uB123\uB294\uB2E4. \uC758\uC0AC\uACB0\uC815 \uBCF4\uACE0\uC11C\uB9CC\uC740 HTML\uC744 \uC4F0\uC9C0 \uB9D0\uACE0 \uC6D0\uACE0(.md)\uB97C \uC791\uC5C5 \uD3F4\uB354\uC5D0 \uB454\uB2E4. \uB05D\uB0A0 \uB54C \uD6C5\uC774 \uAC19\uC740 \uC774\uB984\uC758 .html\uB85C \uB9CC\uB4E0\uB2E4\uACE0 \uC0AC\uC6A9\uC790\uC5D0\uAC8C \uC54C\uB9B0\uB2E4.`;
-var hookFile = (p, a3) => ({ claude: p.claudeSettings, codex: p.codexHooks, cursor: p.cursorHooks })[a3];
-var instructionFile = (p, a3) => ({ claude: p.claudeMd, codex: p.codexMd, cursor: p.cursorRule })[a3];
-var skillDir = (p, a3) => a3 === "claude" ? p.claudeSkill : p.agentsSkill;
+var hookFile = (p, a3) => ({ claude: p.claudeSettings, codex: p.codexHooks, cursor: p.cursorHooks, antigravity: p.gravityHooks })[a3];
+var instructionFile = (p, a3) => ({ claude: p.claudeMd, codex: p.codexMd, cursor: p.cursorRule, antigravity: p.gravityMd })[a3];
+var skillDir = (p, a3) => ({ claude: p.claudeSkill, antigravity: p.gravitySkill })[a3] || p.agentsSkill;
 var FONT_FILES = [400, 700].map((w2) => ({ w: w2, file: `DocKitSansKR-${STYLE_NAME[w2]}.ttf`, reg: `DocKit Sans KR ${STYLE_NAME[w2]} (TrueType)` }));
 function fontDir({ home: home2 = os4.homedir(), platform = process.platform, env = process.env } = {}) {
   if (platform === "darwin") return path5.join(home2, "Library", "Fonts");
@@ -16720,7 +16743,8 @@ function uninstallFonts({ home: home2 = os4.homedir(), platform = process.platfo
 var fontsInstalled = (o2 = {}) => FONT_FILES.every((f) => fs6.existsSync(path5.join(fontDir(o2), f.file)));
 function hooksOf(p, a3) {
   try {
-    return readJson2(hookFile(p, a3), {}).hooks || {};
+    const c2 = readJson2(hookFile(p, a3), {});
+    return (a3 === "antigravity" ? c2[GRAVITY_KEY] : c2.hooks) || {};
   } catch {
     return {};
   }
@@ -16732,7 +16756,7 @@ function checkAgents(agents) {
 }
 function findSource(p) {
   const here = path5.resolve(path5.dirname(fileURLToPath(import.meta.url)), "..");
-  const src = [here, p.claudeSkill, p.agentsSkill].find(isSkill);
+  const src = [here, p.claudeSkill, p.agentsSkill, p.gravitySkill].find(isSkill);
   if (!src) throw new Error("\uC2A4\uD0AC \uC6D0\uBCF8\uC744 \uCC3E\uC9C0 \uBABB\uD574 \uC544\uBB34\uAC83\uB3C4 \uBC14\uAFB8\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. skill/html-doc-kit/scripts/doc-kit.mjs\uB85C \uC124\uCE58\uD558\uC138\uC694");
   return src;
 }
@@ -16745,7 +16769,7 @@ function copySkill(src, to) {
   fs6.rmSync(to, { recursive: true, force: true });
   fs6.renameSync(tmp, to);
 }
-function install({ home: home2 = os4.homedir(), agents = ALL_AGENTS, platform = process.platform, env = process.env, probe, readReg } = {}) {
+function install({ home: home2 = os4.homedir(), agents = ALL_AGENTS.filter((a3) => a3 !== "antigravity" || hasGravity(home2)), platform = process.platform, env = process.env, probe, readReg } = {}) {
   checkAgents(agents);
   const p = paths(home2);
   const src = findSource(p);
@@ -16792,6 +16816,13 @@ ${CURSOR_EXTRA}
 `);
     done.push(AGENT_NAMES.cursor);
   }
+  if (agents.includes("antigravity")) {
+    const c2 = readJson2(p.gravityHooks, {});
+    copySkill(src, p.gravitySkill);
+    writeJson2(p.gravityHooks, { ...c2, [GRAVITY_KEY]: { ...c2[GRAVITY_KEY]?.enabled === false ? { enabled: false } : {}, ...gravityHooks(cmd2) } });
+    upsertBlock(p.gravityMd, rules(p.bin));
+    done.push(AGENT_NAMES.antigravity);
+  }
   try {
     installFonts({ home: home2, platform, env });
   } catch (e) {
@@ -16806,7 +16837,8 @@ function uninstall({ home: home2 = os4.homedir(), agents = ALL_AGENTS } = {}) {
     const f = hookFile(p, a3);
     if (!fs6.existsSync(f)) continue;
     const c2 = readJson2(f, {});
-    for (const e of Object.keys(c2.hooks || {})) {
+    if (a3 === "antigravity") delete c2[GRAVITY_KEY];
+    for (const e of Object.keys(a3 !== "antigravity" && c2.hooks || {})) {
       if (!Array.isArray(c2.hooks[e])) continue;
       c2.hooks[e] = stripOurs(c2.hooks[e]);
       if (!c2.hooks[e].length) delete c2.hooks[e];
@@ -16819,6 +16851,10 @@ function uninstall({ home: home2 = os4.homedir(), agents = ALL_AGENTS } = {}) {
   }
   if (agents.includes("codex")) dropBlock(p.codexMd);
   if (agents.includes("cursor")) fs6.rmSync(p.cursorRule, { force: true });
+  if (agents.includes("antigravity")) {
+    dropBlock(p.gravityMd);
+    fs6.rmSync(p.gravitySkill, { recursive: true, force: true });
+  }
   if (!isInstalled(p, "codex") && !isInstalled(p, "cursor")) fs6.rmSync(p.agentsSkill, { recursive: true, force: true });
   if (!ALL_AGENTS.some((a3) => isInstalled(p, a3))) {
     fs6.rmSync(p.bin, { force: true });
@@ -16852,7 +16888,7 @@ function smoke(prefix, env, persist) {
   return [["cmd.exe", want(cmd2)], ["PowerShell", want(ps)]];
 }
 var binPath = (home2 = os4.homedir()) => paths(home2).bin;
-var skillDirs = (home2 = os4.homedir()) => [paths(home2).claudeSkill, paths(home2).agentsSkill];
+var skillDirs = (home2 = os4.homedir()) => [paths(home2).claudeSkill, paths(home2).agentsSkill, paths(home2).gravitySkill];
 var installedAgents = (home2 = os4.homedir()) => ALL_AGENTS.filter((a3) => isInstalled(paths(home2), a3));
 function hookNode(home2 = os4.homedir()) {
   const p = paths(home2);
@@ -16880,7 +16916,7 @@ function doctor({ home: home2 = os4.homedir(), agents, platform = process.platfo
     return fs6.existsSync(f) && fs6.readFileSync(f, "utf-8").includes("html-doc-kit");
   };
   const traced = ALL_AGENTS.filter((a3) => isInstalled(p, a3) || hasRules(a3));
-  const targets = agents || (traced.length ? traced : ALL_AGENTS);
+  const targets = agents || (traced.length ? traced : ALL_AGENTS.filter((a3) => a3 !== "antigravity" || hasGravity(home2)));
   const nodeOk = (cmds) => cmds.every((c2) => {
     const m2 = /^"([^"]+)"/.exec(c2);
     if (m2) return fs6.existsSync(m2[1]);
@@ -16895,6 +16931,7 @@ function doctor({ home: home2 = os4.homedir(), agents, platform = process.platfo
     const missing = HOOK_EVENTS[a3].filter((e) => !hasOurs(hooks[e]));
     const lost = nodeOk(ourCommands(hooks)) ? "" : ", Node \uACBD\uB85C \uC5C6\uC74C";
     say2(!missing.length && !lost, `${AGENT_NAMES[a3]} \uD6C5 ${f}${missing.length ? ` (\uC5C6\uC74C: ${missing.join(", ")})` : ""}${lost}`);
+    if (hooks.enabled === false) say2(null, `${AGENT_NAMES[a3]} \uD6C5\uC774 \uAEBC\uC838 \uC788\uC2B5\uB2C8\uB2E4(${f}\uC758 ${GRAVITY_KEY}\uC5D0 "enabled": false). \uCF1C\uB824\uBA74 \uADF8 \uC904\uC744 \uC9C0\uC6B0\uC138\uC694`);
     say2(hasRules(a3), `${AGENT_NAMES[a3]} \uC9C0\uCE68 ${instructionFile(p, a3)}`);
   }
   if (platform === "win32") {
@@ -17159,6 +17196,22 @@ var readStdin = () => {
     return {};
   }
 };
+function fromAntigravity(i) {
+  const a3 = i.toolCall?.args || {};
+  const file = [a3.Path, a3.TargetFile, a3.AbsolutePath].find((p) => typeof p === "string");
+  const own = file && i.artifactDirectoryPath && !path7.relative(i.artifactDirectoryPath, file).startsWith("..");
+  return {
+    session_id: i.conversationId,
+    cwd: i.cwd || i.workspacePaths?.[0],
+    prompt: i.lastUserInput,
+    tool_name: i.toolCall?.name,
+    tool_input: { ...file && !own ? { file_path: file } : {}, ...typeof a3.CommandLine === "string" ? { command: a3.CommandLine } : {} },
+    // 훅 때문에 이어 가는 중이거나 한도에 걸려 끝났으면 다시 이어 가게 하지 않는다
+    stop_hook_active: !!i.continuationActive || /MAX_/.test(i.terminationReason || ""),
+    // PreInvocation은 모델을 부를 때마다 온다. 턴의 첫 번째만 새 요청이다. 사용자가 멈췄거나 오류로 끊긴 턴은 다음 턴 끝에 함께 본다
+    skip: i.invocationNum > 0 || /CANCEL|ERROR/.test(i.terminationReason || "")
+  };
+}
 var cwdOf = (i) => fromMsys(i.cwd || i.workspace_roots && i.workspace_roots[0]) || process.cwd();
 var stateFile2 = (i) => {
   const key2 = i.session_id || i.conversation_id || cwdOf(i);
@@ -18324,7 +18377,11 @@ async function runStop(state, cwd, opts = {}) {
   return { results, lines: lines2, urgent, pending: pending2, handled, asks, overflows, failed: results.filter((r) => r.kind === "error" || r.result?.c6?.status === "fail") };
 }
 async function hook(agent, event) {
-  const input = readStdin();
+  const input = agent === "antigravity" ? fromAntigravity(readStdin()) : readStdin();
+  if (input.skip) {
+    process.stdout.write("{}");
+    return;
+  }
   const log = path7.join(HOME(), ".doc-kit", "hook.log");
   const note = (m2) => {
     try {
@@ -18393,11 +18450,12 @@ async function hook(agent, event) {
       const other = ask2 ? lines2.filter((l) => !asks.some((r) => l.startsWith(`${r.file}: ${r.reason}`))) : lines2;
       const reason = [ask2 ? askReason(asks) : "", fix ? overflowReason(overflows) : ""].filter(Boolean).join("\n\n");
       const message = other.length ? "html-doc-kit: " + other.join("\n") : "";
-      if (agent === "cursor") {
+      if (agent === "cursor" || agent === "antigravity") {
         const tell = message && (urgent || failed.length) ? `${message}
 \uC704 \uB0B4\uC6A9\uC744 \uC0AC\uC6A9\uC790\uC5D0\uAC8C \uADF8\uB300\uB85C \uC54C\uB824 \uC8FC\uC138\uC694. \uD30C\uC77C\uC744 \uC9C1\uC811 \uACE0\uCE58\uC9C0 \uB9C8\uC138\uC694.` : "";
         const parts = [tell, reason].filter(Boolean);
-        process.stdout.write(parts.length ? JSON.stringify({ followup_message: parts.join("\n") }) : "{}");
+        const go = agent === "cursor" ? { followup_message: parts.join("\n") } : input.stop_hook_active ? {} : { decision: "continue", reason: parts.join("\n") };
+        process.stdout.write(JSON.stringify(parts.length ? go : {}));
         return;
       }
       if (reason || message) {
@@ -18408,7 +18466,7 @@ async function hook(agent, event) {
     process.stdout.write("{}");
   } catch (e) {
     note(`\uC624\uB958 ${e.stack || e.message}`);
-    if (agent === "cursor") process.stdout.write("{}");
+    if (agent === "cursor" || agent === "antigravity") process.stdout.write("{}");
     else process.stdout.write(JSON.stringify({ systemMessage: `html-doc-kit \uD6C5 \uC624\uB958: ${e.message}` }));
   }
 }
@@ -18424,7 +18482,7 @@ var USAGE = `html-doc-kit ${VERSION}: HTML \uBB38\uC11C\uC5D0 \uBDF0\uC5B4\uC640
   upgrade <\uD30C\uC77C.html>                  \uD0A4\uD2B8\uB97C \uCD5C\uC2E0\uC73C\uB85C \uBC14\uAFC9\uB2C8\uB2E4
   voice <\uBCF4\uACE0\uC11C.html> [--voice \uC774\uB984 --agree | --from \uD3F4\uB354 [--name \uC774\uB984] | --script \uD3F4\uB354] [--only \uC124\uBA85,\uC124\uBA85] [--all]
                                        \uC758\uC0AC\uACB0\uC815 \uBCF4\uACE0\uC11C\uC758 \uC124\uBA85\uC5D0 \uBAA9\uC18C\uB9AC\uB97C \uB2F4\uC2B5\uB2C8\uB2E4. --voice\uB294 \uB300\uBCF8\uC744 \uD0C0\uC785\uCE90\uC2A4\uD2B8\uB85C \uBCF4\uB0C5\uB2C8\uB2E4
-  install | uninstall | doctor         \uC5D0\uC774\uC804\uD2B8 \uC124\uCE58\xB7\uC81C\uAC70\xB7\uC810\uAC80(--home \uACBD\uB85C, --agents claude,codex,cursor)
+  install | uninstall | doctor         \uC5D0\uC774\uC804\uD2B8 \uC124\uCE58\xB7\uC81C\uAC70\xB7\uC810\uAC80(--home \uACBD\uB85C, --agents claude,codex,cursor,antigravity)
   update                               \uC0C8 \uBC84\uC804\uC774 \uC788\uC73C\uBA74 \uBC1B\uC544 \uB2E4\uC2DC \uC124\uCE58\uD569\uB2C8\uB2E4
 \uACF5\uD1B5: --no-browser \uBE0C\uB77C\uC6B0\uC800 \uC2DC\uD5D8 \uC0DD\uB7B5
 \uC124\uCE58\uB41C \uD0A4\uD2B8\uB294 \uC704 \uBB38\uC11C \uBA85\uB839\uC744 \uC2E4\uD589\uD560 \uB54C \uD55C \uC2DC\uAC04\uC5D0 \uD55C \uBC88 \uC0C8 \uBC84\uC804\uC744 \uD655\uC778\uD574 \uC2A4\uC2A4\uB85C \uC5C5\uB370\uC774\uD2B8\uD569\uB2C8\uB2E4(DOC_KIT_NO_UPDATE=1\uC774\uBA74 \uB054)`;
@@ -18571,7 +18629,7 @@ try {
   } else if (cmd === "install") {
     console.log(`\uC124\uCE58: ${install(o).join(", ")}`);
     doctor(o).forEach((l) => console.log(l));
-    console.log("\uCC38\uACE0: \uD6C5\uC740 macOS\uC758 Claude Code\xB7Codex\xB7Cursor\uC5D0\uC11C \uD655\uC778\uD588\uC2B5\uB2C8\uB2E4. Cursor CLI(agent -p)\uC5D0\uC11C\uB294 \uACB0\uACFC\uAC00 ~/.doc-kit/hook.log\uC5D0\uB9CC \uB0A8\uC2B5\uB2C8\uB2E4. \uC790\uC138\uD55C \uBC94\uC704\uB294 README\uB97C \uBCF4\uC138\uC694");
+    console.log("\uCC38\uACE0: \uD6C5\uC740 macOS\uC758 Claude Code\xB7Codex\xB7Cursor\uC640 Antigravity CLI\uC5D0\uC11C \uD655\uC778\uD588\uC2B5\uB2C8\uB2E4. Cursor CLI(agent -p)\uC5D0\uC11C\uB294 \uACB0\uACFC\uAC00 ~/.doc-kit/hook.log\uC5D0\uB9CC \uB0A8\uC2B5\uB2C8\uB2E4. \uC790\uC138\uD55C \uBC94\uC704\uB294 README\uB97C \uBCF4\uC138\uC694");
   } else if (cmd === "uninstall") {
     console.log(`\uC81C\uAC70: ${uninstall(o).join(", ")}`);
   } else if (cmd === "update") {
