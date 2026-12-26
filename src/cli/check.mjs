@@ -5,6 +5,7 @@ import {HASHES, VERSION} from './assets.gen.mjs';
 import {scopeCss} from './css.mjs';
 import {isKitFontCss, missingOf} from './font.mjs';
 import {REPORT_JOIN} from '../report/build.mjs';
+import {isStill} from './still.mjs';
 
 export const sha = (s) => crypto.createHash('sha256').update(s.replace(/\r\n?/g, '\n')).digest('hex').slice(0, 32);
 const textIn = (n) => (n ? n.childNodes.map((c) => c.value || '').join('') : null);
@@ -140,6 +141,7 @@ export function inspect(source) {
       if (!(hashes && [...KIT_STYLES, REPORT_PARTS.style].includes(id))) errors.push(...cssErrors(textIn(n)));
     }
     if (n.tagName === 'meta' && (attr(n, 'http-equiv') || '').trim().toLowerCase() === 'refresh') errors.push('C5 자동 이동(meta refresh)');
+    if (n.tagName === 'noscript' && !future && !isStill(textIn(n))) errors.push('C5 키트 밖 noscript가 있습니다');
     if (BANNED.includes(n.tagName)) errors.push(`C5 허용하지 않는 요소: ${n.tagName}`);
     if (isScriptAnimation(n)) errors.push('C5 javascript: 주소');
     for (const a of n.attrs || []) {

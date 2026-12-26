@@ -63,6 +63,8 @@ export async function open(width = 1920, height = 1166) {
   };
   await send('Page.enable');
   await send('Runtime.enable');
+  // 움직임 줄이기를 켠 PC에서도 같은 조건으로 시험한다. 켠 모습은 시험마다 따로 흉내 낸다
+  await send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]});
   await send('Page.setBypassCSP', {enabled: true}).catch(() => {});
   // 1.8.0: 새로 친 글자가 담긴 글꼴에 없으면 저장 전에 묻는다. 글꼴을 보지 않는 시험은 '그대로 저장'으로 넘긴다
   // (글꼴 시험은 window.__dkKeepFonts=false로 끈다)

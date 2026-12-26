@@ -11,7 +11,7 @@ const run = (...args) => spawnSync('node', args, {stdio: 'inherit', cwd}).status
 if (run('tools/bundle.mjs')) process.exit(1);
 let failed = 0;
 let goldenSkipped = false;
-for (const t of ['test/golden.mjs', 'test/editor.mjs', 'test/forms.mjs', 'test/regress.mjs', 'test/windows.mjs', 'test/windows-install.mjs', 'test/repair.mjs', 'test/update.mjs', 'test/find.mjs', 'test/back.mjs', 'test/links.mjs', 'test/pages.mjs', 'test/fonts.mjs', 'test/media.mjs', 'test/close.mjs', 'test/report.mjs', 'test/scenes.mjs']) {
+for (const t of ['test/golden.mjs', 'test/editor.mjs', 'test/forms.mjs', 'test/regress.mjs', 'test/windows.mjs', 'test/windows-install.mjs', 'test/repair.mjs', 'test/update.mjs', 'test/find.mjs', 'test/back.mjs', 'test/links.mjs', 'test/pages.mjs', 'test/fonts.mjs', 'test/media.mjs', 'test/close.mjs', 'test/report.mjs', 'test/scenes.mjs', 'test/still.mjs']) {
   console.log(`\n== ${t}`);
   if (t === 'test/golden.mjs') {
     // 원본 장표가 없어 건너뛰었는지 알려고 출력을 받아 그대로 보여 준다
@@ -41,5 +41,5 @@ else if (!py) {
   const pix = spawnSync(py, ['test/pixdiff.py', 'test/out/golden'], {stdio: 'inherit', cwd});
   if (pix.status) failed++;
 }
-console.log(failed ? `\n실패한 시험 ${failed}개` : '\n모든 시험 통과');
+console.log(failed ? `\n실패한 시험 ${failed}개` : `\n모든 시험 통과${goldenSkipped ? '(원본 장표가 없어 golden, editor, regress, 픽셀 비교는 건너뜀)' : ''}`);
 process.exit(failed ? 1 : 0);

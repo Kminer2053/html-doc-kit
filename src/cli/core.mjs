@@ -9,6 +9,7 @@ import {addClass, attr, bodyOf, byId, classes, delAttr, find, findAll, findOuter
 import {fixViewportUnits, scopeCss} from './css.mjs';
 import {BASE_CSS, FONT_LITE_CSS, KIT_CSS, KIT_JS, VERSION} from './assets.gen.mjs';
 import {fontCss} from './font.mjs';
+import {still} from './still.mjs';
 import {isReportSource, nearlyReport, readReport, REPORT_IDS, reportFromMarkdown, reportParts, reportText} from '../report/build.mjs';
 
 export const SIZES = {
@@ -531,7 +532,7 @@ export function assemble({pages, css, docTitle, docId, rev, base, extraBook, pla
   const fontText = lite ? '' : [title, sections.join('').replace(/<[^>]*>/g, ' ').replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(Number(d))).replace(/&nbsp;/g, '\u00a0'), JSON.stringify(bookPages), JSON.stringify(extraBook || {}), css, plain ? BASE_CSS : '', extra.text].join('\n');
   return `<!doctype html>
 <html lang="ko" data-doc-kit="${VERSION}" data-doc-id="${esc(docId)}" data-doc-rev="${rev}">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="doc-kit-version" content="${VERSION}"><meta name="doc-kit-edit" content="${EDIT_NOTE}">${lite ? '<meta name="doc-font" content="system">' : ''}<style id="dk-page-sizes">${pageCss}</style><style id="dk-doc-style">${css}</style></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="doc-kit-version" content="${VERSION}"><meta name="doc-kit-edit" content="${EDIT_NOTE}">${lite ? '<meta name="doc-font" content="system">' : ''}<style id="dk-page-sizes">${pageCss}</style><style id="dk-doc-style">${css}</style>${still(Math.max(...[...sizes.values()].map((s) => s.w)), !!report)}</head>
 <body><div id="dk-workspace"><div id="dk-viewport"><main id="dk-document"${plain ? ' data-dk-plain=""' : ''}>${sections.join('')}</main></div></div>
 <script id="dk-book" type="application/json">${book}</script><script id="dk-base" type="application/json">${base || ''}</script>${extra.data}
 <style id="dk-base-style">${BASE_CSS}</style><style id="dk-kit-style">${KIT_CSS}</style>${extra.style}<style id="dk-font-style">${lite ? FONT_LITE_CSS : fontCss(fontText, !!report)}</style><script id="dk-kit-code">${KIT_JS}${extra.code}</script>

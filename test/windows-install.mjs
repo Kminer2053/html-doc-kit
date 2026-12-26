@@ -121,7 +121,7 @@ try {
   s.hooks.Stop.push({hooks: [{type: 'command', command: `node "${bin}" hook claude stop`}]});
   fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify(s));
   uninstall({home});
-  const left = ['.claude/settings.json', '.codex/hooks.json', '.cursor/hooks.json'].map((f) => fs.readFileSync(path.join(home, f), 'utf-8')).join('\n');
+  const left = ['.claude/settings.json', '.codex/hooks.json', '.cursor/hooks.json'].map((f) => path.join(home, f)).filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, 'utf-8')).join('\n'); // 남길 것이 없는 설정 파일은 지운다
   ok('제거: 두 꼴의 우리 훅이 모두 빠지고 사용자 훅은 남음', !/doc-kit\.mjs"?\s+hook\s/.test(left) && left.includes('say done'), left);
 
   // 6. 남은 임시 프로필 정리

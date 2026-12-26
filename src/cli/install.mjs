@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {isDeepStrictEqual} from 'node:util';
 import {findChrome} from './browser.mjs';
 import {VERSION} from './core.mjs';
 import {STYLE_NAME, ttfOf} from './font.mjs';
@@ -151,7 +152,40 @@ function upsertBlock(file, text) {
 function dropBlock(file) {
   if (!fs.existsSync(file)) return;
   const s = fs.readFileSync(file, 'utf-8');
-  if (s.includes(START)) fs.writeFileSync(file, s.replace(new RegExp(`\\n?${START}[\\s\\S]*?${END}\\n?`), ''));
+  if (!s.includes(START)) return;
+  const rest = s.replace(new RegExp(`\\n?${START}[\\s\\S]*?${END}\\n?`), '');
+  if (rest.trim() || isLink(file)) fs.writeFileSync(file, rest);
+  else fs.rmSync(file, {force: true}); // 우리 지침만 있던 파일
+}
+// 설정 파일을 다른 곳(dotfiles 등)에 두고 링크로 연결해 쓰는 사람도 있다. 링크는 지우지 않는다
+const isLink = (f) => fs.lstatSync(f).isSymbolicLink();
+// 설정에서 우리 훅을 뺀다. 우리가 만든 빈 묶음(hooks)도 남기지 않는다
+function withoutOurs(c, a) {
+  if (a === 'antigravity') {
+    delete c[GRAVITY_KEY];
+    return c;
+  }
+  for (const e of Object.keys(c.hooks || {})) {
+    if (!Array.isArray(c.hooks[e])) continue;
+    c.hooks[e] = stripOurs(c.hooks[e]);
+    if (!c.hooks[e].length) delete c.hooks[e];
+  }
+  if (c.hooks && !Object.keys(c.hooks).length) delete c.hooks;
+  return c;
+}
+// 제거한 뒤 남길 것이 없는 설정 파일과, 지금 설정과 내용이 같은 백업을 지운다. 사용자가 쓴 내용이 하나라도 다르면 남긴다
+function dropHooks(f, a) {
+  const c = withoutOurs(readJson(f, {}), a);
+  const bare = (o) => Object.keys(o).every((k) => k === 'version');
+  if (bare(c) && !isLink(f)) fs.rmSync(f, {force: true});
+  else writeJson(f, a === 'cursor' && !c.hooks ? {...c, hooks: {}} : c);
+  const dir = path.dirname(f);
+  for (const n of fs.readdirSync(dir).filter((x) => x.startsWith(`${path.basename(f)}.doc-kit-bak`))) {
+    try {
+      const was = withoutOurs(JSON.parse(fs.readFileSync(path.join(dir, n), 'utf-8')), a);
+      if (isDeepStrictEqual(was, c) || (bare(was) && bare(c))) fs.rmSync(path.join(dir, n), {force: true});
+    } catch {}
+  }
 }
 const nestedHook = (cmd, matcher) => ({...(matcher ? {matcher} : {}), hooks: [{type: 'command', command: cmd, timeout: 120}]});
 function mergeNested(cfg, event, entry) {
@@ -332,15 +366,7 @@ export function uninstall({home = os.homedir(), agents = ALL_AGENTS} = {}) {
   const p = paths(home);
   for (const a of agents) {
     const f = hookFile(p, a);
-    if (!fs.existsSync(f)) continue;
-    const c = readJson(f, {});
-    if (a === 'antigravity') delete c[GRAVITY_KEY];
-    for (const e of Object.keys((a !== 'antigravity' && c.hooks) || {})) {
-      if (!Array.isArray(c.hooks[e])) continue;
-      c.hooks[e] = stripOurs(c.hooks[e]);
-      if (!c.hooks[e].length) delete c.hooks[e];
-    }
-    writeJson(f, c);
+    if (fs.existsSync(f)) dropHooks(f, a);
   }
   if (agents.includes('claude')) {
     dropBlock(p.claudeMd);
@@ -355,6 +381,15 @@ export function uninstall({home = os.homedir(), agents = ALL_AGENTS} = {}) {
   if (!isInstalled(p, 'codex') && !isInstalled(p, 'cursor')) fs.rmSync(p.agentsSkill, {recursive: true, force: true});
   if (!ALL_AGENTS.some((a) => isInstalled(p, a))) {
     fs.rmSync(p.bin, {force: true});
+    // 훅이 쓰던 기록. 원본 백업(.doc-kit/backup)은 사용자 것이므로 남긴다
+    const own = path.join(home, '.doc-kit');
+    fs.rmSync(path.join(own, 'state'), {recursive: true, force: true});
+    fs.rmSync(path.join(own, 'hook.log'), {force: true});
+    for (const d of [path.dirname(p.bin), own]) {
+      try {
+        fs.rmdirSync(d); // 비어 있을 때만 지워진다
+      } catch {}
+    }
     try {
       uninstallFonts({home});
     } catch {}

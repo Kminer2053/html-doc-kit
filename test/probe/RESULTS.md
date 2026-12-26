@@ -136,3 +136,20 @@ Antigravity CLI(`agy`) 1.6.4를 `-p --mode accept-edits`로 돌리고 `node`·`l
 - **Codex 훅은 사용자 승인이 있어야 돈다.** 프로젝트 `.codex/hooks.json`도, `-c`로 넣은 훅도 실행되지 않았다. `~/.codex/config.toml`의 `hooks.state`에 훅별 `trusted_hash`가 기록되는 구조로 보인다. 설치 프로그램이 신뢰를 대신 쓰지 않고, 사용자가 처음 한 번 승인하게 안내한다. `doctor`는 승인 여부를 점검해야 한다. 승인 경로는 아직 직접 확인하지 않았다.
 - `--dangerously-bypass-hook-trust`와 Cursor `--force`는 시험에서 쓰지 않는다(안전 검사가 막았고, 실제 사용 환경과도 다르다).
 - 승인 전에는 Codex에서 세 겹 가운데 훅이 없다. 그동안은 스킬과 지침만 작동한다.
+
+## 2026-12-26 결과(키트 1.9.0, Windows 10)
+
+Windows 10 Pro 19045, Node 24.15.0, Chrome 159, Edge 159. Windows PC의 에이전트 세션에 맡겨 실제 출력으로 판정했습니다. 이 PC는 화면 애니메이션과 글꼴 가장자리 다듬기가 꺼져 있습니다.
+
+| 항목 | 결과 |
+|---|---|
+| 자동 시험 17개 | repair, windows, windows-install, forms, scenes, links, pages, fonts, find, back, media 통과. golden, editor, regress는 원본 장표가 없어 건너뜀 |
+| `install`·`doctor`, 훅 명령을 cmd·PowerShell 5.1·Git Bash에서 | 통과 |
+| 만들기 → 고치기 → 저장 → 다시 열기(Chrome, Edge) | 1쪽 보고서, 풀버전 보고서, 장표 모두 통과 |
+| 한글 파일과 PDF로 내보내기 | 통과. PDF의 줄바꿈이 macOS와 1쪽 보고서는 모두, 풀버전은 한 문단만 빼고 같음 |
+| 기기 목소리로 듣기 | Chrome, Edge 통과 |
+
+- Git Bash에서는 `tar`가 GNU tar로 잡혀 자동 업데이트가 멈췄습니다. 이제 `System32\tar.exe`를 씁니다.
+- 움직임 줄이기가 켜지면 크기 조절바가 듣지 않았고, `check`의 "설명 화면이 비어 있음" 검사가 결함을 놓쳤습니다. 둘 다 고쳤습니다.
+- `uninstall` 뒤에 빈 설정 파일과 훅 기록이 남았습니다. 이제 키트가 만든 것은 남지 않습니다.
+- 글꼴 가장자리 다듬기를 끈 Windows에서는 Chrome이 글자 폭을 픽셀로 반올림합니다([크로뮴 코드](https://github.com/chromium/chromium/blob/main/third_party/blink/renderer/platform/fonts/win/font_platform_data_win.cc)). 화면의 줄바꿈이 한글 파일과 조금 달라질 수 있습니다.

@@ -67,6 +67,13 @@ function findSkill(dir, depth = 0) {
   return null;
 }
 
+// Git Bash의 tar(GNU)는 C:\\…의 C를 다른 컴퓨터 이름으로 읽는다. Windows에서는 Windows에 든 tar를 쓴다
+export function tarBin({platform = process.platform, env = process.env, exists = fs.existsSync} = {}) {
+  if (platform !== 'win32') return 'tar';
+  const own = path.win32.join(env.SystemRoot || env.SYSTEMROOT || env.windir || 'C:\\Windows', 'System32', 'tar.exe');
+  return exists(own) ? own : 'tar';
+}
+
 // 결과 status: skipped(확인 안 함) · latest(최신) · offline(확인 실패) · updated · failed(새 버전이 있으나 설치 실패)
 export async function selfUpdate({force = false, home: h = home()} = {}) {
   if (!force && (process.env.DOC_KIT_NO_UPDATE || !isInstalledCopy(process.argv[1], h))) return {status: 'skipped'};
@@ -97,7 +104,7 @@ export async function selfUpdate({force = false, home: h = home()} = {}) {
     fs.writeFileSync(file, buf);
     const out = path.join(tmp, 'x');
     fs.mkdirSync(out);
-    const t = spawnSync('tar', ['-xzf', file, '-C', out], {encoding: 'utf-8', timeout: 120000, windowsHide: true});
+    const t = spawnSync(tarBin(), ['-xzf', file, '-C', out], {encoding: 'utf-8', timeout: 120000, windowsHide: true});
     if (t.status !== 0) throw new Error(`압축을 풀지 못했습니다${t.stderr ? `: ${t.stderr.trim().split('\n').pop()}` : ''}`);
     const skill = findSkill(out);
     if (!skill) throw new Error('받은 파일에서 스킬을 찾지 못했습니다');

@@ -196,6 +196,8 @@ async function openChrome(chrome) {
     };
     await send('Page.enable');
     await send('Runtime.enable');
+    // 움직임 줄이기를 켠 PC에서는 설명 화면이 처음부터 끝 모습으로 나와, 늦게 나타나는 화면을 놓친다. PC 설정과 상관없이 같은 조건으로 본다
+    await send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]}).catch(() => {});
     const ev = async (expression) => {
       const r = await send('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);

@@ -1,9 +1,9 @@
 // 의사결정 보고서 부품을 묶는다: 뷰어(한 덩어리 스크립트), 스타일, 한글 파일 만드는 부품(gzip)
 import fs from 'node:fs';
 import path from 'node:path';
-import zlib from 'node:zlib';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
+import pako from 'pako';
 import {reportCss} from '../src/report/spec.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -31,10 +31,11 @@ const one = async (o) => (await build({bundle: true, minify: true, platform: 'br
 // 스크립트 안에 닫는 태그 글자가 있으면 HTML이 거기서 끊긴다
 const closed = (s) => s.replace(/<\/(script|style)/gi, '<\\/$1').replace(/<!--/g, '<\\!--').trim();
 
+// 노드에 든 압축기는 운영체제와 칩마다 결과가 달라 판의 지문이 어긋난다. 어디서 만들어도 같은 pako로 누른다
 export async function reportParts() {
   const viewer = closed(await one({entryPoints: [path.join(dir, 'viewer.js')], format: 'iife'}));
   const hwpx = await one({stdin: {contents: "import {make} from './hwpx.mjs'; globalThis.DocKitHwpx = {make};", resolveDir: dir}, format: 'iife', plugins: [stub], define: {'process.env.NODE_ENV': '"production"', 'import.meta.url': '"file:///x"'}, banner: {js: credit + shim}});
   const css = reportCss(fs.readFileSync(path.join(dir, 'report.css'), 'utf-8'));
   if (/<\/style|@(scr|ppr|full|snug|pad-|printlike)/.test(css)) throw new Error('보고서 스타일에 채우지 않은 자리가 있습니다');
-  return {REPORT_JS: viewer, REPORT_CSS: css, REPORT_HWPX: zlib.gzipSync(Buffer.from(hwpx), {level: 9}).toString('base64')};
+  return {REPORT_JS: viewer, REPORT_CSS: css, REPORT_HWPX: Buffer.from(pako.gzip(Buffer.from(hwpx), {level: 9})).toString('base64')};
 }

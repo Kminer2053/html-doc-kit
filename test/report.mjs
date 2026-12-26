@@ -317,7 +317,7 @@ for (const [a, b] of [['378억 7천만 원', '삼백칠십팔억 칠천만 원']
     const sid = {session_id: id, cwd: own};
     hook('prompt', {...sid, prompt: '정년 연장 의사결정 보고서를 HTML로 만들어줘'});
     const f = path.join(own, `${id}.html`);
-    fs.copyFileSync(at(from), f);
+    fs.writeFileSync(f, fs.readFileSync(at(from))); // Windows의 파일 복사는 옛 수정 시각을 옮겨 와 새 파일로 보이지 않는다
     hook('post', {...sid, tool_name: 'Bash', tool_input: {command: `node doc-kit.mjs build ${id}.md -o "${f}"`}});
     return JSON.parse(hook('stop', sid) || '{}');
   };
@@ -402,6 +402,8 @@ const js = async (code) => {
     return {error: e.message.slice(0, 400)};
   }
 };
+// 화면 글꼴의 가장자리 다듬기를 끈 Windows에서는 크롬이 글자마다 폭을 픽셀로 반올림한다(font_platform_data_win.cc). 그러면 크기마다 글줄 폭의 비율이 달라진다
+const rounds = () => js(`const p=$('.dk-page.dk-active'),k=[13,17].map(px=>{const s=document.createElement('span');s.style.cssText='position:absolute;white-space:pre;font-size:'+px+'px';s.textContent='가나다라마바사 운영 시간 확대로 이용자의 약 38%가 방문하고';p.append(s);const n=s.getBoundingClientRect().width/px;s.remove();return n});return Math.abs(k[0]-k[1])>0.2`);
 const size = (width, height) => b.send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
 const go = async (f = at('one.html'), width = 1440, height = 810) => {
   await size(width, height);
@@ -479,6 +481,7 @@ try {
 
   // 줄이 바뀌는 자리: 한글의 계산(글자마다 4HWPUNIT 단위, 빈칸에서만 줄 바꿈)과 화면의 실제 줄이 같다
   await go(at('lines.html'));
+  const rounded = await rounds();
   for (const [v, cls] of [['screen', '.r-o'], ['paper', '.r-k']]) {
     const seen = await js(`$('#r-v-${v}').click();const st=document.createElement('style');st.textContent='.dk-page[data-dk-view=${v}]{display:block!important}';document.head.append(st);await w(300);return $$('.dk-page[data-dk-view=${v}] ${cls}').map(p=>{const t=p.querySelector('[data-dk-text]'),lines=[];let y=null;const z=p.closest('.r-doc').getBoundingClientRect().width/793.7;const k=document.createTreeWalker(t,4);for(let n;n=k.nextNode();)for(let i=0;i<n.data.length;i++){const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+1);const q=r.getClientRects()[0];if(q&&q.width){const m=(q.top+q.bottom)/2;if(y===null||Math.abs(m-y)>8*z){lines.push('');y=m}}lines[lines.length-1]+=n.data[i]}return {lines:lines.map(s=>s.trim()),pad:parseFloat(getComputedStyle(p).paddingLeft)}})`);
     const unit = (s) => Math.round(wide(s) * 1300);
@@ -489,7 +492,8 @@ try {
       return a;
     }, []);
     const diff = Array.isArray(seen) ? seen.map((p) => [p.lines, want(p.lines.join(' '), (170 * 7200) / 25.4 - p.pad * 75)]).filter(([a, z]) => a.join('|') !== z.join('|')) : [seen];
-    check(`${v === 'screen' ? '화면형' : '서면형'}의 줄이 한글 파일과 같은 자리에서 바뀐다`, seen.length === 24 && seen.reduce((a, p) => a + p.lines.length, 0) > 60 && !diff.length, diff.length ? diff.slice(0, 3) : [seen.length, seen.map?.((p) => p.lines.length)]);
+    if (rounded) console.log('SKIP 줄바꿈 견주기: 글꼴 다듬기를 끈 Windows라 크롬이 글자 폭을 픽셀로 반올림함');
+    else check(`${v === 'screen' ? '화면형' : '서면형'}의 줄이 한글 파일과 같은 자리에서 바뀐다`, seen.length === 24 && seen.reduce((a, p) => a + p.lines.length, 0) > 60 && !diff.length, diff.length ? diff.slice(0, 3) : [seen.length, seen.map?.((p) => p.lines.length)]);
   }
   // 편집: 묶은 어절 안에 빈칸을 치면 풀리고, 마치거나 저장하면 다시 묶는다
   const tie = await js(`$('#r-v-screen').click();K.setEditing(true);await w(100);const t=$$('.r-o [data-dk-text]')[0];const e=t.querySelector('.r-w');e.firstChild.data='확대 및 연장(3안)로';t.dispatchEvent(new Event('input',{bubbles:true}));const all=()=>[...t.querySelectorAll('.r-w')];const loose=all().every(x=>!/\\s/.test(x.textContent));const saved=K.cleanHtml();K.setEditing(false);await w(100);return {loose,now:all().map(x=>x.textContent)[0],left:$$('[data-room]').length,file:/<span class="r-w">연장\\(3안\\)로<\\/span>/.test(saved)&&!/data-room/.test(saved.split('<script')[0])}`);
@@ -616,7 +620,8 @@ try {
   await js(`$('#r-dec').click();await w(100);$$('[name=r-pick]')[0].click();$('.r-cond').value='보조금 확정 여부를 내년 1월까지 확인해 다시 보고할 것';$('.r-who').value='본부장 홍길동';$('[data-a=record]').click();await w(900)`);
   const now = await sheets();
   await js(`$('#r-v-paper').click();await w(300)`);
-  check('꽉 찬 한 쪽에 결정을 기록해도 화면형·서면형 모두 한 장에 인쇄된다', was === 2 && now === 2 && (await sheets()) === 2 && (await js(`return R.overPrint().length`)) === 0, [was, now, await sheets()]);
+  if (await rounds()) console.log('SKIP 꽉 찬 한 쪽 인쇄: 글꼴 다듬기를 끈 Windows라 크롬이 글자 폭을 픽셀로 반올림함');
+  else check('꽉 찬 한 쪽에 결정을 기록해도 화면형·서면형 모두 한 장에 인쇄된다', was === 2 && now === 2 && (await sheets()) === 2 && (await js(`return R.overPrint().length`)) === 0, [was, now, await sheets()]);
   await go();
   await js(`K.setEditing(true)`);
   await retype(CELL, '190');
@@ -769,7 +774,10 @@ try {
   await b.send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'reduce'}]});
   await go();
   check('움직임 줄이기에서도 내용은 다 보인다', await js(`bd(2).click();await w(300);R.seek(0,60);await w(100);return $('.r-film').textContent.includes('378.7억')`));
-  await b.send('Emulation.setEmulatedMedia', {features: []});
+  await go(at('full.html'), 390, 760);
+  const calmed = await js(`const z=$('#r-zoom'),vp=$('#dk-viewport'),wide=()=>$('.dk-page.dk-active').getBoundingClientRect().width,a=wide(),o=[];vp.scrollTop=150;for(const n of [137,250,300]){z.value=n;z.dispatchEvent(new Event('input',{bubbles:true}));o.push([n,Math.round(wide()/a*100)])}return {o,far:vp.scrollWidth>vp.clientWidth}`);
+  check('움직임 줄이기에서도 크기 조절바가 바로 듣는다', calmed.o?.length === 3 && calmed.o.every(([n, k]) => Math.abs(n - k) <= 1) && calmed.far, calmed);
+  await b.send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]});
   await go(at('one.html'), 430, 860);
   check('휴대폰 폭에서도 넘치지 않는다', await js(`bd(3).click();await w(700);const s=side.getBoundingClientRect();return document.documentElement.scrollWidth<=430&&s.bottom<=861&&s.width<=430&&[...side.querySelectorAll('button,input')].filter(e=>e.offsetParent).every(e=>e.getBoundingClientRect().right<=430)`));
 

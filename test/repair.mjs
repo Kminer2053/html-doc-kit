@@ -1490,6 +1490,8 @@ ok('제거: 기존 설정만 남음', cl2.theme === 'dark' && JSON.stringify(cl2
     const g1 = ag('stop', end);
     ok('Antigravity 손으로 쓴 문서를 끝날 때 복구', hasKit(path.join(gdir, '회의록.html')), g1);
     ok('Antigravity 앱이 따로 두는 파일은 건드리지 않음', !hasKit(plan) && !g1.includes('plan.html'), g1);
+    // 문서를 시킨 대화는 다음 요청도 문서로 이어 본다. 애매한 요청은 새 대화에서 본다
+    base.conversationId = `ag${n}-2`;
     ag('prompt', {invocationNum: 0, lastUserInput: '망치와 톱을 html로 만들어 주세요'});
     fs.writeFileSync(path.join(gdir, 'list.html'), plain('', '<h1>공구</h1>'));
     ag('post', {toolCall: {name: 'run_command', args: {CommandLine: 'python3 gen.py > list.html'}}});
@@ -1939,7 +1941,7 @@ ok('제거: 기존 설정만 남음', cl2.theme === 'dark' && JSON.stringify(cl2
     const bad = ctl('uninstall', '--agents', 'foo');
     ok('46 모르는 에이전트는 거부하고 아무것도 지우지 않음', bad.status === 2 && fs.existsSync(installedCli), bad.stderr);
     const u = ctl('uninstall', '--agents', 'cursor');
-    ok('46 cursor만 제거', u.status === 0 && u.stdout.includes('Cursor') && !u.stdout.includes('Codex') && !read('.cursor/hooks.json').includes('doc-kit.mjs') && !fs.existsSync(path.join(ih2, '.cursor/rules/html-doc-kit.mdc')), u.stdout + u.stderr);
+    ok('46 cursor만 제거', u.status === 0 && u.stdout.includes('Cursor') && !u.stdout.includes('Codex') && !fs.existsSync(path.join(ih2, '.cursor/hooks.json')) && !fs.existsSync(path.join(ih2, '.cursor/rules/html-doc-kit.mdc')), u.stdout + u.stderr);
     ok('46 나머지는 남음', read('.claude/settings.json').includes('hook claude stop') && read('.codex/hooks.json').includes('hook codex stop') && read('.claude/CLAUDE.md').includes('html-doc-kit') && fs.existsSync(binCli) && fs.existsSync(agentsCli) && fs.existsSync(installedCli));
     ctl('uninstall', '--agents', 'codex');
     ok('46 공유 스킬 폴더는 쓰는 에이전트가 없어질 때 지움', !fs.existsSync(agentsCli) && fs.existsSync(binCli) && fs.existsSync(installedCli));
@@ -1947,6 +1949,26 @@ ok('제거: 기존 설정만 남음', cl2.theme === 'dark' && JSON.stringify(cl2
     ok('46 doctor는 설치된 에이전트만 봄', dr.status === 0 && !dr.stdout.includes('Codex') && !dr.stdout.includes('Cursor') && dr.stdout.includes('Claude Code'), dr.stdout);
     ctl('uninstall', '--agents', 'claude');
     ok('46 마지막 에이전트를 빼면 실행 파일도 지움', !fs.existsSync(binCli) && !fs.existsSync(installedCli) && stopHooks().includes('say done') && !stopHooks().includes('hook claude'), stopHooks());
+    // 처음부터 아무 설정이 없던 PC는 제거하면 키트가 만든 파일이 하나도 남지 않는다. 사용자가 쓴 것은 남긴다
+    const bareHome = path.join(root, 'ihome-bare');
+    const at3 = (...a) => spawnSync('node', [CLI, ...a, '--home', bareHome, '--agents', 'claude,codex,cursor,antigravity'], {encoding: 'utf-8'});
+    const left = () => (fs.existsSync(bareHome) ? fs.readdirSync(bareHome, {recursive: true, withFileTypes: true}).filter((e) => !e.isDirectory()).map((e) => path.relative(bareHome, path.join(e.parentPath, e.name)).split(path.sep).join('/')) : []);
+    const use = () => spawnSync('node', [path.join(bareHome, '.doc-kit/bin/doc-kit.mjs'), 'hook', 'claude', 'prompt'], {encoding: 'utf-8', input: JSON.stringify({session_id: 'x', cwd: root, prompt: '회의록을 html로 만들어줘'}), env: {...process.env, HOME: bareHome, USERPROFILE: bareHome, DOC_KIT_NO_UPDATE: '1'}});
+    at3('install');
+    use();
+    const made = left();
+    at3('uninstall');
+    ok('제거: 빈 PC에서는 키트가 만든 파일이 남지 않음', made.some((f) => f.startsWith('.doc-kit/state/')) && left().length === 0, left().join());
+    fs.mkdirSync(path.join(bareHome, '.claude'), {recursive: true});
+    fs.mkdirSync(path.join(bareHome, '.doc-kit/backup'), {recursive: true});
+    fs.writeFileSync(path.join(bareHome, '.doc-kit/backup/내 문서.html'), 'x');
+    const mineSet = {theme: 'dark'};
+    fs.writeFileSync(path.join(bareHome, '.claude/settings.json'), JSON.stringify(mineSet));
+    fs.writeFileSync(path.join(bareHome, '.claude/CLAUDE.md'), '# 내 지침\n');
+    at3('install');
+    fs.writeFileSync(path.join(bareHome, '.claude/settings.json.doc-kit-bak.1'), JSON.stringify({theme: 'light'}));
+    at3('uninstall');
+    ok('제거: 사용자 설정·지침·문서 원본과 내용이 다른 백업은 남음', left().sort().join() === ['.claude/CLAUDE.md', '.claude/settings.json', '.claude/settings.json.doc-kit-bak.1', '.doc-kit/backup/내 문서.html'].sort().join() && JSON.stringify(JSON.parse(fs.readFileSync(path.join(bareHome, '.claude/settings.json'), 'utf-8'))) === JSON.stringify(mineSet) && fs.readFileSync(path.join(bareHome, '.claude/CLAUDE.md'), 'utf-8').trim() === '# 내 지침', left().join());
     const inst = spawnSync('node', [CLI, 'install', '--home', ih2, '--agents', 'claude'], {encoding: 'utf-8'});
     ok('13 설치 출력에 확인 범위 안내', inst.stdout.includes('참고: 훅은 macOS의') && inst.stdout.includes('README'), inst.stdout);
   }
