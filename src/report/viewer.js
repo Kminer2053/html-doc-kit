@@ -617,7 +617,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     const up = k.at(k.hi) >= k.at(k.lo); // 값을 올리면 결과도 커지는지
     const okLow = up !== goal; // 경계 아래쪽이 괜찮은 쪽인지
     const show = okLow ? Math.floor(e * 10 ** d + 1e-6) / 10 ** d : Math.ceil(e * 10 ** d - 1e-6) / 10 ** d;
-    const good = goal ? `${k.limitName} 달성` : `${k.limitName} 안`;
+    const good = goal || k.aim ? `${k.limitName} 달성` : `${k.limitName} 안`;
     const never = (e < k.lo) === okLow;
     const note = e < k.lo || e > k.hi ? (never ? `이 범위에서는 ${goal ? `${k.limitName}에 못 미침` : `모두 ${josa(k.limitName, '을를')} 넘음`}` : `이 범위는 모두 ${good}`) : `${fmt(show, d)}${k.unit}${okLow ? '까지' : '부터'} ${good}`;
     set('r', r, k.lo, k.hi, `${fmt(r, d)}${k.unit}`, e, note, goal ? v < L : v > L);
@@ -1455,7 +1455,9 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     const css = getComputedStyle($(`.dk-page[data-dk-view=${v}] .r-doc`, main));
     const vars = Object.fromEntries(Object.keys(valuesOf(v === 'paper')).map((k) => [k, parseFloat(css.getPropertyValue(`--${k}`))]).filter(([, n]) => n >= 0));
     const cols = Object.fromEntries($$(`.dk-page[data-dk-view=${v}] table[data-t]`, main).map((t) => [t.dataset.t, [...t.querySelectorAll('col')].map((c) => parseFloat(c.style.width))]));
-    return maker.make(snapshot(), v, pics, {starts, vars, cols, deep: v !== 'paper' || !!$('.dk-page[data-dk-view=paper] .r-t2', main)});
+    // 쪽 끝에 맞추느라 칸 여백을 줄인 표
+    const cells = Object.fromEntries($$(`.dk-page[data-dk-view=${v}] table[data-t]`, main).filter((t) => t.style.getPropertyValue('--cell')).map((t) => [t.dataset.t, parseFloat(t.style.getPropertyValue('--cell'))]));
+    return maker.make(snapshot(), v, pics, {starts, vars, cols, cells, deep: v !== 'paper' || !!$('.dk-page[data-dk-view=paper] .r-t2', main)});
   }
   expBox.addEventListener('click', async (e) => {
     const x = e.target.closest('button')?.dataset.x;

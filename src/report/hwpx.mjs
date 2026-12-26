@@ -221,11 +221,11 @@ const fresh = (p) => p.replace('<hp:p ', '<hp:p pageBreak="1" ');
 
 const PX = 75; // 1px은 75HWPUNIT
 
-// look: 지금 화면의 모양. starts는 새 쪽을 여는 장, 절, 항목의 이름표, vars는 글자 크기와 간격(px), cols는 표의 열 폭(%), deep은 목차에 절까지 적었는지
+// look: 지금 화면의 모양. starts는 새 쪽을 여는 장, 절, 항목의 이름표, vars는 글자 크기와 간격(px), cols는 표의 열 폭(%), cells는 줄인 칸 여백(px), deep은 목차에 절까지 적었는지
 export async function make(m, view = 'screen', pics = {}, look = {}) {
   const paper = view === 'paper';
   const full = m.form === 'full';
-  const {starts = [], cols = {}} = look;
+  const {starts = [], cols = {}, cells: tight = {}} = look;
   const V = {...valuesOf(paper, full), ...look.vars};
   const tabs = [];
   const images = Object.fromEntries(Object.entries(pics).map(([k, v]) => [`fig:${k}`, v]));
@@ -424,7 +424,6 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
     });
   }
   // 표: 글자 크기, 줄 간격, 칸 여백, 열 폭을 화면과 같게 둔다
-  const pad = Math.round(V.cell * PX);
   let nth = 0;
   s = s.replace(/<hp:tbl (?:(?!<\/hp:tbl>)[\s\S])*?__kordoc_[\s\S]*?<\/hp:tbl>/g, (t) => {
     const w = +t.match(/<hp:sz width="(\d+)"/)[1];
@@ -435,6 +434,7 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
     if (t.includes('__kordoc_')) return all_;
     const w = +t.match(/<hp:sz width="(\d+)"/)[1];
     const id = tabs[nth++];
+    const pad = Math.round((tight[id] || V.cell) * PX);
     const rows = t.match(/<hp:tr>[\s\S]*?<\/hp:tr>/g);
     const n = rows[0].match(/<hp:tc /g).length;
     const share = cols[id]?.length === n ? cols[id] : [...rows[0].matchAll(/<hp:cellSz width="(\d+)"/g)].map((x) => (x[1] / w) * 100);

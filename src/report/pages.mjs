@@ -24,9 +24,13 @@ function columns(rows, px, total) {
   const words = rows[0].map((h, i) => Math.max(...rows.map((r, k) => Math.max(...plain(r[i]).split(/\s+/).map((x) => width(x, px, k && i ? 400 : 700))))) + 14);
   const rest = nat.slice(1);
   let w;
+  const sum = nat.reduce((a, x) => a + x, 0);
   if (n > 1 && rest.every((x) => x <= (total * 0.73) / (n - 1))) {
     const first = Math.min(Math.max(total * (n > 5 ? 0.24 : 0.28), Math.min(nat[0], total * 0.42)), total - Math.max(...words.slice(1)) * (n - 1));
     w = [first, ...rest.map(() => (total - first) / (n - 1))];
+  } else if (sum <= total) {
+    // 모든 칸이 한 줄에 들면 남는 자리를 고르게 나눈다
+    w = nat.map((x) => x + (total - sum) / n);
   } else {
     const even = total / n;
     const small = nat.map((x) => x <= even * 0.8);
@@ -56,14 +60,14 @@ export function layout(doc) {
     const paper = m === 'ppr';
     const S = {...valuesOf(paper, full, snug), ...sheet(doc.form)};
     const lines = (t, px, w, o) => lineCount(t, px, w, o);
-    const tableOf = (x, rows, from, ids) => {
+    const tableOf = (x, rows, from, ids, thin = 0) => {
       const cols = columns(x.rows, S.tb, S.w);
       const long = x.rows[0].map((h, i) => wordy(x.rows.slice(1).map((r) => plain(r[i]))));
       const name = x.title ? ` aria-label="${esc(plain(x.title)).replace(/"/g, '&quot;')}${from ? ' (이어짐)' : ''}"` : '';
       const cell = (c, r, j, tag) => `<${tag}${ids ? ` id="${x.id}-${r}-${j}"` : ''} data-dk-text="" data-c="${x.id}-${r}-${j}"${tag === 'th' ? ` scope="${r ? 'row' : 'col'}"` : ''}${r && long[j] ? ' class="r-l"' : ''}>${keep(rich(c), ((S.w * cols[j]) / 100 - 12) / S.tb)}</${tag}>`;
-      const high = (r, head) => Math.max(...r.map((c, j) => lines(plain(c), S.tb, (S.w * cols[j]) / 100 - 12, {weight: head || (!j && !paper) ? 700 : 400}))) * S.tb * S.lt + S.cell * 2 + 1;
+      const high = (r, head) => Math.max(...r.map((c, j) => lines(plain(c), S.tb, (S.w * cols[j]) / 100 - 12, {weight: head || (!j && !paper) ? 700 : 400}))) * S.tb * S.lt + (S.cell - thin) * 2 + 1;
       return {
-        html: `<table class="r-tb" data-t="${x.id}"${name}><colgroup>${cols.map((c) => `<col style="width:${c.toFixed(2)}%">`).join('')}</colgroup><thead><tr>${x.rows[0].map((c, j) => (from ? cell(c, 0, j, 'th').replace(/ id="[^"]*"/, '') : cell(c, 0, j, 'th'))).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr>${r.map((c, j) => cell(c, from + i + 1, j, j ? 'td' : 'th')).join('')}</tr>`).join('')}</tbody></table>`,
+        html: `<table class="r-tb" data-t="${x.id}"${name}${thin ? ` style="--cell:${S.cell - thin}px"` : ''}><colgroup>${cols.map((c) => `<col style="width:${c.toFixed(2)}%">`).join('')}</colgroup><thead><tr>${x.rows[0].map((c, j) => (from ? cell(c, 0, j, 'th').replace(/ id="[^"]*"/, '') : cell(c, 0, j, 'th'))).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr>${r.map((c, j) => cell(c, from + i + 1, j, j ? 'td' : 'th')).join('')}</tr>`).join('')}</tbody></table>`,
         head: high(x.rows[0], true) + 3,
         rows: x.rows.slice(1).map((r) => high(r)),
       };
@@ -80,21 +84,40 @@ export function layout(doc) {
           ? `<p class="r-cp"><b>표 ${++tn}.${x.title ? ` ${title}` : ''}</b>${u ? ` (${say(u)})` : ''}</p>`
           : `<div class="r-un">${badge(x)}${x.title && !x.badges.length && x.inAtt !== false ? `<b>${title}</b>` : ''}<span>${u ? `(${say(u)})` : ''}</span></div>`;
         const capH = paper ? S.un * 1.6 + S.gt : Math.max(24, S.un * 1.5) + S.gt + 4;
-        const probe = tableOf(x, x.rows.slice(1), 0, !paper);
+        const [probe, ...thins] = [0, 0.5, 1, 1.5].map((thin) => tableOf(x, x.rows.slice(1), 0, !paper, thin));
         const whole = capH + probe.head + probe.rows.reduce((a, b) => a + b, 0) + S.gb;
         const all = {html: cap + probe.html, h: whole};
         if (whole <= S.room * 0.86) return [all];
         // 긴 표는 머리를 되풀이하며 나눈다. 한글처럼 쪽 끝까지 채운다. from번째 줄부터 space(px)에 드는 만큼 자른 조각과, 다음 조각이 시작할 줄을 준다
-        const cut = (from, space) => {
-          let h = (from ? 0 : capH) + probe.head;
+        const fill = (from, space, k) => {
+          const {head, rows} = k ? thins[k - 1] : probe;
+          let h = (from ? 0 : capH) + head;
           let to = from;
-          while (to < probe.rows.length && (to === from || h + probe.rows[to] <= space)) h += probe.rows[to++];
+          while (to < rows.length && (to === from || h + rows[to] <= space)) h += rows[to++];
+          return {h, to};
+        };
+        const cut = (from, space, k = 0) => {
+          const {h, to} = fill(from, space, k);
           const more = to < probe.rows.length;
           // '이어짐'은 위 여백에 적는다. 한글 파일에는 없는 줄이라 자리를 차지하면 뒤의 줄이 밀린다
-          const html = (from ? '<div class="r-un r-more"><span>(앞 쪽에서 이어짐)</span></div>' : cap) + tableOf(x, x.rows.slice(1 + from, 1 + to), from, !paper).html;
+          const html = (from ? '<div class="r-un r-more"><span>(앞 쪽에서 이어짐)</span></div>' : cap) + tableOf(x, x.rows.slice(1 + from, 1 + to), from, !paper, k / 2).html;
           return {html: more ? html.replace('class="r-tb"', 'class="r-tb r-cut"') : html, h: h + (more ? 0 : S.gb), to: more ? to : 0};
         };
-        return [{...all, cut}];
+        // 마지막 한두 줄만 다음 쪽에 떨어지면 칸 여백을 조금 줄여(1.5px까지) 쪽 수를 줄인다
+        const fit = (space, room) => {
+          const pages = (k) => {
+            for (let n = 1, from = 0, left = space; ; n++, left = room) {
+              const {to} = fill(from, left, k);
+              if (to >= probe.rows.length) return {n, last: to - from};
+              from = to;
+            }
+          };
+          const now = pages(0);
+          return now.n > 1 && now.last < 3 ? [1, 2, 3].find((k) => pages(k).n < now.n) || 0 : 0;
+        };
+        // 표 이름과 머리에 세 줄은 붙어야 표가 여기서 시작한 것으로 읽힌다
+        const least = capH + probe.head + probe.rows.slice(0, 3).reduce((a, b) => a + b, 0);
+        return [{...all, cut, least, fit}];
       },
       fig(x) {
         const k = Math.round(tall(x.spec, withRows(x.spec, src).rows) * 100) / 100;
@@ -193,11 +216,15 @@ ${doc.atts.map((a, i) => row('r-t1 r-t3', `붙임${many ? ` ${i + 1}` : ''}. `, 
       while (group[group.length - 1].keep && blocks[i + 1]) group.push(blocks[++i]);
       const h = group.reduce((a, b) => a + b.h, 0);
       const chap = group.find((b) => b.chapter);
-      // 장은 새 쪽에서 시작한다. 다만 앞에 있는 것과 합쳐 쪽의 70% 안에 들면 이어 둔다. 한 쪽에 한 장씩이면 빈 쪽이 많아진다
-      const next = chap && page.h + chap.whole > room * 0.7;
-      const long = !open && group.at(-1).cut; // 한 쪽을 거의 다 차지하는 표. 절반 넘게 남은 쪽이면 거기서 시작한다
-      const top = long ? h - group.pop().h : h;
-      if (page.html.length && !open && ((long ? page.h + top > room / 2 : page.h + h > room) || next)) fresh();
+      // 장은 새 쪽에서 시작한다. 다만 앞에 있는 것과 합쳐 쪽의 70% 안에 들면 이어 둔다. 한 쪽에 한 장씩이면 빈 쪽이 많아진다.
+      // 쪽의 30%가 안 되는 짧은 장은 남은 자리에 통째로 들면 이어 둔다. 새 쪽을 열면 두세 줄만 있는 쪽이 생긴다
+      const next = chap && page.h + chap.whole > room * (chap.whole < room * 0.3 ? 1 : 0.7);
+      const big = !open && group.at(-1).cut ? group.pop() : null; // 한 쪽을 거의 다 차지하는 표
+      const long = big?.cut;
+      const top = big ? h - big.h : h;
+      // 한 쪽에 드는 표는 앞이 절반 넘게 찼으면 새 쪽에서 시작한다. 한 쪽을 넘는 표는 어차피 나뉘니 남은 자리부터 채운다
+      const late = big && (big.h > room ? page.h + top + big.least > room : page.h + top > room / 2);
+      if (page.html.length && !open && ((big ? late : page.h + h > room) || next)) fresh();
       if (chap) {
         page.chapter ||= chap.chapter;
         page.last = chap.chapter;
@@ -205,7 +232,8 @@ ${doc.atts.map((a, i) => row('r-t1 r-t3', `붙임${many ? ` ${i + 1}` : ''}. `, 
       group.forEach((b) => b.id && page.ids.push(b.id));
       page.html.push(...group.map((b) => b.html));
       page.h += top;
-      for (let from = 0, part; long && (part = long(from, room - page.h)); from = part.to) {
+      const thin = big ? big.fit(room - page.h, room) : 0;
+      for (let from = 0, part; long && (part = long(from, room - page.h, thin)); from = part.to) {
         page.html.push(part.html);
         page.h += part.h;
         if (!part.to) break;

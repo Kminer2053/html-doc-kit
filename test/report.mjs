@@ -8,13 +8,14 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {open, sleep} from './lib/cdp.mjs';
 import {timesOf} from '../src/cli/voice.mjs';
-import {advise, attrs, itemsOf, parse, reconcile, toSource} from '../src/report/parse.mjs';
+import {advise, attrs, itemsOf, modelSource, parse, reconcile, toSource} from '../src/report/parse.mjs';
 import {make as makeHwpx} from '../src/report/hwpx.mjs';
 import {mdOf, overlay, prune} from '../src/report/sync.mjs';
 import {emOf, wide} from '../src/report/face.mjs';
 import {charMap, fitWidths} from '../src/report/fit.mjs';
 import {clean, keep} from '../src/report/keep.mjs';
-import {rich} from '../src/report/pages.mjs';
+import {draw} from '../src/report/figs.mjs';
+import {layout, rich, still} from '../src/report/pages.mjs';
 import {RANGES, ttfOf} from '../src/cli/font.mjs';
 import {parse as parseHtml} from '../src/cli/html.mjs';
 import {barData} from '../src/report/figs.mjs';
@@ -385,6 +386,73 @@ const HARD = [
   check('줄이 깨지기 쉬운 원고도 만들어진다', made.code === 0 && !/줄이 달라질 수 있는 글자/.test(made.text), made.text);
   fs.writeFileSync(at('odd.md'), md2.replace('운영 시간', '운영 😀 시간'));
   check('폭을 맞출 수 없는 글자는 만들 때 알려 준다', /줄이 달라질 수 있는 글자가 있습니다: 😀/.test(cli(['build', at('odd.md'), '-o', at('odd.html')]).text));
+}
+
+// ── 쪽 나누기: 거의 빈 쪽을 만들지 않는다 ──
+{
+  const items = (n, w) => Array.from({length: n}, (_, i) => `- ${w} ${i + 1}번째 항목 확인\n  = ${w} ${i + 1}번째 항목을 확인한다.`).join('\n');
+  const head = '---\n종류: 의사결정 보고서\n형식: 풀버전\n대본: 없음\n부서: 시험처\n날짜: 2026. 11. 16.\n---\n\n# 쪽 나누기 시험\n\n';
+  const table = (n) => `::: 표 {제목="정류장별 승차" 단위="건"}\n| 정류장 | 아침 | 저녁 |\n| --- | --- | --- |\n${Array.from({length: n}, (_, i) => `| 정류장${i + 1} | ${i + 1} | ${i + 2} |`).join('\n')}\n:::`;
+  const pagesOf = (md, v) => layout(parse(md)).pages.filter((p) => p.view === v && !/r-cover|r-tocp/.test(p.html)).map((p) => p.html);
+  const count = (h, w) => (h.match(new RegExp(`${w} \\d+번째`, 'g')) || []).length;
+  const rowsIn = (h) => [...h.matchAll(/<tr><th[^>]*>(?:<span[^>]*>)?정류장(\d+)/g)].map((m) => +m[1]);
+  for (const [v, name] of [['screen', '화면형'], ['paper', '서면형']]) {
+    const hold = count(pagesOf(`${head}## 첫 장\n\n### 절\n\n${items(60, '앞장')}\n`, v)[0], '앞장'); // 한 쪽에 드는 항목 수
+    const lone = [];
+    for (let n = 2; n <= hold; n++) {
+      const list = pagesOf(`${head}## 첫 장\n\n### 절\n\n${items(n, '앞장')}\n\n## 짧은 장\n\n### 절\n\n${items(2, '짧은')}\n\n## 긴 장\n\n### 절\n\n${items(hold, '뒷장')}\n`, v);
+      const on = list.findIndex((h) => count(h, '짧은'));
+      if (n + 6 <= hold && on) lone.push(n);
+      if (list.some((h) => count(h, '뒷장') && count(h, '짧은'))) lone.push(`긴 장 ${n}`);
+    }
+    check(`${name}: 짧은 장은 앞 쪽의 남은 자리에 들면 이어 두고, 긴 장은 새 쪽에서 연다`, hold > 15 && !lone.length, {hold, lone});
+    const odd = [];
+    for (let n = 1; n <= hold; n += 2) {
+      const list = pagesOf(`${head}## 첫 장\n\n### 절\n\n${items(n, '앞장')}\n\n${table(44)}\n`, v);
+      const cut = list.map(rowsIn).filter((x) => x.length);
+      const here = rowsIn(list[0]).length;
+      if (cut.flat().join() !== Array.from({length: 44}, (_, i) => i + 1).join()) odd.push([n, '줄이 빠지거나 겹침', cut.flat().length]);
+      if (n + 9 <= hold ? here < 3 : here && here < 3) odd.push([n, '첫 쪽에 든 줄', here]);
+      if (list.some((h) => /<table/.test(h) && !/<thead>/.test(h))) odd.push([n, '머리 없음']);
+    }
+    check(`${name}: 한 쪽을 넘는 표는 앞 쪽의 남은 자리부터 채우고, 세 줄도 못 들면 새 쪽에서 연다`, !odd.length, odd);
+    const whole = pagesOf(`${head}## 첫 장\n\n### 절\n\n${items(Math.ceil(hold * 0.7), '앞장')}\n\n${table(v === 'screen' ? 21 : 20)}\n`, v).map(rowsIn).filter((x) => x.length);
+    // 표의 마지막 한두 줄만 남은 쪽이 없어야 한다. 한글 파일도 같은 여백을 쓰게 표에 적어 둔다
+    const tail = [];
+    for (let n = 24; n <= 52; n++) {
+      const list = pagesOf(`${head}## 첫 장\n\n### 절\n\n${items(1, '앞장')}\n\n${table(n)}\n`, v);
+      const cut = list.map(rowsIn).filter((x) => x.length);
+      if (cut.length > 1 && cut.at(-1).length < 3) tail.push([n, cut.map((x) => x.length)]);
+      if (cut.flat().length !== n) tail.push([n, '줄이 빠짐']);
+      if (new Set(list.join('').match(/<table class="r-tb[^>]*>/g).map((x) => /--cell:[\d.]+px/.exec(x)?.[0] || '')).size > 1) tail.push([n, '조각마다 여백이 다름']);
+    }
+    check(`${name}: 표의 마지막 한두 줄만 다음 쪽에 남지 않는다`, !tail.length, tail);
+    check(`${name}: 한 쪽에 드는 표는 나누지 않는다`, whole.length === 1, whole.map((x) => x.length));
+  }
+}
+
+// ── 목표의 방향과 표의 열 폭 ──
+{
+  const doc = (aim, names = ['현행 유지', '1안', '2안'], v = [47, 4, 12], more = '') => parse(`---\n종류: 의사결정 보고서\n부서: 시험처\n날짜: 2026. 11. 16.\n---\n\n# 목표 시험\n\n> 요약\n= 요약이다.\n\n## 대안검토\n\n- 목표는 10, 80임\n  = 목표는 10과 80이다.\n\n::: 표 {#tb 제목="견주기" 단위="분"}\n| 구분 | ${names.join(' | ')} |\n|${' --- |'.repeat(names.length + 1)}\n| 값 | ${v.join(' | ')} |\n:::\n\n::: 도식 {#g 종류=막대 자료=tb 행=값 목표="${aim}" 단위=분 제목="견주기" ${more}}\n:::\n\n::: 결정 {물음="정해 주시겠습니까"}\n- 1안\n- 2안\n:::\n`);
+  const said = (d) => {
+    const x = itemsOf(d).find((y) => y.t === 'fig');
+    return draw(x.spec, still(modelSource(d), x, 262)).replace(/<[^>]+>/g, '|').split('|').filter(Boolean).join(' ');
+  };
+  const n = (s, w) => s.split(w).length - 1;
+  const s1 = said(doc('10'));
+  check('적을수록 좋은 목표는 넘은 막대만 "목표 초과"로 적는다(현행 47분, 목표 10분)', n(s1, '목표 초과') === 2 && !s1.includes('미달') && s1.includes('목표 10분'), s1);
+  const s2 = said(doc('80', undefined, [40, 90, 70]));
+  check('많을수록 좋은 목표는 못 미친 막대만 "목표 미달"로 적는다(현행 40, 목표 80)', n(s2, '목표 미달') === 2 && !s2.includes('초과'), s2);
+  const s3 = [said(doc('10 이하', ['가안', '나안'], [4, 12])), said(doc('10분 이내', ['가안', '나안'], [4, 12])), said(doc('10 이상', ['가안', '나안'], [4, 12]))];
+  check('목표에 이하·이내·이상을 적으면 그대로 따른다', n(s3[0], '목표 초과') === 1 && n(s3[1], '목표 초과') === 1 && n(s3[2], '목표 미달') === 1 && !(s3[0] + s3[1]).includes('미달') && !doc('10 이하').errors.some((x) => /목표|막대|도식/.test(x)), [...s3, doc('10 이하').errors]);
+  const s4 = said(doc('10', undefined, [47, 4, 12], '강조=1안'));
+  check('목표보다 적어서 좋은 안은 "적음"으로 적는다', s4.includes('목표보다 6분 적음') && !s4.includes('모자람'), s4);
+  const ask = (d) => advise(d).filter((x) => x.includes('적을수록 좋은 목표'));
+  check('방향을 알 수 없는 목표에 못 미친다고 그릴 때는 물어본다', ask(doc('10', ['가안', '나안'], [4, 12])).length === 1 && !ask(doc('10')).length && !ask(doc('10 이상', ['가안', '나안'], [4, 12])).length, ask(doc('10', ['가안', '나안'], [4, 12])));
+  // 모든 칸이 한 줄에 드는 표는 한 열만 넓어지지 않는다
+  const wide = parse(`---\n종류: 의사결정 보고서\n형식: 풀버전\n대본: 없음\n부서: 시험처\n날짜: 2026. 11. 16.\n---\n\n# 열 폭 시험\n\n## 시험\n\n### 절\n\n- 항목\n  = 항목이다.\n\n::: 표 {제목="대책"}\n| 구분 | 자동차단 | 내비게이션 연계 | 전광판 | 배수펌프 |\n| --- | --- | --- | --- | --- |\n| 응답자 | 852 | 696 | 528 | 468 |\n:::\n`);
+  const w = layout(wide).pages.flatMap((p) => [...p.html.matchAll(/<colgroup>(.*?)<\/colgroup>/g)].map((m) => [...m[1].matchAll(/width:([\d.]+)/g)].map((x) => +x[1])));
+  check('칸이 모두 한 줄에 드는 표는 열 폭을 고르게 나눈다', w.length === 2 && w.every((x) => Math.max(...x) < 32 && Math.min(...x) > 12 && Math.abs(x.reduce((a, b) => a + b) - 100) < 0.1), w);
 }
 
 // ── 8. 브라우저 ──

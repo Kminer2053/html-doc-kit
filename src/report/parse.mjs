@@ -1,6 +1,6 @@
 // 의사결정 보고서 원고(마크다운) ↔ 모델. 화면 문장과 서면 문장(=)을 짝으로 읽는다
 // 모델: {meta, form 'short'|'full', title, titleW, sum{s,w}, chapters[{title,sections[{title,badge,items}]}], atts[{id,title,items}], cues[], decision}
-import {KINDS, axisRows, barData, isMonth, kindOf, knobOf, laterOf, limitIn, pickAt, troubleOf} from './figs.mjs';
+import {KINDS, NOW, axisRows, barData, goalSide, goalUp, isMonth, kindOf, knobOf, laterOf, limitIn, pickAt, troubleOf} from './figs.mjs';
 import {blank, checkSum, close, differ, digitsOf, figures, flipped, isMoney, josa, missingIn, plans, same, sayOf, unitsOf} from './text.mjs';
 import {clean} from './keep.mjs';
 import {noTags} from './spec.mjs';
@@ -528,7 +528,7 @@ function cellFigures(t, i, j, text = t.rows[i]?.[j]) {
 }
 const tableFigures = (t) => [...figures(t.title), ...figures(t.base), ...t.rows.flatMap((r, i) => r.flatMap((_, j) => cellFigures(t, i, j)))];
 // 단위 없이 적은 속성 값에 도식의 단위를 붙인다(한도=300 단위=백만 → 300백만)
-const dressed = (v, unit) => (figures(v).every(blank) ? `${String(v).trim()}${unit || ''}` : String(v));
+const dressed = (v, unit) => (figures(v).every(blank) ? String(v).trim().replace(/(\d)(\D*)$/, (_, n, tail) => `${n}${unit || ''}${tail}`) : String(v));
 // 도식과 제목에 적힌 숫자 가운데 화면에 보이는 것. [[이름, 숫자들]…]
 function shownBy(spec, rows, title) {
   const out = [];
@@ -782,6 +782,14 @@ export function advise(doc) {
       return no && i > d.hi && t[i] === undefined && (new RegExp(`(?<!\\d)${no}안`).test(c.cap) || c.cap.includes(`${['', '첫', '두', '세', '네', '다섯'][no]} 번째 안`));
     });
     if (miss > 0) out.push(`설명 "${c.id}"의 자막은 ${d.names[miss]}도 말하지만 막대는 ${d.names[d.hi]}까지만 나옵니다. 그 말 앞에 [@${c.spec['자료'] || '표'}-${d.line}-${miss + 1}]을 넣어 칸을 짚거나, 조각을 안마다 나누세요`);
+  }
+  // 목표만 적고 지금 값도 없으면 많을수록 좋은 목표로 그린다. 그래서 '미달'이 나오면 뜻이 맞는지 묻는다
+  for (const {spec, id} of [...doc.cues, ...items.concat(attItems(doc)).filter((x) => x.t === 'fig')]) {
+    if (spec.kind !== '막대' || spec['목표'] === undefined || goalSide(spec)) continue;
+    const d = barData(spec, src);
+    const L = limitIn(spec);
+    const low = d.names.filter((x, i) => d.v[i] < L && (d.hi < 0 || i === d.hi));
+    if (low.length && goalUp(spec, d) && !d.names.some((x) => NOW.test(x))) out.push(`막대 "${id}"에서 ${low.join(', ')}이 목표 ${spec['목표']}에 못 미친 것으로 나옵니다. 적을수록 좋은 목표이면 목표="${spec['목표']} 이하"로, 많을수록 좋은 목표이면 목표="${spec['목표']} 이상"으로 적으세요`);
   }
   if (cmp && !cmp.badges.includes('각안 비교')) out.push(`표 #${cmp.id}에 배지가 없습니다. {… 배지="각안 비교" 대본=이름,이름}으로 안마다 설명을 붙이세요`);
   if (cmp && !all.some((x) => x.badges?.includes('바꿔 보기'))) out.push('결론이 뒤집히는 경계가 없습니다. 단가·인원처럼 바뀔 수 있는 값이 자료에 있으면 약점 항목에 배지="바꿔 보기"를 달고, 대본에 {도식=막대 … 바꿀값="단가" 기준=… 범위="…~…" 한도=…}을 쓰세요');

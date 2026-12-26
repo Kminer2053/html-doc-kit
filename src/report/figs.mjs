@@ -37,6 +37,16 @@ const inUnit = (s, unit) => {
 const limitOf = (spec) => inUnit(spec['한도'] ?? spec['목표'], spec['단위']);
 // 한도나 목표를 적지 않았으면 undefined, 적었는데 읽지 못하면 NaN
 export const limitIn = (spec) => ((spec['한도'] ?? spec['목표']) === undefined ? undefined : limitOf(spec));
+// 목표는 많을수록 좋은 것(이용률)과 적을수록 좋은 것(걸리는 시간)이 있다. "10분 이내", "80% 이상"처럼 적었으면 그대로 따르고,
+// 숫자만 적었으면 지금(현행)이 목표보다 큰지로 안다. 둘 다 없으면 많을수록 좋은 목표로 본다
+export const NOW = /현행|현재|기존|지금/;
+export const goalSide = (spec) => (/이내|이하|미만|까지|안쪽|넘지/.test(spec['목표'] ?? '') ? 'down' : /이상|초과|넘게/.test(spec['목표'] ?? '') ? 'up' : '');
+export function goalUp(spec, d) {
+  if (spec['목표'] === undefined) return false;
+  const now = d.names.findIndex((x) => NOW.test(x));
+  return goalSide(spec) ? goalSide(spec) === 'up' : !(now >= 0 && d.v[now] > limitOf(spec));
+}
+const isAim = (spec) => spec['목표'] !== undefined || /목표/.test(spec['한도이름'] || '');
 // 화면에 보이는 값끼리 뺀 차이. 91.3과 한도 150의 차이는 언제나 58.7로 적힌다
 const gapTo = (v, L, dec) => {
   const d = Math.min(3, Math.max(dec, decOf(String(L))));
@@ -139,7 +149,7 @@ export function knobOf(spec, env) {
   const step = hi - lo <= 5 ? (whole ? 1 : 0.1) : hi - lo > 400 ? 10 ** Math.floor(Math.log10((hi - lo) / 100)) : 1;
   const nice = 10 ** Math.floor(Math.log10(Math.max(L, 1e-9))) / 20;
   const lr = /없음/.test(spec['한도범위'] || '') || !Number.isFinite(L) ? null : rangeIn(spec['한도범위'], spec['단위']) || [Math.round((L * 0.6) / nice) * nice, Math.round((L * 2) / nice) * nice];
-  return {name: spec['바꿀값'], unit: spec['바꿀단위'] || '%', base, lo, hi, step, fix, at, limit: L, goal: spec['목표'] !== undefined, limitName: limitName(spec), limitRange: lr, limitStep: nice, edge: (x) => (((x ?? L) - fix) / (d.v[d.hi] - fix)) * base, d};
+  return {name: spec['바꿀값'], unit: spec['바꿀단위'] || '%', base, lo, hi, step, fix, at, limit: L, goal: goalUp(spec, d), aim: isAim(spec), limitName: limitName(spec), limitRange: lr, limitStep: nice, edge: (x) => (((x ?? L) - fix) / (d.v[d.hi] - fix)) * base, d};
 }
 const limitName = (spec) => spec['한도이름'] || (spec['목표'] !== undefined ? '목표' : '한도');
 const unitOf = (spec) => spec['단위'] || '';
@@ -150,7 +160,8 @@ function bars(spec, env) {
   const nar = W < WIDE;
   const [x0, x1] = nar ? [16, W - 12] : [44, W - 36];
   const knob = knobOf(spec, env);
-  const goal = spec['목표'] !== undefined;
+  const goal = goalUp(spec, d);
+  const aim = isAim(spec);
   const L = st.L ?? limitOf(spec);
   const hasL = Number.isFinite(L);
   const u = unitOf(spec);
@@ -158,9 +169,13 @@ function bars(spec, env) {
   const name = limitName(spec);
   const val = (v) => (Math.abs(v) < 1e-9 ? `0${/원$/.test(u) ? '원' : u}` : `${fmt(v, dec)}${u}`);
   const hi = d.hi;
-  const slot = (x1 - x0) / n;
+  // 첫 막대가 한도 선보다 높으면 선 이름이 막대에 묻힌다. 이름 자리만큼 막대를 오른쪽으로 민다
+  const tag = hasL ? `${name} ${fmt(L, decOf(String(L)))}${u}` : '';
+  const tuck = hasL && d.v[0] > limitOf(spec) ? Math.max(0, env.w(tag, 18, 700) + 12 - ((x1 - x0) / n) * 0.21) : 0;
+  const xb = (x1 - x0 - tuck) / n >= 64 ? x0 + tuck : x0;
+  const slot = (x1 - xb) / n;
   const bw = Math.min(124, slot * 0.58);
-  const X = (i) => x0 + slot * (i + 0.5) - bw / 2;
+  const X = (i) => xb + slot * (i + 0.5) - bw / 2;
   const base = H - (d.side ? 74 : 50);
   const most = Math.max(...d.v, hasL ? L : 0, knob ? Math.max(knob.at(knob.lo), knob.at(knob.hi)) : 0) || 1;
   const K = (base - 72) / (most * 1.02);
@@ -185,7 +200,7 @@ function bars(spec, env) {
     const x = X(i);
     const y = base - h * K;
     const mid = x + bw / 2;
-    const c = /현행|현재|기존|지금/.test(d.names[i]) ? C.gray : C.blue;
+    const c = NOW.test(d.names[i]) ? C.gray : C.blue;
     const over = hasL && !goal && h > L;
     const body = over ? `<rect x="${r1(x)}" y="${r1(ly + 1)}" width="${r1(bw)}" height="${r1(L * K - 1)}" fill="${c}"/>${topR(x, y, bw, (h - L) * K - 1, C.red)}` : topR(x, y, bw, h * K, c);
     s += G(alpha[i], body);
@@ -195,7 +210,7 @@ function bars(spec, env) {
     const show = hasL && (hi < 0 ? over || (goal && a < L) : big) ? near(i) : 0;
     const bad = goal ? dif < 0 : dif > 0;
     const even = dif === 0; // 보이는 자릿수에서 차이가 없다
-    const say = even ? `${josa(name, '과와')} 같음` : goal ? (bad ? `${name}보다 ${fmt(-dif, dd)}${du} 모자람` : `${name}보다 ${fmt(dif, dd)}${du} 많음`) : bad ? `${name}보다 ${fmt(dif, dd)}${du} 많음` : `${name}까지 ${fmt(-dif, dd)}${du} 남음`;
+    const say = even ? `${josa(name, '과와')} 같음` : goal ? (bad ? `${name}보다 ${fmt(-dif, dd)}${du} 모자람` : `${name}보다 ${fmt(dif, dd)}${du} 많음`) : bad ? `${name}보다 ${fmt(dif, dd)}${du} 많음` : aim ? `${name}보다 ${fmt(-dif, dd)}${du} 적음` : `${name}까지 ${fmt(-dif, dd)}${du} 남음`;
     const slim = env.w(say, 18, 700) > slot + (nar ? 0 : 26); // 칸이 좁으면 두 줄로 나눈다
     const more = slim ? 20 : 0;
     const right = big && !knob && !env.still && bad && !goal && i < n - 1 && later[i + 1] === undefined && slot > 190;
@@ -235,7 +250,7 @@ function bars(spec, env) {
   if (hasL) {
     const hit = env.done || env.still ? 0 : env.p(knob ? '!넘음' : '!한도', 0.7, 0.72);
     const wob = hit > 0 && hit < 1 && (hi < 0 || amount[hi] > L) ? Math.sin(hit * 22) * 3 * (1 - hit) : 0;
-    s += `<g${wob ? ` transform="translate(0 ${wob.toFixed(1)})"` : ''}><line x1="${x0}" y1="${r1(ly)}" x2="${r1(x0 + (x1 - x0) * pre)}" y2="${r1(ly)}" stroke="${C.grn}" stroke-width="3"/>${T(x0 + 2, ly - 10, `${name} ${fmt(L, decOf(String(L)))}${u}`, 18, 700, C.grnT, 'start', pre)}</g>`;
+    s += `<g${wob ? ` transform="translate(0 ${wob.toFixed(1)})"` : ''}><line x1="${x0}" y1="${r1(ly)}" x2="${r1(x0 + (x1 - x0) * pre)}" y2="${r1(ly)}" stroke="${C.grn}" stroke-width="3"/>${T(x0 + 2, ly - 10, tag, 18, 700, C.grnT, 'start', pre)}</g>`;
   }
   return s + lab.join('');
 }
