@@ -607,6 +607,10 @@ for (const [name, css, html] of [
   fs.writeFileSync(quiet, doc);
   const q = spawnSync('node', [CLI, 'ensure', quiet], {encoding: 'utf-8', env: {...process.env, DOC_KIT_CHROME: noStart}});
   ok('9 브라우저를 못 띄우면 미실행, 스타일은 유지', q.status === 0 && q.stdout.includes('미실행') && !q.stdout.includes('버리고') && has(quiet, '80px'), q.stdout + q.stderr);
+  const blind = spawnSync('node', [CLI, 'check', quiet], {encoding: 'utf-8', env: {...process.env, DOC_KIT_CHROME: noStart}});
+  const chosen = spawnSync('node', [CLI, 'check', quiet, '--no-browser'], {encoding: 'utf-8'});
+  ok('브라우저를 못 띄우면 build·check의 마지막 줄이 확인하지 못한 것과 할 일을 알림', [q, blind].every((x) => /확인하지 못한 것:.*사용자에게/.test(x.stdout.trim().split('\n').at(-1))) && blind.status === 0, q.stdout + blind.stdout);
+  ok('일부러 건너뛴 때는 그 줄이 없음', !chosen.stdout.includes('확인하지 못한 것'), chosen.stdout);
   }
 }
 // 25: 브라우저 없이도 전체 숨김 CSS는 버린다. 인쇄 전용 규칙은 건드리지 않는다
@@ -1026,6 +1030,16 @@ ok('제거: 기존 설정만 남음', cl2.theme === 'dark' && JSON.stringify(cl2
       stop: () => hk('claude', 'stop', id).stdout,
     };
   };
+
+  // 입력이 비었거나 객체가 아니어도 훅은 조용히 끝난다. 0이 아닌 종료 코드는 에이전트의 일을 막는다
+  {
+    const bad = [];
+    for (const text of ['null', '3', '"글"', '[]', '', '{']) for (const agent of ['claude', 'codex', 'cursor', 'antigravity']) for (const event of ['prompt', 'post', 'stop']) {
+      const r = spawnSync('node', [CLI, 'hook', agent, event], {encoding: 'utf-8', env: fast, input: text});
+      if (r.status !== 0 || r.stderr.includes('Error')) bad.push(`${text} ${agent} ${event} ${r.status} ${r.stderr.slice(0, 80)}`);
+    }
+    ok('훅: 비었거나 객체가 아닌 입력에도 종료 코드 0', !bad.length, bad.join('\n'));
+  }
 
   // 1: 끝날 때 훅이 돌지 못한 턴의 파일을 다음 끝날 때 복구한다
   {

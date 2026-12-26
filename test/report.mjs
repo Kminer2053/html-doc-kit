@@ -701,7 +701,7 @@ try {
     check(`${file} ${name} 한글 파일에 글과 표가 다 있고 표시가 남지 않는다`, text.length > 500 && !/\*\*|[\ue010-\ue03f]|undefined|NaN/.test(text) && (file === 'one' ? /263명/ : /74,400건/).test(text), text.slice(0, 200) || h);
     const head = spawnSync('unzip', ['-p', at(`${file}-${v}.hwpx`), 'Contents/header.xml'], {encoding: 'utf-8', maxBuffer: 1e8}).stdout || '';
     const kinds = (re) => [...new Set([...head.matchAll(re)].map((x) => x[1]))].join('|');
-    check(`${file} ${name} 한글 파일은 글꼴 하나, 장평 95%, 자간 0이다`, kinds(/<hh:font [^>]*face="([^"]+)"/g) === '함초롬돋움' && kinds(/<hh:ratio ([^>]*)\/>/g) === 'hangul="95" latin="95" hanja="92" japanese="95" other="95" symbol="95" user="95"' && /^(\w+="0" ?)+$/.test(kinds(/<hh:spacing ([^>]*)\/>/g)) && !/useFontSpace="0"/.test(head) && !/<hp:nbSpace/.test(xml), [kinds(/<hh:font [^>]*face="([^"]+)"/g), kinds(/<hh:ratio ([^>]*)\/>/g)]);
+    check(`${file} ${name} 한글 파일은 글꼴 하나, 장평 95%이고 본문의 자간은 0이다`, kinds(/<hh:font [^>]*face="([^"]+)"/g) === '함초롬돋움' && kinds(/<hh:ratio ([^>]*)\/>/g) === 'hangul="95" latin="95" hanja="92" japanese="95" other="95" symbol="95" user="95"' && [...new Set(kinds(/<hh:spacing ([^>]*)\/>/g).match(/\d+/g))].sort().join() === (file === 'one' ? '0' : '0,14,30') && !/useFontSpace="0"/.test(head) && !/<hp:nbSpace/.test(xml), [kinds(/<hh:font [^>]*face="([^"]+)"/g), kinds(/<hh:ratio ([^>]*)\/>/g)]);
     // 문단마다 글자의 굵기를 화면과 견준다. 글머리 기호와 빈칸, 한글 파일에 없는 목차의 쪽 번호는 뺀다
     const key = (cs) => (/[□○※-]/.test(cs[0]?.[0]) ? cs.slice(1) : cs);
     const heavy = Object.fromEntries([...head.matchAll(/<hh:charPr id="(\d+)"[\s\S]*?<\/hh:charPr>/g)].map((x) => [x[1], x[0].includes('<hh:bold/>') ? '1' : '0']));
@@ -741,6 +741,38 @@ try {
       check(`full ${name} 한글 파일의 문단은 쪽 사이에서 갈라지지 않는다`, (head.match(/keepLines="1"/g) || []).length > 5);
     }
     if (file === 'full') check(`full ${name} 한글 파일에 도식 그림이 들어 있다`, (xml.match(/<hp:pic /g) || []).length === 3, (xml.match(/<hp:pic /g) || []).length);
+  }
+
+  // 부제와 기관까지 쓴 표지, 목차 상자, 붙임 제목 밑줄. 화면과 같은 자리와 모양으로 한글 파일에 들어간다
+  await go(at('cover.html'));
+  for (const v of ['screen', 'paper']) {
+    const h = await js(`$('#r-v-${v}').click();await w(200);const u=await R.hwpx('${v}');let s='';for(const c of u)s+=String.fromCharCode(c);return btoa(s)`);
+    fs.writeFileSync(at(`cover-${v}.hwpx`), typeof h === 'string' ? Buffer.from(h, 'base64') : '');
+    const part = (x) => spawnSync('unzip', ['-p', at(`cover-${v}.hwpx`), `Contents/${x}.xml`], {encoding: 'utf-8', maxBuffer: 1e8}).stdout || '';
+    const xml = part('section0');
+    const head = part('header');
+    const of = (tag, id) => new RegExp(`<hh:${tag} id="${id}"[\\s\\S]*?</hh:${tag}>`).exec(head)?.[0] || '';
+    // 글이 든 문단의 문단 모양과 글자 모양
+    const at2 = (words) => {
+      const p = [...xml.matchAll(/<hp:p [^>]*paraPrIDRef="(\d+)"[^>]*>((?:(?!<hp:p |<\/hp:p>)[\s\S])*)<\/hp:p>/g)].filter((x) => x[2].replace(/<[^>]+>/g, '').includes(words)).at(-1);
+      return p && {i: p.index, para: of('paraPr', p[1]), char: of('charPr', /charPrIDRef="(\d+)"/.exec(p[2])[1])};
+    };
+    const cell = (words) => [...xml.matchAll(/<hp:tc [\s\S]*?<\/hp:tc>/g)].map((x) => x[0]).find((x) => x.replace(/<[^>]+>/g, '').includes(words)) || '';
+    const lines = (x) => [...x.matchAll(/<hp:p [\s\S]*?<\/hp:p>/g)].map((m) => m[0].replace(/<[^>]+>/g, '').replace(/\s/g, ''));
+    const sub = at2('직장인 이용 시간을 중심으로');
+    const side2 = (p, s2) => new RegExp(`<hh:${s2}Border type="SOLID"`).test(of('borderFill', /<hh:border borderFillIDRef="(\d+)"/.exec(p?.para)?.[1]));
+    const inToc = await js(`return $$('.dk-page[data-dk-view=${v}] .r-toc p').map(p=>{const c=p.cloneNode(true);c.querySelectorAll('em').forEach(e=>e.remove());return c.textContent.replace(/\\s/g,'')}).filter(t=>t!=='목차')`); // 제목 '목 차'는 남색 칸에 따로 있다
+    if (v === 'screen') {
+      check('화면형 한글 파일의 부제는 두 띠 사이, 제목 위에 파란색으로 있다', lines(cell('직장인 이용 시간을 중심으로')).join('|').startsWith('직장인이용시간을중심으로|') && cell('직장인 이용 시간을 중심으로').includes('__kordoc_h1') && /textColor="#005FA3"/i.test(sub?.char), [lines(cell('직장인 이용 시간을 중심으로')), sub?.char.slice(0, 120)]);
+      const tag = cell('목  차');
+      check('화면형 한글 파일의 목차는 남색 칸이 걸친 상자 안에 있다', /faceColor="#22384C"/i.test(of('borderFill', /borderFillIDRef="(\d+)"/.exec(tag)?.[1])) && /textColor="#FFFFFF"/i.test(at2('목  차')?.char) && inToc.length > 3 && lines(/<hp:tc name="__kordoc_toc"[\s\S]*?<\/hp:tc>/.exec(xml)?.[0] || '').join('|') === inToc.join('|'), [inToc, lines(/<hp:tc name="__kordoc_toc"[\s\S]*?<\/hp:tc>/.exec(xml)?.[0] || '')]);
+    } else {
+      const title = at2('목  차');
+      check('서면형 한글 파일의 표지 선은 부제 위와 제목 아래에 있다', side2(sub, 'top') && !side2(sub, 'bottom') && side2(title, 'bottom') && !/textColor="#(?!000000)/.test(sub.char), sub);
+      // 밑줄 바깥의 간격은 다음 문단에 준다. 붙임의 첫 줄이 둘째 줄보다 더 떨어져 있어야 밑줄에 붙지 않는다
+      const att = [...xml.slice(xml.lastIndexOf('<hp:p pageBreak="1"')).matchAll(/<hp:p [^>]*paraPrIDRef="(\d+)"/g)].map((x) => +(/<hc:prev value="(\d+)"/.exec(of('paraPr', x[1]))?.[1] ?? -1));
+      check('서면형 한글 파일의 붙임 첫 줄은 제목 밑줄에서 떨어져 있다', att.length > 2 && att[1] >= att[2] + 400, att.slice(0, 4));
+    }
   }
 
   // 소리를 못 트는 곳, 화면 신호가 끊기는 곳, 움직임 줄이기, 좁은 화면

@@ -26,8 +26,9 @@
   const OVER_TOLERANCE = 3; // 처음 값보다 이만큼(px) 더 넘치거나 겹쳐야 경고한다
   const BIG_IMAGE = 200000; // 이보다 큰 새 그림은 임시 저장에 넣지 않는다(저장 공간이 모자라 글까지 못 남긴다)
   const MANY_HOSTS = 200; // 칸이 이보다 많은 쪽은 겹침을 재지 않는다(입력이 느려진다)
-  const HINT_ON = '글자를 눌러 바로 고칩니다 · 그림은 끌어서 옮깁니다 · Esc 글자에서 나오기 · ⌘S/Ctrl+S 저장 · ⌘F 찾기 · ⌘P 인쇄 · 글자 밖에서 ← → 이동 · N 메모 · R 연속 읽기 · F 전체화면 · E 편집 끄기';
-  const HINT_OFF = '← → 이동 · Space 다음 · ⌘F 찾기 · R 연속 읽기 · N 메모 · F 전체화면 · E 편집 켜기';
+  const KEY = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl+'; // 도움말에는 이 기기의 단축키만 적는다
+  const HINT_ON = '글자를 눌러 바로 고칩니다 · 그림은 끌어서 옮깁니다 · Esc 글자에서 나오기 · ' + KEY + 'S 저장 · ' + KEY + 'F 찾기 · ' + KEY + 'P 인쇄 · 글자 밖에서 ← → 이동 · N 메모 · R 연속 읽기 · F 전체화면 · E 편집 끄기';
+  const HINT_OFF = '← → 이동 · Space 다음 · ' + KEY + 'F 찾기 · R 연속 읽기 · N 메모 · F 전체화면 · E 편집 켜기';
 
   const book = JSON.parse($('#dk-book').textContent || '{}');
   book.pages = book.pages || [];

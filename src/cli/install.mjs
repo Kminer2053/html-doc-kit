@@ -296,10 +296,42 @@ function copySkill(src, to) {
   if (samePath(src, to)) return;
   fs.mkdirSync(path.dirname(to), {recursive: true});
   const tmp = `${to}.tmp-${process.pid}`;
-  fs.rmSync(tmp, {recursive: true, force: true});
-  fs.cpSync(src, tmp, {recursive: true});
-  fs.rmSync(to, {recursive: true, force: true});
-  fs.renameSync(tmp, to);
+  dropTmp(to);
+  try {
+    fs.cpSync(src, tmp, {recursive: true});
+    try {
+      wipe(to);
+      again(() => fs.renameSync(tmp, to));
+    } catch {
+      // 다른 프로그램이 폴더를 끝내 놓지 않으면 제자리에 덮어쓴다. 있던 파일을 이미 지웠을 수 있어 스킬을 빈 채로 두지 않는다
+      fs.cpSync(src, to, {recursive: true, force: true});
+    }
+  } finally {
+    try {
+      wipe(tmp);
+    } catch {}
+  }
+}
+// 윈도에서는 백신이나 다른 프로그램이 파일을 잠깐 잡고 있어 지우기와 이름 바꾸기가 실패하곤 한다. 조금 기다려 다시 한다
+const wipe = (f) => fs.rmSync(f, {recursive: true, force: true, maxRetries: 8, retryDelay: 100});
+function again(work, left = 20) {
+  for (;;) {
+    try {
+      return work();
+    } catch (e) {
+      if (!left-- || !['EPERM', 'EACCES', 'EBUSY', 'ENOTEMPTY', 'EEXIST'].includes(e.code)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    }
+  }
+}
+// 전에 멈춘 설치가 남긴 임시 폴더를 치운다. 지금 도는 다른 설치의 것일 수 있으므로 만든 지 한 시간이 지난 것만 지운다
+function dropTmp(to, old = 3600000) {
+  try {
+    for (const n of fs.readdirSync(path.dirname(to))) {
+      const f = path.join(path.dirname(to), n);
+      if (n.startsWith(`${path.basename(to)}.tmp-`) && Date.now() - fs.statSync(f).mtimeMs >= old) wipe(f);
+    }
+  } catch {}
 }
 
 export function install({home = os.homedir(), agents = ALL_AGENTS.filter((a) => a !== 'antigravity' || hasGravity(home)), platform = process.platform, env = process.env, probe, readReg} = {}) {
@@ -370,15 +402,20 @@ export function uninstall({home = os.homedir(), agents = ALL_AGENTS} = {}) {
   }
   if (agents.includes('claude')) {
     dropBlock(p.claudeMd);
-    fs.rmSync(p.claudeSkill, {recursive: true, force: true});
+    wipe(p.claudeSkill);
+    dropTmp(p.claudeSkill, 0);
   }
   if (agents.includes('codex')) dropBlock(p.codexMd);
   if (agents.includes('cursor')) fs.rmSync(p.cursorRule, {force: true});
   if (agents.includes('antigravity')) {
     dropBlock(p.gravityMd);
-    fs.rmSync(p.gravitySkill, {recursive: true, force: true});
+    wipe(p.gravitySkill);
+    dropTmp(p.gravitySkill, 0);
   }
-  if (!isInstalled(p, 'codex') && !isInstalled(p, 'cursor')) fs.rmSync(p.agentsSkill, {recursive: true, force: true});
+  if (!isInstalled(p, 'codex') && !isInstalled(p, 'cursor')) {
+    wipe(p.agentsSkill);
+    dropTmp(p.agentsSkill, 0);
+  }
   if (!ALL_AGENTS.some((a) => isInstalled(p, a))) {
     fs.rmSync(p.bin, {force: true});
     // 훅이 쓰던 기록. 원본 백업(.doc-kit/backup)은 사용자 것이므로 남긴다

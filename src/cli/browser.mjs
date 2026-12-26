@@ -1,4 +1,8 @@
 // C6 브라우저 시험. Chrome을 임시 프로필로 띄워 DevTools로 조작한다. 띄울 수 없으면 "미실행"으로 보고한다
+// 일부러 건너뛴 것이 아니라 띄우지 못해 화면을 보지 못했는지
+const CHOSEN = ['제외 표식', '--no-browser', '더 새 버전', '이미 최신', 'C1~C5 실패'];
+export const unseen = (c6) => c6?.status === 'skip' && !!c6.reason && !CHOSEN.includes(c6.reason);
+export const UNSEEN = '확인하지 못한 것: 쪽 아래로 넘쳐 잘린 글이 있는지, 빈 화면이 없는지. 샌드박스 때문이면 샌드박스 밖에서 실행할 허락을 받아 check를 다시 실행하세요. 그럴 수 없으면 사용자에게 이 사실을 알리고, 파일을 브라우저로 열어 쪽마다 아래가 잘리지 않았는지 봐 달라고 하세요.';
 import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';

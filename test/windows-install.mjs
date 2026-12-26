@@ -116,12 +116,45 @@ try {
   ok('doctor(Windows): 따옴표 꼴이면 PowerShell 주의', dQuoted.some((l) => l.startsWith('주의') && l.includes('PowerShell')), dQuoted.join('\n'));
   ok('doctor: 따옴표 경로의 Node가 있으면 Node 경로 없음이 아님', !dQuoted.some((l) => l.includes('Node 경로 없음')), dQuoted.join('\n'));
 
+  // 다른 프로그램이 스킬 폴더를 잠깐 또는 내내 잡고 있어도 설치가 멈추거나 임시 폴더를 남기지 않는다
+  const shared = path.join(home, '.agents', 'skills', 'html-doc-kit');
+  const spare = () => fs.readdirSync(path.dirname(shared)).filter((x) => x.includes('.tmp-'));
+  const rename = fs.renameSync;
+  const busy = (times) => {
+    let n = 0;
+    fs.renameSync = (a, b) => {
+      if (b === shared && n++ < times) throw Object.assign(new Error('잠김'), {code: 'EPERM'});
+      return rename(a, b);
+    };
+    try {
+      install({home, ...W(good)});
+      return n;
+    } finally {
+      fs.renameSync = rename;
+    }
+  };
+  const whole = () => ['SKILL.md', 'scripts/doc-kit.mjs'].every((x) => fs.existsSync(path.join(shared, x)));
+  const once = busy(3);
+  ok('설치: 폴더가 잠깐 잠기면 기다렸다 다시 바꿈', once === 4 && whole() && !spare().length, `${once} ${spare()}`);
+  busy(Infinity);
+  ok('설치: 끝내 잠겨 있으면 제자리에 덮어써서 스킬을 비워 두지 않음', whole() && !spare().length, spare().join());
+  const stale = (name, age) => {
+    const d = `${shared}.tmp-${name}`;
+    fs.mkdirSync(d, {recursive: true});
+    fs.utimesSync(d, (Date.now() - age) / 1000, (Date.now() - age) / 1000);
+  };
+  stale('111', 2 * 3600000);
+  stale('222', 1000);
+  install({home, ...W(good)});
+  ok('설치: 멈춘 설치가 남긴 임시 폴더는 치우고 방금 만든 것은 둠', spare().join() === 'html-doc-kit.tmp-222', spare().join());
+
   // 5. 제거는 두 꼴을 다 지운다
   const s = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf-8'));
   s.hooks.Stop.push({hooks: [{type: 'command', command: `node "${bin}" hook claude stop`}]});
   fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify(s));
   uninstall({home});
   const left = ['.claude/settings.json', '.codex/hooks.json', '.cursor/hooks.json'].map((f) => path.join(home, f)).filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, 'utf-8')).join('\n'); // 남길 것이 없는 설정 파일은 지운다
+  ok('제거: 남은 임시 폴더도 지움', !fs.existsSync(path.dirname(shared)) || !spare().length);
   ok('제거: 두 꼴의 우리 훅이 모두 빠지고 사용자 훅은 남음', !/doc-kit\.mjs"?\s+hook\s/.test(left) && left.includes('say done'), left);
 
   // 6. 남은 임시 프로필 정리

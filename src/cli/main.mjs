@@ -2,6 +2,7 @@ import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {apply, build, check, ensure, extract, upgrade, voice} from './ops.mjs';
+import {UNSEEN, unseen} from './browser.mjs';
 import {doctor, install, uninstall} from './install.mjs';
 import {selfUpdate} from './update.mjs';
 import {hook} from './hook.mjs';
@@ -100,6 +101,7 @@ function report(r) {
     return;
   }
   console.log(`${r.changed === false ? '그대로' : '완성'}: ${r.file}`);
+  if (unseen(r.c6)) console.log(UNSEEN);
 }
 
 const [cmd, ...rest] = process.argv.slice(2);
@@ -149,6 +151,7 @@ try {
       // 보고서의 쓰는 법은 모델이 끝에 자주 빠뜨린다. 마지막에 보는 자리에서 알려 준다
       if (r.status === 'complete' && r.views) console.log('사용자에게 알릴 것: 배지를 누르면 설명이 나오고 "자동 보고"는 처음부터 이어 설명합니다. "서면"은 인쇄용 문장으로 바꾸고, "내보내기"에서 PDF와 한글 파일로 저장합니다. 고칠 때는 "편집"을 켜고, 결정은 "결정 기록"에 남깁니다.');
     }
+    if (!o.json && r.status === 'complete' && unseen(r.c6)) console.log(UNSEEN);
     process.exitCode = r.status === 'incomplete' ? 1 : 0;
   } else if (cmd === 'extract') {
     need(pos[0]);

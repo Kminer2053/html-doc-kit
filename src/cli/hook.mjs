@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {unseen} from './browser.mjs';
 import {inspect, isOff} from './check.mjs';
 import {attr, isEl, isScriptAttr, parse, readHtml, walk} from './html.mjs';
 import {extractBody} from './core.mjs';
@@ -164,7 +165,8 @@ const statOf = (f) => {
 
 const readStdin = () => {
   try {
-    return JSON.parse(fs.readFileSync(0, 'utf-8') || '{}');
+    const got = JSON.parse(fs.readFileSync(0, 'utf-8') || '{}');
+    return got && typeof got === 'object' ? got : {}; // null이나 숫자가 와도 에이전트의 일을 막지 않는다
   } catch {
     return {};
   }
@@ -1303,7 +1305,7 @@ function describe(results, state, extra, fixing = []) {
     if (warnings.length > WARNINGS_PER_FILE) important(`경고(${path.basename(r.file)}): 외 ${warnings.length - WARNINGS_PER_FILE}건`);
     const c6 = res?.c6;
     if (c6?.status === 'fail') important(`미완성: ${r.file} (${c6.reason})`);
-    if (c6?.status === 'skip' && c6.reason && !['제외 표식', '--no-browser', '더 새 버전'].includes(c6.reason)) important(`브라우저 시험 미실행: ${r.file} (${c6.reason})`);
+    if (unseen(c6)) important(`브라우저 시험 미실행: ${r.file} (${c6.reason})`);
   }
   skips.slice(0, SKIP_NOTES_MAX).forEach(important);
   if (skips.length > SKIP_NOTES_MAX) important(`그 밖에 넣지 않은 파일 ${skips.length - SKIP_NOTES_MAX}개`);

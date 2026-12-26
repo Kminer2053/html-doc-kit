@@ -107,7 +107,15 @@ export async function open(width = 1920, height = 1166) {
     const exited = new Promise((r) => proc.once('exit', r));
     proc.kill();
     if ((await Promise.race([exited, sleep(4000).then(() => 'late')])) === 'late') killChrome(proc);
-    fs.rmSync(profile, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
+    // 바쁜 윈도에서는 크롬의 자식이 늦게 끝나 폴더를 놓지 않는다. 끝내 못 지우면 남겨 두고 시험은 이어 간다(다음에 키트가 치운다)
+    for (let i = 0; i < 5; i++) {
+      try {
+        fs.rmSync(profile, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
+        break;
+      } catch {
+        await sleep(1500);
+      }
+    }
     release();
   };
   const settle = () => ev(FRAME_EXPR);

@@ -22,7 +22,7 @@ https://github.com/user-attachments/assets/296cbfc6-51db-434e-8e7b-6471c58b9ccd
 
 ---
 
-> macOS·Windows에서 Claude Code·Codex·Cursor에, macOS에서 Antigravity CLI에 실제로 요청을 보내 확인했습니다. 기록은 [실측 표](test/probe/RESULTS.md)에 있습니다.
+> macOS·Windows에서 Claude Code·Codex·Cursor·Antigravity에 실제로 요청을 보내 확인했습니다. 기록은 [실측 표](test/probe/RESULTS.md)에 있습니다.
 
 ## 이런 분께 좋습니다
 
@@ -274,8 +274,10 @@ node skill/html-doc-kit/scripts/doc-kit.mjs check 결과.html   # -> 종료 코�
 - **작업 폴더 밖·점 폴더** — 스크립트가 안에서 정한 경로에 쓴 HTML은 찾지 못할 수 있습니다.
 - **코드 프로젝트의 앱 폴더** — `build/`, `dist/`, `public/`에 생긴 HTML은 문서여도 알리기만 합니다. 문서이면 `ensure`를 직접 실행하세요.
 - **Cursor CLI `-p`(print) 실행** — 끝날 때 결과를 화면에 보여 주지 못하고 `~/.doc-kit/hook.log`에만 남깁니다. 쪽 넘침도 모델에게 돌려보내지 못해 남을 수 있습니다(대화형 Cursor는 돌려보냅니다). 명령을 실행하지 못해 의사결정 보고서의 원고(.md)만 남기면, 끝날 때 훅이 같은 이름의 .html로 만듭니다. 예전에 설치했으면 `install`을 다시 실행하세요.
-- **Antigravity CLI `-p` 실행** — 작업 폴더 밖 파일을 읽을 때 승인을 물을 수 없어, 권한 설정에 따라 전역 스킬을 읽다가 답 없이 끝날 수 있습니다. 설정의 `permissions.allow`에 `read_file(~/.gemini/config/skills/html-doc-kit의 전체 경로)`를 넣거나 대화형으로 쓰세요. Windows의 Antigravity는 아직 확인하지 않았습니다.
+- **Antigravity CLI `-p` 실행** — 작업 폴더 밖 파일을 읽을 때 승인을 물을 수 없어, 권한 설정에 따라 전역 스킬을 읽다가 답 없이 끝날 수 있습니다. 설정의 `permissions.allow`에 `read_file(~/.gemini/config/skills/html-doc-kit의 전체 경로)`를 넣거나 대화형으로 쓰세요. Windows에서는 명령 규칙이 명령 줄 전체와 맞아야 해서 `command(node)`로는 허용되지 않습니다. `command(regex:node "?[^;&|]*doc-kit[^;&|]*)`처럼 적습니다. 두 명령을 이어 쓴 줄은 이 규칙에도 맞지 않으니 그때는 대화형으로 쓰세요([Antigravity 문서](https://antigravity.google/docs/cli/permissions)).
 - **Cursor CLI 전역 지침** — 작업 폴더가 홈 밖(`/tmp`, 외장 디스크 등)이면 전역 지침이 빠집니다. 스킬과 훅은 그대로 돕니다.
+- **Codex 샌드박스** — 샌드박스 안에서는 브라우저가 뜨지 않아 넘친 쪽을 찾지 못합니다. 이때 `build`와 `check`는 "완성" 뒤에 "확인하지 못한 것"을 적습니다. 샌드박스 밖에서 `check`를 다시 실행하거나 파일을 열어 쪽마다 아래를 보세요.
+- **글꼴 다듬기를 끈 Windows** — 화면 배율이 100%이면 크롬이 글자 폭을 정수로 반올림해, 화면의 줄이 한글 파일보다 한 글자쯤 일찍 바뀔 수 있습니다. 화면 배율을 올리면 줄어들고, PDF와 한글 파일은 그대로입니다.
 - **모델이 파일을 쓰지 않을 때** — 되묻기만 하거나 대화창에 HTML을 출력하면 고칠 파일이 없어 키트가 들어가지 않습니다.
 - **다른 포맷 변환** — PDF·HWPX·DOCX·PPTX를 고칠 수 있는 HTML로 바꾸는 기능은 지원하지 않습니다.
 

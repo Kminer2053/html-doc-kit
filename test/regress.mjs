@@ -570,6 +570,8 @@ await scenario('1차-34 편집을 끄면 아래 안내가 바뀜', '#15', async 
   check('1차-34 편집을 끄면 안내가 편집 켜기로 바뀜', off.includes('E 편집 켜기') && !off.includes('편집 끄기') && !off.includes('바로 고칩니다'), off);
   await b.key('ㄷ', 'KeyE', 69, 0, 'ㄷ');
   check('1차-34 다시 켜면 처음 안내로 돌아옴', (await foot()) === on);
+  const mac = process.platform === 'darwin';
+  check('안내에는 이 기기의 단축키만 적힘', [on, off].every((x) => (mac ? x.includes('⌘F 찾기') && !x.includes('Ctrl') : x.includes('Ctrl+F 찾기') && !x.includes('⌘'))) && on.includes(mac ? '⌘S 저장' : 'Ctrl+S 저장'), on);
 });
 
 await scenario('1차-35 내려받기는 취소돼도 알 수 없으므로 임시 저장을 남김', '#15', async () => {
