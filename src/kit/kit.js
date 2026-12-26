@@ -18,6 +18,8 @@
   // 이름을 바꾼 사본은 문서 번호가 같다. 자리를 열쇠에 넣지 않으면 사본에서 쓰다 만 글이 원본에 섞이고, 서로 덮는다
   const DRAFT_DOC = 'dk-draft:' + docId + ':' + docRev;
   const DRAFT_KEY = DRAFT_DOC + ':' + location.pathname;
+  // 이 파일에 이미 담긴 임시 저장들의 시각. 저장할 때 파일에 적어, 그 파일을 열었을 때 든 글을 저장하지 않은 글이라고 다시 묻지 않게 한다
+  const included = new Set((root.dataset.docSaved || '').split(' ').map(Number).filter(Boolean));
   const FILE_NAME = decodeURIComponent(location.pathname.split('/').pop() || '') || 'document.html';
   const FIELD = 'input,textarea,select,datalist'; // 문서 안 입력칸. 편집 칸이 아니라 브라우저가 그대로 다룬다
   const IMAGE_WAIT = 5000; // 응답 없는 그림·글꼴 하나 때문에 뷰어 준비가 끝없이 밀리지 않게 하는 상한(ms)
@@ -1229,6 +1231,7 @@
     $('body', copy).removeAttribute('class');
     $('#dk-document', copy).removeAttribute('class');
     if (ext.clean) ext.clean(copy);
+    if (included.size) copy.dataset.docSaved = [...included].slice(-20).join(' ');
     $('title', copy).textContent = book.title || 'document';
     $('#dk-book', copy).textContent = JSON.stringify(book).replace(/</g, '\\u003c');
     $('#dk-base', copy).textContent = base ? JSON.stringify(base) : '';
@@ -1375,10 +1378,10 @@
     saving = true;
     try {
       await fillGlyphs();
-      const rev = revision;
-      const html = cleanHtml();
       if (window.showSaveFilePicker) {
         try {
+          const rev = revision;
+          const html = cleanHtml();
           const pick = () => showSaveFilePicker({suggestedName: FILE_NAME, types: [{description: 'HTML 파일', accept: {'text/html': ['.html']}}]});
           let handle = fileHandle || (await pick());
           if (await changedOutside(handle)) {
@@ -1400,10 +1403,12 @@
           fileStamp = 0;
         }
       }
-      // 내려받기는 사용자가 취소해도 알 수 없으므로 임시 저장을 지우지 않는다
+      // 내려받기는 사용자가 취소해도 알 수 없으므로 임시 저장을 지우지 않는다. 대신 받은 파일에 그 시각을 적는다
       saveDraft();
-      download(html);
-      afterSave(rev, false);
+      const left = readDraft(DRAFT_KEY);
+      if (left) included.add(left.time);
+      download(cleanHtml());
+      afterSave(revision, false);
     } finally {
       saving = false;
     }
@@ -1472,15 +1477,19 @@
       $('button', modal).focus();
     });
   }
+  function readDraft(k) {
+    try {
+      const d = JSON.parse(localStorage.getItem(k) || 'null');
+      return d && d.pages ? d : null;
+    } catch (e) {
+      return null;
+    }
+  }
   // 먼저 고르게 한다. 고르지 않고 고치거나 저장하면 옛 임시 저장과 섞여 글이 사라질 수 있다
   function offerDraft() {
     const read = (k) => {
-      try {
-        const d = JSON.parse(localStorage.getItem(k) || 'null');
-        return d && d.pages ? d : null;
-      } catch (e) {
-        return null;
-      }
+      const d = readDraft(k);
+      return d && !included.has(d.time) ? d : null;
     };
     // 이 자리에서 쓰다 만 글이 없으면, 이름을 바꾸거나 옮기기 전의 자리(또는 사본)에 남은 것을 찾는다.
     // 옮긴 파일인지 사본인지 알 수 없으니 어디서 쓴 글인지 밝히고 묻는다. 가져오지 않겠다고 하면 그 글은 그대로 두고 다시 묻지 않는다
@@ -1531,6 +1540,7 @@
         picker.options[i].textContent = pageName(i);
       });
       if (ext.restore) ext.restore(draft.more);
+      included.add(draft.time);
       dirty = true;
       revision++;
       go(index);

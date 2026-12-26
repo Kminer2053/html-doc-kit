@@ -222,6 +222,33 @@ try {
   await go('doc 사본.html', "document.querySelector('.dk-modal')");
   check('사본의 쓰다 만 글은 그대로 남아 있다', await js(`$('.dk-modal [data-a=load]').click();await w(300);return /사본에서 쓴 글/.test($('#dk-document').innerText)`));
 
+  // 저장이 내려받기로 되는 브라우저(사파리 등): 받은 파일을 열면 이미 든 글을 저장하지 않은 글이라고 묻지 않는다
+  cli(['build', write('down.md', '# 첫째\n\n첫 글입니다.\n'), '-o', 'down.html', '--no-browser']);
+  const typeIn = (t) => js(`const e=$('.dk-active p');e.focus();getSelection().selectAllChildren(e);getSelection().collapseToEnd();return document.execCommand('insertText',false,'${t}')`);
+  const saveTo = async (n) => fs.writeFileSync(at(n), await js(`window.showSaveFilePicker=undefined;let got=null;const make=URL.createObjectURL;URL.createObjectURL=(x)=>{got=x;return make.call(URL,x)};$('#dk-save').click();await w(400);URL.createObjectURL=make;return got.text()`));
+  const asked = `$('.dk-modal')?.innerText||''`;
+  await b.send('Browser.setDownloadBehavior', {behavior: 'deny'});
+  await go('down.html');
+  await typeIn('(하나)');
+  await saveTo('down 2.html');
+  await go('down 2.html');
+  check('내려받아 저장한 파일을 열면 이미 든 글을 다시 묻지 않는다', await js(`return !$('.dk-modal')&&/\\(하나\\)/.test($('#dk-document').innerText)`), await js(`return ${asked}`));
+  await typeIn('(둘)');
+  await saveTo('down 3.html');
+  await go('down 3.html');
+  check('그 파일을 고쳐 다시 내려받아도 묻지 않는다', await js(`return !$('.dk-modal')&&/\\(하나\\)\\(둘\\)/.test($('#dk-document').innerText)`), await js(`return ${asked}`));
+  await go('down.html', "document.querySelector('.dk-modal')");
+  check('받은 파일이 없을 수도 있으니 처음 파일에서는 여전히 묻는다', await js(`return /저장하지 않은 편집/.test(${asked})`));
+  await js(`$('.dk-modal [data-a=load]').click();await w(300)`);
+  await typeIn('(더)');
+  await sleep(1500);
+  await go('down 3.html');
+  check('내려받은 뒤에 더 고친 글이 있으면 묻는다', await js(`return /가져올까요/.test(${asked})`), await js(`return ${asked}`));
+  await js(`$('.dk-modal [data-a=load]').click();await w(300)`);
+  await saveTo('down 4.html');
+  await go('down 4.html');
+  check('다른 자리에서 가져온 글도 저장하고 나면 묻지 않는다', await js(`return !$('.dk-modal')&&/\\(더\\)/.test($('#dk-document').innerText)`), await js(`return ${asked}`));
+
   // 소문자로 바꾸면 길이가 달라지는 글자(İ)가 있는 쪽에서도 찾는다
   cli(['build', write('find.md', '# 튀르키예 출장\n\nİstanbul 지사를 방문해 예산을 확인합니다.\n'), '-o', 'find.html', '--no-browser']);
   await go('find.html');
