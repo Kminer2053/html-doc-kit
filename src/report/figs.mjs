@@ -134,7 +134,9 @@ export function knobOf(spec, env) {
   const fix = Number.isFinite(inUnit(spec['고정분'], spec['단위'])) ? inUnit(spec['고정분'], spec['단위']) : 0;
   const L = limitOf(spec);
   const at = (r) => fix + (d.v[d.hi] - fix) * (r / base);
-  const step = hi - lo <= 5 ? 0.1 : hi - lo > 400 ? 10 ** Math.floor(Math.log10((hi - lo) / 100)) : 1;
+  // 사람이나 물건은 4.2명처럼 나뉘지 않는다
+  const whole = /^(명|인|대|개|건|회|곳|권|석|팀|층|번|쌍|벌|채|마리|자리|교실|일|개월|주)$/.test(spec['바꿀단위'] || '') && Number.isInteger(base);
+  const step = hi - lo <= 5 ? (whole ? 1 : 0.1) : hi - lo > 400 ? 10 ** Math.floor(Math.log10((hi - lo) / 100)) : 1;
   const nice = 10 ** Math.floor(Math.log10(Math.max(L, 1e-9))) / 20;
   const lr = /없음/.test(spec['한도범위'] || '') || !Number.isFinite(L) ? null : rangeIn(spec['한도범위'], spec['단위']) || [Math.round((L * 0.6) / nice) * nice, Math.round((L * 2) / nice) * nice];
   return {name: spec['바꿀값'], unit: spec['바꿀단위'] || '%', base, lo, hi, step, fix, at, limit: L, goal: spec['목표'] !== undefined, limitName: limitName(spec), limitRange: lr, limitStep: nice, edge: (x) => (((x ?? L) - fix) / (d.v[d.hi] - fix)) * base, d};
@@ -154,7 +156,7 @@ function bars(spec, env) {
   const u = unitOf(spec);
   const du = u === '%' ? '%p' : u;
   const name = limitName(spec);
-  const val = (v) => `${fmt(v, Math.abs(v) < 1e-9 ? 0 : dec)}${u}`;
+  const val = (v) => (Math.abs(v) < 1e-9 ? `0${/원$/.test(u) ? '원' : u}` : `${fmt(v, dec)}${u}`);
   const hi = d.hi;
   const slot = (x1 - x0) / n;
   const bw = Math.min(124, slot * 0.58);
@@ -298,6 +300,7 @@ function axis(spec, env) {
   const mx = nar ? 30 : 62;
   const x = (v) => mx + ((v - lo) / Math.max(1e-6, hi - lo)) * (W - 2 * mx);
   const picks = spec['고르기'];
+  const hole = spec['빈틈'] || (picks ? '빈 기간' : ''); // 골라 가며 보는 까닭이 빈 기간이므로 이름이 없어도 보여 준다
   const move = picks && env.done ? 1 : io(env.p('!옮김', env.gap('!옮김', '!빈틈', 1.8), 0.45));
   const m = rows.length;
   const gapY = Math.min(H * 0.22, (H * 0.5) / m);
@@ -329,7 +332,7 @@ function axis(spec, env) {
     else if (x(at[i].b) + nw + 12 < W - 12) s += T(x(at[i].b) + 9, at[i].y + h / 2 + 6, r.name, 17, 700, C.ink, 'start', g);
     else s += T(x(at[i].a) - 9, at[i].y + h / 2 + 6, r.name, 17, 700, C.ink, 'end', g);
   });
-  if (spec['빈틈'] && m > 1) {
+  if (hole && m > 1) {
     const a = at[0].b;
     const b = at[1].a;
     if (b - a > 0.02) {
@@ -342,10 +345,15 @@ function axis(spec, env) {
       const gu = gapUnit(u, mo);
       if (n > 0 && b - a > 0.6) {
         const room = x(b) - x(a);
-        const wide = env.w(spec['빈틈'], 19, 700) < room + 30;
+        const wide = env.w(hole, 19, 700) < room + 30;
         // 빈 구간이 좁으면 숫자까지 아래 설명 줄에 적는다
-        if (env.w(`${n}${gu}`, 30, 700) > room - 6) s += T(clamp(cx, 120, W - 120), y2 + 26, `${spec['빈틈']} ${n}${gu}`, 19, 700, C.redT, 'middle', big);
-        else s += T(cx, my + (big > 0.5 && wide ? 4 : 12), `${n}${gu}`, Math.min(30 + 24 * big, (x(b) - x(a)) / 1.6 + 14), 700, C.redT) + T(cx, wide ? my + 34 : y2 + 26, spec['빈틈'], 19, 700, C.redT, 'middle', big);
+        if (env.w(`${n}${gu}`, 30, 700) > room - 6) {
+          const say = `${hole} ${n}${gu}`;
+          const tw = env.w(say, 19, 700) / 2 + 8;
+          const cut = marks.map((k) => x(k.v)).find((v) => Math.abs(v - cx) < tw); // 세로선이 글을 가르면 선 옆으로 비킨다
+          s += T(cut === undefined ? clamp(cx, 120, W - 120) : cut + tw * 2 < W - 8 ? cut + tw : cut - tw, y2 + 26, say, 19, 700, C.redT, 'middle', big);
+        }
+        else s += T(cx, my + (big > 0.5 && wide ? 4 : 12), `${n}${gu}`, Math.min(30 + 24 * big, (x(b) - x(a)) / 1.6 + 14), 700, C.redT) + T(cx, wide ? my + 34 : y2 + 26, hole, 19, 700, C.redT, 'middle', big);
       }
     }
   }

@@ -15,7 +15,9 @@
   const root = document.documentElement;
   const docId = root.dataset.docId || 'doc';
   const docRev = root.dataset.docRev || '1';
-  const DRAFT_KEY = 'dk-draft:' + docId + ':' + docRev;
+  // 이름을 바꾼 사본은 문서 번호가 같다. 자리를 열쇠에 넣지 않으면 사본에서 쓰다 만 글이 원본에 섞이고, 서로 덮는다
+  const DRAFT_DOC = 'dk-draft:' + docId + ':' + docRev;
+  const DRAFT_KEY = DRAFT_DOC + ':' + location.pathname;
   const FILE_NAME = decodeURIComponent(location.pathname.split('/').pop() || '') || 'document.html';
   const FIELD = 'input,textarea,select,datalist'; // 문서 안 입력칸. 편집 칸이 아니라 브라우저가 그대로 다룬다
   const IMAGE_WAIT = 5000; // 응답 없는 그림·글꼴 하나 때문에 뷰어 준비가 끝없이 밀리지 않게 하는 상한(ms)
@@ -113,10 +115,12 @@
   const picker = $('#dk-picker');
   const noteKey = $('#dk-note-key');
   const noteText = $('#dk-note-text');
+  // 모습이 둘인 문서는 모습마다 1쪽부터 센다. 막대의 쪽수(8 / 27)와 목록의 번호가 같아야 한다
+  const pageName = (i) => (pages[i].dataset.dkView ? String(pageNo(i)).padStart(2, '0') : book.pages[i].id) + ' · ' + book.pages[i].title;
   book.pages.forEach((p, i) => {
     const o = document.createElement('option');
     o.value = i;
-    o.textContent = p.id + ' · ' + p.title;
+    o.textContent = pageName(i);
     picker.append(o);
   });
   document.body.classList.add('dk-js');
@@ -163,13 +167,14 @@
     $('#dk-prev').disabled = index === shown[0];
     $('#dk-next').disabled = index === shown[shown.length - 1];
     if (moved && ext.viewChanged) ext.viewChanged(view);
+    if (moved) refind();
     if (ext.paged) ext.paged(index);
     fillNotes();
     try {
       history.replaceState(history.state, '', '#' + (index + 1));
     } catch (e) {}
     showBack();
-    document.title = book.pages[index].id + ' · ' + book.pages[index].title + (book.title ? ' | ' + book.title : '');
+    document.title = pageName(index) + (book.title ? ' | ' + book.title : '');
   }
   function go(n) {
     showPage(n);
@@ -266,9 +271,11 @@
   let hitAt = -1;
   let findTimer = 0;
   // 쪽마다 글자 마디를 이어 붙여 찾는다(굵게 같은 서식으로 쪼개진 낱말도 찾는다)
+  // İ처럼 소문자로 바꾸면 길이가 달라지는 글자는 그대로 둔다. 길이가 달라지면 찾은 자리가 어긋난다
+  const lower = (t) => (t.toLowerCase().length === t.length ? t.toLowerCase() : Array.from(t, (c) => (c.toLowerCase().length === c.length ? c.toLowerCase() : c)).join(''));
   function searchAll(word) {
     const out = [];
-    const needle = word.toLowerCase();
+    const needle = lower(word);
     if (!needle) return out;
     pages.forEach((page, pi) => {
       if (!inView(pi)) return;
@@ -280,8 +287,7 @@
         nodes.push([n, text.length]);
         text += n.nodeValue;
       }
-      const hay = text.toLowerCase();
-      if (hay.length !== text.length) return; // 소문자로 바꾸며 길이가 달라지는 글자가 있으면 자리 계산이 어긋난다
+      const hay = lower(text);
       const at = (pos, end) => {
         let i = nodes.length - 1;
         while (i > 0 && (nodes[i][1] > pos || (end && nodes[i][1] === pos))) i--;
@@ -336,6 +342,14 @@
     paint();
     showCount();
     if (!keepPlace) reveal();
+  }
+  // 찾기를 연 채 모습을 바꾸면 바꾼 모습의 글에서 다시 찾는다. 지난 모습의 자리로 넘어가지 않게
+  function refind() {
+    if (finder.hidden || !findInput.value) return;
+    hits = searchAll(findInput.value);
+    hitAt = hits.length ? Math.max(0, hits.findIndex((h) => h.page >= index)) : -1;
+    paint();
+    showCount();
   }
   function stepFind(d) {
     if (!hits.length) return;
@@ -528,10 +542,10 @@
   function rename(i, title, whole) {
     book.pages[i].title = title;
     if (whole) book.title = whole;
-    picker.options[i].textContent = book.pages[i].id + ' · ' + title;
+    picker.options[i].textContent = pageName(i);
     if (i !== index) return;
     $('#dk-note-title').textContent = title;
-    document.title = book.pages[i].id + ' · ' + title + (book.title ? ' | ' + book.title : '');
+    document.title = pageName(i) + (book.title ? ' | ' + book.title : '');
   }
   function syncBook(h) {
     const page = book.pages[index];
@@ -650,12 +664,17 @@
     }
     return {cells, body};
   }
+  let swept = true; // 고쳐서 저장한 파일을 다시 열었으면 처음 한 번은 모든 쪽을 재서, 넘친 채 둔 쪽을 알린다
   function checkOverflow() {
     if (!base) return;
+    const all = editing && !swept;
+    if (all) swept = true;
     const flagged = pages.map((s, i) => i).filter((i) => overBy[i] > 0);
-    const targets = reading ? new Set([...touched, ...flagged, index]) : new Set([index]);
+    const targets = all ? new Set(pages.keys()) : reading ? new Set([...touched, ...flagged, index]) : new Set([index]);
+    const shown = pages.map((s) => s.classList.contains('dk-active'));
     atFullScale(() => {
       targets.forEach((i) => {
+        if (all) pages.forEach((o, j) => o.classList.toggle('dk-active', j === i));
         const hosts = $$('[data-dk-host]', pages[i]);
         const now = measurePage(pages[i]);
         // 칸 수가 달라졌으면(직접 고친 파일) 기준을 새로 잡는다
@@ -673,7 +692,8 @@
         if (!worst) resetScroll(pages[i]);
       });
     });
-    lastOver = Math.max(...[...targets].map((i) => overBy[i]));
+    if (all) pages.forEach((o, j) => o.classList.toggle('dk-active', shown[j]));
+    lastOver = reading ? Math.max(...[...targets].map((i) => overBy[i])) : overBy[index];
     showStatus();
   }
   function showStatus() {
@@ -756,6 +776,7 @@
     if (!modalOpen || (e.target.closest && e.target.closest('.dk-modal') && ['Enter', ' ', 'Tab'].includes(e.key))) return;
     if (e.key !== 'Tab') e.preventDefault();
     e.stopImmediatePropagation();
+    if (e.key === 'Escape') $('.dk-modal [data-a=cancel]')?.click();
   }, true);
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.code === 'KeyS') {
@@ -976,6 +997,17 @@
     placeBar(imgBar, pic.getBoundingClientRect());
   });
   const imgInput = $('input', imgBar);
+  // 받다가 끊긴 그림도 브라우저는 앞부분만 그려 보여 준다. 파일이 끝까지 있는지 형식마다 끝 표시로 본다
+  function isWhole(b) {
+    const text = (from, n) => String.fromCharCode(...b.subarray(from, from + n));
+    if (b[0] === 0x89 && text(1, 3) === 'PNG') return new TextDecoder('latin1').decode(b).includes('IEND');
+    if (b[0] === 0xff && b[1] === 0xd8) {
+      for (let i = b.length - 2; i > 1; i--) if (b[i] === 0xff && b[i + 1] === 0xd9) return true;
+      return false;
+    }
+    if (text(0, 4) === 'RIFF' && text(8, 4) === 'WEBP') return new DataView(b.buffer).getUint32(4, true) + 8 <= b.length;
+    return true;
+  }
   imgBar.addEventListener('click', (e) => {
     const act = e.target.dataset && e.target.dataset.a;
     if (act === 'swap') imgInput.click();
@@ -999,7 +1031,12 @@
     imgInput.value = '';
     if (!file || !target) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    const refuse = () => {
+      status.textContent = '이 그림 파일은 깨졌거나 형식이 달라 열 수 없습니다. 있던 그림을 그대로 둡니다';
+      status.classList.add('dk-warn');
+    };
+    reader.onload = async () => {
+      if (!isWhole(new Uint8Array(await file.arrayBuffer()))) return refuse();
       // 먼저 읽어 보고 브라우저가 그릴 수 있는 그림일 때만 바꾼다
       const test = new Image();
       test.onload = () => {
@@ -1007,10 +1044,7 @@
         target.src = reader.result;
         recordPic(before);
       };
-      test.onerror = () => {
-        status.textContent = '이 그림 파일은 열 수 없습니다';
-        status.classList.add('dk-warn');
-      };
+      test.onerror = refuse;
       test.src = reader.result;
     };
     reader.readAsDataURL(file);
@@ -1067,7 +1101,7 @@
     const t = trail[depth - 1];
     const same = t && landed[depth - 1] && landed[depth - 1].i === t.i;
     backBtn.hidden = !(depth > 0 && t && pages[t.i] && (t.i !== index || same));
-    if (!backBtn.hidden) backBtn.textContent = t.i === index ? '↩ 아까 보던 곳으로 돌아가기' : '↩ ' + (t.i + 1) + '쪽으로 돌아가기 · ' + book.pages[t.i].title;
+    if (!backBtn.hidden) backBtn.textContent = t.i === index ? '↩ 아까 보던 곳으로 돌아가기' : '↩ ' + pageNo(t.i) + '쪽으로 돌아가기 · ' + book.pages[t.i].title;
   }
   const here = () => ({i: index, top: viewport.scrollTop});
   function moveTo(pos) {
@@ -1116,14 +1150,24 @@
 
   // ── 연속 읽기 ──
   // 보고 있는 쪽을 현재 쪽으로 삼는다(메모가 다른 쪽에 들어가지 않게)
+  let pushed = 0; // 사람이 화면을 굴린 때
+  ['wheel', 'touchmove', 'pointerdown'].forEach((t) => viewport.addEventListener(t, () => (pushed = Date.now()), {passive: true}));
   function followReading() {
-    if (!reading || (document.activeElement && isNote(document.activeElement))) return;
-    const top = viewport.getBoundingClientRect().top;
-    const i = pages.findIndex((s) => {
+    // 메모를 쓰는 동안에는 저절로 움직인 화면을 따라가지 않는다. 사람이 굴렸으면 메모에서 나와 따라간다
+    const memo = document.activeElement && isNote(document.activeElement);
+    if (!reading || (memo && Date.now() - pushed > 1500)) return;
+    // 가장 많이 보이는 쪽을 현재 쪽으로 본다. 똑같이 보이는 쪽이 여럿이면 지금 쪽, 문서 끝이면 마지막 쪽, 아니면 첫 쪽
+    const {top, bottom} = viewport.getBoundingClientRect();
+    const seen = pages.map((s) => {
       const r = s.getBoundingClientRect();
-      return r.bottom > top + r.height / 3; // 맨 위 쪽이 3분의 2 넘게 지나가면 다음 쪽으로 본다
+      return Math.round(Math.min(r.bottom, bottom) - Math.max(r.top, top));
     });
-    if (i < 0 || i === index) return;
+    const most = Math.max(...seen);
+    if (most <= 0 || seen[index] >= most - 1) return;
+    const atEnd = viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 2;
+    const full = seen.map((v) => v >= most - 1);
+    const i = atEnd ? full.lastIndexOf(true) : full.indexOf(true);
+    if (memo) document.activeElement.blur();
     const scrolled = viewport.scrollTop;
     showPage(i);
     viewport.scrollTop = scrolled;
@@ -1430,18 +1474,45 @@
   }
   // 먼저 고르게 한다. 고르지 않고 고치거나 저장하면 옛 임시 저장과 섞여 글이 사라질 수 있다
   function offerDraft() {
-    let draft = null;
+    const read = (k) => {
+      try {
+        const d = JSON.parse(localStorage.getItem(k) || 'null');
+        return d && d.pages ? d : null;
+      } catch (e) {
+        return null;
+      }
+    };
+    // 이 자리에서 쓰다 만 글이 없으면, 이름을 바꾸거나 옮기기 전의 자리(또는 사본)에 남은 것을 찾는다.
+    // 옮긴 파일인지 사본인지 알 수 없으니 어디서 쓴 글인지 밝히고 묻는다. 가져오지 않겠다고 하면 그 글은 그대로 두고 다시 묻지 않는다
+    const SKIP_KEY = 'dk-skip:' + DRAFT_KEY;
+    let from = DRAFT_KEY;
+    let draft = read(DRAFT_KEY);
+    if (!draft) {
+      let skip = 0;
+      try {
+        skip = Number(localStorage.getItem(SKIP_KEY)) || 0;
+        Object.keys(localStorage).filter((k) => k === DRAFT_DOC || k.startsWith(DRAFT_DOC + ':')).forEach((k) => {
+          const d = read(k);
+          if (d && d.time > Math.max(skip, draft ? draft.time : 0)) [draft, from] = [d, k];
+        });
+      } catch (e) {}
+    }
+    if (!draft) return;
+    const other = from !== DRAFT_KEY;
+    let place = '';
     try {
-      draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+      place = decodeURIComponent(from.slice(DRAFT_DOC.length + 1).split('/').pop() || '');
     } catch (e) {}
-    if (!draft || !draft.pages) return;
     const when = new Date(draft.time);
     const pad = (n) => String(n).padStart(2, '0');
-    const message = `저장하지 않은 편집이 있습니다(${when.getMonth() + 1}/${when.getDate()} ${pad(when.getHours())}:${pad(when.getMinutes())}).${draft.bigImage ? ' 바꾼 그림은 크기가 커서 함께 남기지 못했습니다. 불러온 뒤 다시 넣어 주세요.' : ''}`;
-    askModal(message, [['load', '불러오기'], ['drop', '버리기']]).then((act) => {
+    const at = `${when.getMonth() + 1}/${when.getDate()} ${pad(when.getHours())}:${pad(when.getMinutes())}`;
+    const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const message = `${other ? `이 문서를 다른 자리${place ? `(${esc(place)})` : ''}에서 고치다가 저장하지 않은 글이 있습니다(${at}). 이 파일로 가져올까요?` : `저장하지 않은 편집이 있습니다(${at}).`}${draft.bigImage ? ' 바꾼 그림은 크기가 커서 함께 남기지 못했습니다. 불러온 뒤 다시 넣어 주세요.' : ''}`;
+    askModal(message, other ? [['load', '가져오기'], ['drop', '가져오지 않기']] : [['load', '불러오기'], ['drop', '버리기']]).then((act) => {
       if (act === 'drop') {
         try {
-          localStorage.removeItem(DRAFT_KEY);
+          if (other) localStorage.setItem(SKIP_KEY, String(draft.time));
+          else localStorage.removeItem(DRAFT_KEY);
         } catch (err) {}
         return;
       }
@@ -1457,7 +1528,7 @@
       });
       if (draft.book && draft.book.pages) book.pages.forEach((p, i) => Object.assign(p, draft.book.pages[i]));
       book.pages.forEach((p, i) => {
-        picker.options[i].textContent = p.id + ' · ' + p.title;
+        picker.options[i].textContent = pageName(i);
       });
       if (ext.restore) ext.restore(draft.more);
       dirty = true;
@@ -1492,7 +1563,7 @@
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     getSelection().removeAllRanges();
     if (printTitle === null) printTitle = document.title;
-    document.title = FILE_NAME.replace(/\.html?$/i, '') + (ext.suffix ? ext.suffix() : '');
+    document.title = ext.printName ? ext.printName() : FILE_NAME.replace(/\.html?$/i, '');
   });
   window.addEventListener('afterprint', () => {
     if (printTitle !== null) document.title = printTitle;
@@ -1534,8 +1605,10 @@
     resize();
     // 기준값은 처음 문서에서 한 번만 재고 파일에 함께 저장한다(넘친 채 저장해도 경고가 살아 있게)
     const kept = $('#dk-base').textContent.trim();
-    if (kept) base = JSON.parse(kept);
-    else {
+    if (kept) {
+      base = JSON.parse(kept);
+      swept = false;
+    } else {
       measureBase();
       // 상한을 넘겨 늦게 도착한 그림·글꼴은 자리를 밀어내므로, 아직 고치지 않았으면 기준값을 다시 잰다
       const remeasure = () => {

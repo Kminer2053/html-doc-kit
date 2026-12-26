@@ -32,7 +32,7 @@ const autoDialog = setInterval(async () => {
   }
 }, 50);
 
-const DRAFT = `'dk-draft:'+document.documentElement.dataset.docId+':'+document.documentElement.dataset.docRev`;
+const DRAFT = `'dk-draft:'+document.documentElement.dataset.docId+':'+document.documentElement.dataset.docRev+':'+location.pathname`;
 const ACTIVE = `.dk-page.dk-active`;
 const findHost = (txt) => `[...document.querySelectorAll('${ACTIVE} [data-dk-host]')].find(h=>h.innerText.includes(${JSON.stringify(txt)}))`;
 const caretEnd = (sel) => b.ev(`(()=>{const h=${sel};h.focus();const r=document.createRange();r.selectNodeContents(h);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r);return 1})()`);

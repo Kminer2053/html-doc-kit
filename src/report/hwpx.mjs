@@ -6,22 +6,26 @@ import {decisionSign, decisionText, MARGIN, noTags, ownTitle, padOf, ROMAN, shor
 import {HWP_FACE, HWP_RATIO, wide} from './face.mjs';
 
 const PARA = /<hp:p (?:(?!<\/?hp:p[ >])[\s\S])*<\/hp:p>/g; // 안에 다른 문단이 없는 문단
-// 뒤에서 찾아 고칠 자리에 남기는 표시. 마지막에 모두 지운다
-const M = {att: '㉾붙임쪽', band: '㉾장', unit: '㉾단위', name: '㉾이름', cap: '㉾표제', toc: '㉾차례', toc1: '㉾목차', toc2: '㉾차절', toc3: '㉾차붙', toc4: '㉾차첫붙', sec: '㉾절', end: '㉾매듭', turn: '㉾새쪽', day: '㉾표지날', org: '㉾표지처', org2: '㉾둘째처', far: '㉾오른끝', sub: '㉾표지부', blank: '㉾빈줄', dec: '㉾결정', sum: '㉾요약', by: '㉾부서', lead: '㉾첫글', app: '㉾붙임줄', app2: '㉾붙임뒤', ah: '㉾붙임이름'};
+// 뒤에서 찾아 고칠 자리에 남기는 표시. 마지막에 모두 지운다. 앞뒤를 원고에 나올 수 없는 글자로 감싼다.
+// 여는 글자만 두면 표시 바로 뒤에 온 '장부에', '절차를' 같은 글이 다른 표시로 읽히고, 보이는 기호를 쓰면 원고의 같은 기호와 섞인다
+const [ON, OFF] = ['\ue030', '\ue031'];
+const mark = (name) => ON + name + OFF;
+const M = {att: mark('붙임쪽'), band: mark('장'), unit: mark('단위'), name: mark('이름'), cap: mark('표제'), toc: mark('차례'), toc1: mark('목차'), toc2: mark('차절'), toc3: mark('차붙'), toc4: mark('차첫붙'), sec: mark('절'), end: mark('매듭'), turn: mark('새쪽'), day: mark('표지날'), org: mark('표지처'), org2: mark('둘째처'), far: mark('오른끝'), sub: mark('표지부'), blank: mark('빈줄'), dec: mark('결정'), sum: mark('요약'), by: mark('부서'), lead: mark('첫글'), app: mark('붙임줄'), app2: mark('붙임뒤'), ah: mark('붙임이름')};
 // 이 문단의 종류(0 주석, 1·2 항목, 3 절 제목, 4 장 바로 아래 절 제목), 글이 시작하는 자리(px), 붙일 기호.
 // kordoc이 센 번호는 표 뒤에서 처음부터 다시 시작하고 들여쓰기도 화면과 달라서 쓰지 않는다
-const SPOT = /㉾자리(\d)(\d+),([^㉾]*)㉾/;
-const spot = (kind, pad, sign) => `㉾자리${kind}${pad},${sign}㉾`;
+const SPOT = /\ue030자리(\d)(\d+),([^\ue031]*)\ue031/;
+const spot = (kind, pad, sign) => mark(`자리${kind}${pad},${sign}`);
 
 const MARKS = new RegExp(Object.values(M).sort((a, b) => b.length - a.length).join('|'), 'g');
 
 // 마크다운과 kordoc이 다르게 읽거나 바꾸는 글자(꺾쇠, 별표, 따옴표 …)는 쓰지 않는 글자로 바꿔 넘기고, 만든 뒤에 되돌린다
-const ODD = [...'<>*\'"‘’“”`_~[]$|\\& '];
+const ODD = [...'<>*\'"‘’“”`_~[]$|\\& -+#※□○ㅇ·'];
 const HIDE = 0xe010;
 const GAP = String.fromCharCode(HIDE + ODD.indexOf(' ')); // 한 칸 더 띄우는 자리("붙임  ", "1부.  끝."). 빈칸 둘을 그대로 넘기면 kordoc이 하나로 줄인다
 const hold = (s) => String(s ?? '').replace(/[<>*'"‘’“”`_~[\]$|\\&]/g, (c) => String.fromCharCode(HIDE + ODD.indexOf(c)));
 const free = (s, xml = true) => s.replace(/[\ue010-\ue02f]/g, (c) => (xml ? esc : same)(ODD[c.charCodeAt(0) - HIDE] ?? ''));
-const lead = (s) => s.replace(/^(\s*)(\d+)([.)]) /, '$1$2\\$3 ').replace(/^(\s*)([-+#※□○ㅇ·]) /, '$1\\$2 ');
+// 글머리로 읽힐 첫 기호도 숨겨서 넘긴다. 역슬래시로 막으면 kordoc이 모르는 기호(·, ※)에는 역슬래시가 그대로 찍힌다
+const lead = (s) => s.replace(/^(\s*)(\d+)([.)]) /, '$1$2\\$3 ').replace(/^(\s*)([-+#※□○ㅇ·])(?= )/, (m, a, c) => a + String.fromCharCode(HIDE + ODD.indexOf(c)));
 const safe = (s) => lead(noTags(s).split('**').map(hold).join('**'));
 const plain = (s) => lead(hold(noTags(s).replace(/\*\*/g, '')));
 const row = (r) => `| ${r.map((c) => noTags(c).split('**').map(hold).join('**').trim() || ' ').join(' | ')} |`;
@@ -44,12 +48,12 @@ function listing(out, each) {
 }
 
 // 풀버전의 표지와 목차. 목차에 쪽 번호는 적지 않는다. 한글에서 글을 고치면 번호가 따라 바뀌지 않아 틀린 번호로 남는다
-const front = (m, paper) => [
+const front = (m, paper, deep = true) => [
   ...['부제'].filter((k) => m.meta[k]).map((k) => `${M.sub}${plain(m.meta[k])}`),
   `${M.day}${plain(m.meta['날짜'])}`,
   ...['기관', '부서'].filter((k) => m.meta[k]).map((k, i) => `${i ? M.org2 : M.org}${plain(m.meta[k])}`),
   `${M.toc1}목 ${GAP}차`,
-  ...m.chapters.flatMap((c, i) => [`${M.toc}${ROMAN[i] || i + 1}. ${plain(c.title)}`, ...(paper ? c.sections.filter((s) => s.title).map((s, k) => `${M.toc2}${k + 1}\\. ${plain(s.title)}`) : [])]),
+  ...m.chapters.flatMap((c, i) => [`${M.toc}${ROMAN[i] || i + 1}. ${plain(c.title)}`, ...(paper && deep ? c.sections.filter((s) => s.title).map((s, k) => `${M.toc2}${k + 1}\\. ${plain(s.title)}`) : [])]),
   ...m.atts.map((a, i) => `${i ? M.toc3 : M.toc4}붙임${m.atts.length > 1 ? ` ${i + 1}` : ''}. ${plain(a.title)}`),
 ];
 // tabs: 나오는 차례대로 표의 이름표를 적어 둔다. 그림을 대신한 표는 null
@@ -89,9 +93,9 @@ function screenMd(m, pics, tabs, turn) {
   return out.join('\n\n');
 }
 
-function paperMd(m, pics, tabs, turn) {
+function paperMd(m, pics, tabs, turn, deep) {
   const full = m.form === 'full';
-  const out = [`# ${plain(m.title)}`, ...(full ? front(m, true) : [`${M.by}${plain(m.meta['부서'])}, ${plain(m.meta['날짜'])}`]), ...(m.sum ? [`${M.lead}${safe(m.sum.w)}`] : [])];
+  const out = [`# ${plain(m.title)}`, ...(full ? front(m, true, deep) : [`${M.by}${plain(m.meta['부서'])}, ${plain(m.meta['날짜'])}`]), ...(m.sum ? [`${M.lead}${safe(m.sum.w)}`] : [])];
   let tn = 0;
   let fn = 0;
   // deep: 항목이 `1.`에서 시작하는지(붙임, 절 제목이 없는 글) `가.`에서 시작하는지
@@ -202,7 +206,7 @@ const fresh = (p) => p.replace('<hp:p ', '<hp:p pageBreak="1" ');
 
 const PX = 75; // 1px은 75HWPUNIT
 
-// look: 지금 화면의 모양. starts는 새 쪽을 여는 장, 절, 항목의 이름표, vars는 글자 크기와 간격(px), cols는 표의 열 폭(%)
+// look: 지금 화면의 모양. starts는 새 쪽을 여는 장, 절, 항목의 이름표, vars는 글자 크기와 간격(px), cols는 표의 열 폭(%), deep은 목차에 절까지 적었는지
 export async function make(m, view = 'screen', pics = {}, look = {}) {
   const paper = view === 'paper';
   const full = m.form === 'full';
@@ -212,7 +216,7 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
   const images = Object.fromEntries(Object.entries(pics).map(([k, v]) => [`fig:${k}`, v]));
   const common = {pageNumbers: full, totalRow: 'keep', bodyPt: 13, lineSpacing: Math.round(V.lh * 100), fonts: {body: HWP_FACE}};
   const turn = (x) => (full && x.id && starts.includes(x.id) ? M.turn : '');
-  const made = await markdownToHwpx((paper ? paperMd : screenMd)(m, pics, tabs, turn), {
+  const made = await markdownToHwpx((paper ? paperMd : screenMd)(m, pics, tabs, turn, look.deep), {
     images,
     gongmun: paper
       ? {preset: 'official', numbering: 'standard', endMark: false, ...common}
@@ -361,7 +365,9 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
         return (at ? c : c.replace(/<hp:t>[^<]*/, `<hp:t>${label}`))
           .replace(/borderFillIDRef="(\d+)"/, (_, id) => `borderFillIDRef="${S.edge(at ? 1 : id, chain(...sides[at].map((x) => line(x, 'SOLID', '0.4', '#22384C'))))}"`)
           .replace(/<hp:cellSz [^>]*\/>/, `<hp:cellSz width="${wide_[at]}" height="${46 * PX}"/>`)
-          .replace(/charPrIDRef="(\d+)"/g, (_, id) => `charPrIDRef="${S.char(id, chain(bold, size(1500)))}"`);
+          .replace(/charPrIDRef="(\d+)"/g, (_, id) => `charPrIDRef="${S.char(id, chain(bold, size(1500)))}"`)
+          // 이름 칸의 오른쪽 여백도 화면과 같게 둔다. 좁으면 긴 이름의 줄이 다른 곳에서 바뀐다
+          .replace(at === 2 ? /hasMargin="\d"([\s\S]*?<hp:cellMargin [^>]*right=")\d+/ : /$^/, (_, x) => `hasMargin="1"${x}${Math.round(17.5 * PX)}`);
       }).replace(/(<hp:sz [^>]*height=")\d+/, `$1${46 * PX}`);
       s = s.replace(p, () => fresh(box));
     });
@@ -487,6 +493,8 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
     const next = flow[i + 1];
     if (!i || flow[i].startsWith('<hp:p pageBreak') || flow[i].includes(M.att)) flow[i] = repara(flow[i], above(half(flow[i])));
     if (!next) return;
+    // 다음 문단이 새 쪽을 열면 '다음 문단과 함께'를 푼다. 두 가지가 부딪히면 이 문단만 한 쪽을 차지한다
+    if (next.startsWith('<hp:p pageBreak') || next.includes(M.att)) flow[i] = repara(flow[i], (x) => x.replace('keepWithNext="1"', 'keepWithNext="0"'));
     if (['table', 'pic'].includes(kindOf(next)) && half(flow[i])) {
       const letter = +/height="(\d+)"/.exec(shape(flow[i], 'char'))[1];
       flow[i] = repara(flow[i], chain(below(0), tall(1 + (half(flow[i]) + (paper ? 0 : 5 * PX)) / letter)));
@@ -523,7 +531,7 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
   // 붙임은 새 쪽에서
   s = s.replace(PARA, (p) => (p.includes(M.att) ? p.replace('<hp:p ', '<hp:p pageBreak="1" ').replace(M.att, '') : p));
   s = s.replaceAll(M.ah, '');
-  if (s.includes('㉾')) throw new Error('한글 파일에 정리하지 못한 표시가 남았습니다');
+  if (s.includes(ON)) throw new Error('한글 파일에 정리하지 못한 표시가 남았습니다');
   s = s.replace(/<hp:run charPrIDRef="\d+"><hp:t><\/hp:t><\/hp:run>/g, '');
 
   const out = new JSZip();
@@ -531,7 +539,7 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
   for (const f of Object.values(zip.files)) {
     if (f.dir || f.name === 'mimetype') continue;
     let body = f.name === 'Contents/header.xml' ? S.text.replace(/<hh:charPr [\s\S]*?<\/hh:charPr>/g, native) : f.name === 'Contents/section0.xml' ? s : await f.async('uint8array');
-    if (f.name === 'Preview/PrvText.txt') body = free((await f.async('string')).replace(/(\S+\s*)?㉾자리\d+,([^㉾]*)㉾/g, '$2 '), false).replace(MARKS, '');
+    if (f.name === 'Preview/PrvText.txt') body = free((await f.async('string')).replace(/(\S+\s*)?\ue030자리\d+,([^\ue031]*)\ue031/g, '$2 '), false).replace(MARKS, '');
     out.file(f.name, body, {createFolders: false});
   }
   return out.generateAsync({type: 'uint8array', compression: 'DEFLATE', compressionOptions: {level: 6}});

@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import zlib from 'node:zlib';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
@@ -23,6 +24,15 @@ const FONT_LITE_CSS = '/* html-doc-kit: 글꼴을 싣지 않은 가벼운 형태
 if (KIT_JS.includes('</script') || /<\/style/.test(KIT_CSS + BASE_CSS)) throw new Error('키트 코드에 닫는 태그 글자가 있으면 안 됩니다');
 // 1.9.0: 의사결정 보고서에만 덧붙이는 부품
 const REPORT = await reportParts();
+// 키트 코드는 글자로 실어 esbuild가 문법을 보지 않는다. 틀린 채로 실리면 문서가 통째로 멈추므로 여기서 읽어 본다
+for (const [name, code] of [['src/kit/kit.js', KIT_JS], ['src/report/viewer.js 묶음', REPORT.REPORT_JS]]) {
+  try {
+    new vm.Script(code, {filename: name});
+  } catch (e) {
+    console.error(`빌드 중단: ${name}의 문법이 틀렸습니다(${e.message})\n${e.stack.split('\n').slice(0, 4).join('\n')}`);
+    process.exit(1);
+  }
+}
 const sha = (s) => crypto.createHash('sha256').update(s.replace(/\r\n?/g, '\n')).digest('hex').slice(0, 32);
 const vf = path.join(root, 'src/kit/versions.json');
 const versions = fs.existsSync(vf) ? JSON.parse(fs.readFileSync(vf, 'utf-8')) : {};

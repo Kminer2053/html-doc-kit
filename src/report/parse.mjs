@@ -29,9 +29,11 @@ export function frontMatter(source) {
 }
 // 보고서 원고로 쓴 것 같은데 앞머리를 읽지 못했으면 그 까닭. 일반 문서로 만들면 원고가 그대로 문서가 된다
 export function nearlyReport(source) {
-  const s = lf(source);
+  let s = lf(source);
   const fm = frontMatter(s);
   if (fm && isReport(fm.meta)) return '';
+  // 원고 쓰는 법을 설명하는 글의 코드 블록 속 본보기는 원고가 아니다. 통째로 감싼 원고는 그대로 본다
+  if (!/^\s*(?:```|~~~)/.test(s)) s = s.replace(/^([ \t]*)(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n[ \t]*\2[`~]*[ \t]*$|(?![\s\S]))/gm, '');
   const says = /^\s*(?:[-*]\s+)?(?:문서\s*)?종류\s*[:：]\s*"?의사\s*결정\s*보고서?"?\s*$/m.test(s.split('\n').slice(0, 20).join('\n'));
   const parts = /^:::+\s*대본/m.test(s) && /^\s*자막\s*[:：]/m.test(s);
   // 앞머리만 비슷한 일반 문서는 막지 않는다. 보고서에만 쓰는 묶음이 함께 있을 때만 원고로 본다
@@ -136,8 +138,8 @@ export function parse(source, title) {
   const taken = new Set([...src.matchAll(/\{[^{}\n]*?#([\p{L}\p{N}_-]+)/gu)].map((m) => m[1]));
   const idOf = (a, k, prefix) => {
     let id = a.id || '';
-    if (id && used.has(id)) err(`이름 #${id}이(가) 겹칩니다`);
-    if (/^(?:sum|title)$/.test(id)) err(`#${id}은(는) 요약과 제목이 쓰는 이름입니다. 다른 이름을 붙이세요`);
+    if (id && used.has(id)) err(`이름 ${josa(`#${id}`, '이가')} 겹칩니다`);
+    if (/^(?:sum|title)$/.test(id)) err(`${josa(`#${id}`, '은는')} 요약과 제목이 쓰는 이름입니다. 다른 이름을 붙이세요`);
     while (!id || (!a.id && (used.has(id) || taken.has(id)))) id = prefix + ++n[k];
     used.add(id);
     return id;
@@ -157,7 +159,7 @@ export function parse(source, title) {
   };
   const known = (a, keys, what) => {
     const odd = Object.keys(a).filter((k) => !keys.includes(k));
-    if (odd.length) err(`${what}에 모르는 속성 "${odd.join(', ')}"이(가) 있습니다. 쓸 수 있는 것: ${keys.map((k) => (k === 'id' ? '#이름' : k)).join(', ')}`);
+    if (odd.length) err(`${what}에 모르는 속성 ${josa(`"${odd.join(', ')}"`, '이가')} 있습니다. 쓸 수 있는 것: ${keys.map((k) => (k === 'id' ? '#이름' : k)).join(', ')}`);
   };
   const badgesOf = (a) => list(a['배지']).map((k) => k.replace(/\s+/g, ' ')).map((k) => BADGES.find((b) => b.replace(/\s/g, '') === k.replace(/\s/g, '')) || (err(`모르는 배지 "${k}". 쓸 수 있는 것: ${BADGES.join(', ')}`), null)).filter(Boolean);
   const withBadge = (o, a) => Object.assign(o, {badges: badgesOf(a), cues: list(a['대본']), ...(a['붙임'] ? {att: a['붙임'].replace(/^@/, '')} : {})});
@@ -215,7 +217,7 @@ export function parse(source, title) {
         const [name, a] = cut(m[1]);
         const kind = a['도식'] ? kindOf(a['도식']) : '핵심';
         if (!kind) err(`모르는 도식 "${a['도식']}". 쓸 수 있는 것: ${Object.keys(KINDS).join(', ')}`);
-        if (doc.cues.some((c) => c.id === name)) err(`대본 "${name}"이(가) 겹칩니다`);
+        if (doc.cues.some((c) => c.id === name)) err(`대본 ${josa(`"${name}"`, '이가')} 겹칩니다`);
         if (/[\\/:*?"<>|]|^\.+$/.test(name)) err(`대본 이름 "${name}"에는 / \\ : * ? " < > | 를 쓰지 않습니다(음성 파일 이름이 됩니다)`);
         if (kind) known(a, ['도식', '제목', '자동', ...KINDS[kind].opts], `대본 "${name}"`);
         cue = {id: name, title: a['제목'] || name, rows: [], line: i, skip: a['자동'] === '안함'};
@@ -287,6 +289,7 @@ export function parse(source, title) {
       if (stack.length) err(`::: ${{att: '붙임', table: '표', fig: '도식'}[top.t] || '묶음'} 안에는 ## 제목을 쓰지 않습니다. 묶음을 :::로 닫았는지 보세요`);
       const [t0, a] = cut(m[2]);
       const t = bareHead(t0);
+      if (t !== t0 && !/^[□○◦■]/.test(t0)) (doc.trimmed ??= []).push(t0);
       known(a, KEYS['항목'], `"${t}"`);
       const chap = full && m[1] === '##';
       if (!full && m[1] === '###') err('1쪽 보고서에는 ### 를 쓰지 않습니다. 장·절로 나누려면 앞머리에 "형식: 풀버전"을 적으세요');
@@ -368,26 +371,37 @@ export function source(rowsOf, first, picks = () => []) {
 }
 export const modelSource = (doc) => source((id) => tablesOf(doc).find((t) => t.id === id)?.rows, tablesOf(doc)[0]?.id, () => doc.decision?.options || []);
 
+// 달력에 있는 날인지. 일은 적지 않아도 된다(2026. 11.)
+const realDay = (s) => {
+  const [y, m, d = 1] = /(\d{4})\.\s*(\d{1,2})(?:\.\s*(\d{1,2}))?/.exec(s).slice(1).filter(Boolean).map(Number);
+  return m >= 1 && m <= 12 && d >= 1 && d <= new Date(y, m, 0).getDate();
+};
+// 고칠 곳을 알릴 때 쓰는 자리 이름
+const spotName = (x) => (x.t === 'table' ? `표 #${x.id}` : x.t === 'fig' ? `도식 #${x.id}` : `"${noTags(x.s || x.title || '').replace(/\*\*/g, '').slice(0, 18)}"`);
+
 // 읽은 원고를 다듬고, 빠진 것·맞지 않는 것을 모두 모은다
 function finish(doc) {
   const bad = (m) => doc.errors.push(m);
+  // 그 배지나 표시만 빼면 나머지는 온전한 잘못. 고칠 모델이 없는 자리(훅)에서는 빼고 만든다(sweep)
+  const soft = (m) => (doc.errors.push(m), (doc.soft ||= new Set()).add(m));
   if (!doc.title) bad('제목(# …)이 없습니다');
   if (!doc.sum && doc.form !== 'full') bad('요약(> …)이 없습니다. 무엇을 정해 달라는 보고인지 한두 문장으로 씁니다');
   if (!doc.meta['부서']) bad('앞머리에 "부서:"가 없습니다');
   if (!/\d{4}\.\s*\d{1,2}/.test(doc.meta['날짜'] || '')) bad('앞머리에 "날짜: 2026. 11. 30." 꼴의 날짜가 없습니다');
+  else if (!realDay(doc.meta['날짜'])) bad(`앞머리의 날짜 "${doc.meta['날짜']}"는 달력에 없는 날입니다`);
   const secs = doc.chapters.flatMap((c) => c.sections);
   if (!secs.length) bad('본문(## …)이 없습니다');
   const items = [...itemsOf(doc), ...attItems(doc)];
   for (const x of items) {
-    if (x.t === 'item' && !x.w) bad(`"${x.s.slice(0, 24)}…" 아래에 서면 문장(= …)이 없습니다`);
+    if (x.t === 'item' && !x.w) soft(`"${x.s.slice(0, 24)}…" 아래에 서면 문장(= …)이 없습니다`);
     if (x.t === 'table') {
       if (x.rows.length < 2) bad(`표 #${x.id}에 내용이 없습니다`);
       x.rows.forEach((r, i) => r.length !== x.rows[0].length && bad(`표 #${x.id}의 ${i + 1}째 줄 칸 수(${r.length})가 머리 칸 수(${x.rows[0].length})와 다릅니다`));
     }
     if (x.why?.length && !x.badges.includes('근거')) x.badges.push('근거');
-    if (x.badges?.includes('근거') && !x.why?.length) bad(`근거 배지에 계산식이나 출처(~ …)가 없습니다: ${(x.s || x.title).slice(0, 24)}`);
+    if (x.badges?.includes('근거') && !x.why?.length) soft(`근거 배지에 계산식이나 출처(~ …)가 없습니다: ${(x.s || x.title).slice(0, 24)}`);
   }
-  if (doc.sum && !doc.sum.w) bad('요약의 서면 문장(= …)이 없습니다');
+  if (doc.sum && !doc.sum.w) soft('요약의 서면 문장(= …)이 없습니다');
   doc.decision ||= {ask: '', options: [], pick: '', cond: '', date: '', who: '', own: false};
   if (!doc.decision.options.length) doc.decision.options = defaultOptions(doc);
   const src = modelSource(doc);
@@ -406,32 +420,55 @@ function finish(doc) {
       if (m.k === '@') {
         const id = cellRef(doc, m.v);
         if (id && hasId(doc, id)) return (m.v = id);
-        bad(`${say}이 가리키는 [@${m.v}]를 보고서에서 찾지 못했습니다`);
+        soft(`${say}이 가리키는 [@${m.v}]를 보고서에서 찾지 못했습니다`);
         return false;
       }
-      if (!own.has(m.v)) bad(`${say}의 장면 표시 [!${m.v}]는 도식 "${c.spec.kind}"에 없습니다. 쓸 수 있는 것: ${[...own].join(', ')}`);
+      if (!own.has(m.v)) soft(`${say}의 장면 표시 [!${m.v}]는 도식 "${c.spec.kind}"에 없습니다. 쓸 수 있는 것: ${[...own].join(', ')}`);
       return own.has(m.v);
     });
     checkSpec(c.spec, c.rows, src, say, bad);
   }
   for (const f of items.filter((x) => x.t === 'fig')) checkSpec(f.spec, f.rows, src, `도식 "${f.title || f.id}"`, bad);
   for (const x of [...doc.chapters, ...secs, ...items]) {
-    for (const c of x.cues || []) if (!names.has(c)) bad(`배지가 부르는 대본 "${c}"이(가) 없습니다`);
+    for (const c of x.cues || []) if (!names.has(c)) soft(`${spotName(x)}의 배지가 부르는 대본 ${josa(`"${c}"`, '이가')} 없습니다`);
     for (const b of x.badges || []) {
-      if (['각안 비교', '설명', '바꿔 보기'].includes(b) && !x.cues.length) bad(`"${b}" 배지에는 보여 줄 설명이 필요합니다. 배지 옆에 대본=이름을 적고, 맨 끝의 ::: 대본 묶음에 "### 이름 {도식=…}"을 쓰세요`);
-      if (b === '바꿔 보기' && !x.cues.some((c) => names.get(c)?.spec['바꿀값'] || names.get(c)?.spec['고르기'])) x.cues.length && bad('"바꿔 보기" 배지의 대본에는 바꿀값이 있는 막대나 고르기가 있는 시간축이 필요합니다. 배지를 빼지 말고 그 조각을 이렇게 쓰세요: {도식=막대 자료=표이름 행=… 강조=1안 한도=… 바꿀값="단가" 기준=100 범위="80~150"}');
-      if (b === '붙임' && !(x.att ? doc.atts.some((a) => a.id === x.att) : doc.atts.length)) bad('붙임 배지가 가리키는 붙임이 없습니다');
+      if (['각안 비교', '설명', '바꿔 보기'].includes(b) && !x.cues.length) soft(`"${b}" 배지에는 보여 줄 설명이 필요합니다. 배지 옆에 대본=이름을 적고, 맨 끝의 ::: 대본 묶음에 "### 이름 {도식=…}"을 쓰세요`);
+      if (b === '바꿔 보기' && !x.cues.some((c) => names.get(c)?.spec['바꿀값'] || names.get(c)?.spec['고르기'])) x.cues.length && soft('"바꿔 보기" 배지의 대본에는 바꿀값이 있는 막대나 고르기가 있는 시간축이 필요합니다. 배지를 빼지 말고 그 조각을 이렇게 쓰세요: {도식=막대 자료=표이름 행=… 강조=1안 한도=… 바꿀값="단가" 기준=100 범위="80~150"}');
+      if (b === '붙임' && !(x.att ? doc.atts.some((a) => a.id === x.att) : doc.atts.length)) soft(`${spotName(x)}의 붙임 배지가 가리키는 붙임이 없습니다. ${x.att ? `붙임=${x.att}을 맞는 이름으로 고치거나 ` : ''}::: 붙임 묶음을 넣거나 배지를 빼세요`);
     }
     if (x.cues?.length && !x.badges.length) x.badges.push('설명');
   }
-  if (!doc.cues.length && !/없음|안\s*함/.test(doc.meta['대본'] || '')) bad('설명 대본(::: 대본)이 없습니다. 배지 설명과 자동 보고에 쓰이니 본보기처럼 맨 끝에 5~7조각을 쓰세요. 사용자가 설명을 빼 달라고 했을 때만 앞머리에 "대본: 없음"을 적습니다');
-  const count = secs.flatMap((s) => [s, ...s.items]).concat(doc.chapters).reduce((a, x) => a + (x.badges?.length || 0), 0);
-  if (doc.form === 'short' && count > MAX_BADGES) bad(`배지는 한 쪽에 ${MAX_BADGES}개까지입니다(지금 ${count}개)`);
+  if (!doc.cues.length && !/없음|안\s*함/.test(doc.meta['대본'] || '')) soft('설명 대본(::: 대본)이 없습니다. 배지 설명과 자동 보고에 쓰이니 본보기처럼 맨 끝에 5~7조각을 쓰세요. 사용자가 설명을 빼 달라고 했을 때만 앞머리에 "대본: 없음"을 적습니다');
+  const pinned = secs.flatMap((s) => [s, ...s.items]).concat(doc.chapters).filter((x) => x.badges?.length);
+  const count = pinned.reduce((a, x) => a + x.badges.length, 0);
+  if (doc.form === 'short' && count > MAX_BADGES) soft(`배지는 한 쪽에 ${MAX_BADGES}개까지입니다. 지금 ${count}개(${pinned.map((x) => `${spotName(x)} ${x.badges.join('·')}`).join(', ')})`);
+}
+// 부를 것이 없는 배지를 빼고, 서면 문장이 없으면 화면 문장을 쓴다
+export function sweep(doc) {
+  const names = new Map(doc.cues.map((c) => [c.id, c]));
+  if (doc.sum) doc.sum.w ||= doc.sum.s;
+  const items = [...itemsOf(doc), ...attItems(doc)];
+  for (const x of [...doc.chapters, ...doc.chapters.flatMap((c) => c.sections), ...items]) {
+    if (x.t === 'item') x.w ||= x.s;
+    if (x.cues) x.cues = x.cues.filter((c) => names.has(c));
+    x.badges = (x.badges || []).filter((b) => {
+      if (b === '근거') return x.why?.length;
+      if (b === '붙임') return x.att ? doc.atts.some((a) => a.id === x.att) : doc.atts.length;
+      if (b === '바꿔 보기') return x.cues?.some((c) => names.get(c).spec['바꿀값'] || names.get(c).spec['고르기']);
+      return !['각안 비교', '설명'].includes(b) || x.cues?.length;
+    });
+    if (x.cues?.length && !x.badges.some((b) => ['각안 비교', '설명', '바꿔 보기'].includes(b))) x.badges.push('설명');
+  }
 }
 export const defaultOptions = (doc) => {
   // "(1안) 이름: 설명"이나 "1안: 이름" 꼴만 고를 안이다. "1안은 …" 같은 문장은 아니다
-  const from = itemsOf(doc).filter((x) => x.t === 'item').map((x) => /^(?:\((제?\s*\d+안|대안\s*\d+)\)|(제?\s*\d+안|대안\s*\d+)\s*(?=[:(]))\s*:?\s*([^:]*)/.exec(x.s.replace(/\*\*/g, ''))).filter(Boolean).map((m) => [(m[1] || m[2]).replace(/\s/g, ''), m[3].trim()]);
-  return [...new Map(from.reverse()).entries()].reverse().map(([k, v]) => `${k} ${v}`.trim());
+  // 한 줄에 두 안이 함께 나오면("(1안) 설비와 (2안) 계약을 비교") 어느 쪽 이름도 아니다
+  const from = itemsOf(doc).filter((x) => x.t === 'item' && (x.s.match(/\((?:제?\s*\d+안|대안\s*\d+)\)/g) || []).length < 2).map((x) => /^(?:\((제?\s*\d+안|대안\s*\d+)\)|(제?\s*\d+안|대안\s*\d+)\s*(?=[:(]))\s*:?\s*([^:]*)/.exec(x.s.replace(/\*\*/g, ''))).filter(Boolean).map((m) => [(m[1] || m[2]).replace(/\s/g, ''), m[3].trim()]);
+  const named = [...new Map(from.reverse()).entries()].reverse().map(([k, v]) => `${k} ${v}`.trim());
+  if (named.length > 1) return named;
+  // 본문에 안이 한 줄씩 있지 않으면 각안 비교 표의 머리칸에서 찾는다
+  const heads = tablesOf(doc).map((t) => (t.rows[0] || []).slice(1).map((c) => noTags(c).replace(/\*\*/g, '').replace(/\([^)]*\)/g, '').trim()).filter((c) => /^제?\s*\d+안(?!팎|쪽)|^대안\s*\d+/.test(c)));
+  return heads.find((h) => h.length > 1) || named;
 };
 const hasId = (doc, id) => {
   if (id === 'title' || (id === 'sum' && doc.sum)) return true;
@@ -515,7 +552,10 @@ function shownBy(spec, rows, title) {
 }
 // 같은 갈래(돈끼리, 분끼리)라서 견줄 수 있는 숫자인가
 const akin = (f, c) => (blank(c) ? c.as || [] : [c]).some((x) => (isMoney(f) ? isMoney(x) || x.u === '원' : !!f.u && f.u === x.u && (f.u !== '개' || f.w === x.w)));
+const HEADS = new Set(['명', '개', '']); // 사람 도식의 수는 세는 말이 달라도(좌석 48석을 48명으로) 같은 수로 본다
 const bareName = (s) => noTags(s).replace(/\*\*/g, '').trim();
+const WEIGH = /보다|에서|대비|비해|비하|견주|안[은이의과와]|현행|지금|기존/;
+const TO = /(?:으로|로)\s*(?:크게|조금|더|다시|오히려)?\s*(늘|증가|오르|올라|상승|높아|커[지져]|많아|줄|감소|내리|내려|하락|낮아|작아|적어)/;
 // 자막이 짚은 칸과 그 말의 숫자, 솟는 막대와 그 말의 숫자가 다른 곳
 function misread(doc, c, src) {
   const out = [];
@@ -525,8 +565,25 @@ function misread(doc, c, src) {
   const look = (target, text, others, what, raw = target.show) => {
     const near = numbers(text).filter((f) => akin(f, target));
     const rest = others.concat(others.filter(blank).map((o) => ({...o, n: Math.abs(o.n - target.n), v: Math.abs(o.v - target.v)})), others.filter((o) => !blank(o)).map((o) => ({...o, n: NaN, v: Math.abs(o.v - target.v)})), limits);
-    if (!near.length || near.some((f) => same(f, target)) || near.every((f) => rest.some((o) => same(f, o)))) return;
+    if (!near.length || near.some((f) => same(f, target))) return;
+    // 다른 안과 견주는 말("1안의 260명보다")이면 그 값을 말해도 된다
+    if (near.every((f) => rest.some((o) => same(f, o))) && (WEIGH.test(text) || !near.every((f) => others.some((o) => same(f, o))))) return;
     out.push({cue: c.id, m: `대본 "${c.id}": ${josa(what, '은는')} ${raw}인데 그 말의 숫자는 ${[...new Set(near.map((f) => f.show))].join(', ')}입니다. 한쪽을 고치거나 다른 자리를 짚으세요`});
+  };
+  // "부담이 1,080백만 원으로 늘지만": 현행(첫 칸)이나 앞에 적은 값에서 정말 그쪽으로 바뀌는지
+  const turn = (target, text, now, nowName) => {
+    const s = noTags(text).replace(/\*\*/g, '');
+    const m = TO.exec(s);
+    if (!m) return;
+    const [from, to] = [numbers(s.slice(0, m.index)).at(-2), numbers(s.slice(0, m.index)).at(-1)];
+    if (!to || !same(to, target)) return;
+    const base = from && /에서/.test(s) && akin(from, target) ? from : now;
+    if (!base) return;
+    const k = (x) => (blank(x) && x.as?.length ? x.n * x.as[0].k : x.v);
+    const [a, b] = [base === from ? from.v : k(base), k(target)];
+    const up = /^(?:늘|증가|오르|올라|상승|높아|커|많아)/.test(m[1]);
+    if (a === b || up === b > a) return;
+    out.push({cue: c.id, m: `대본 "${c.id}": ${base === from ? '' : `${nowName} `}${base.show}에서 ${josa(target.show, '으로로')} ${b > a ? '늘었는데 줄었다고' : '줄었는데 늘었다고'} 말합니다`});
   };
   for (const r of run) {
     if (r.k === '@') {
@@ -535,6 +592,8 @@ function misread(doc, c, src) {
       if (!t || !+m[2] || !+m[3] || !t.rows[m[2]]) continue;
       const own = cellFigures(t, +m[2], +m[3]).filter((x) => !x.soft);
       const row = t.rows[m[2]].flatMap((_, j) => (j === +m[3] ? [] : cellFigures(t, +m[2], j).map((x) => (blank(x) && !x.as ? {...x, as: own[0]?.as} : x))));
+      const now = /현행|현재|기존|지금/.test(t.rows[0][1]) && +m[3] > 1 ? cellFigures(t, +m[2], 1).filter((x) => !x.soft) : [];
+      if (own.length === 1) turn(own[0], r.far, now[0], bareName(t.rows[0][1]));
       if (own.length === 1) look(own[0], r.far, row, `짚은 칸 '${[t.rows[m[2]][0], t.rows[0][m[3]]].map(bareName).join(', ')}'`, bareName(t.rows[m[2]][m[3]]));
     } else if (r.v === '솟음' && c.spec.kind === '막대' && c.spec['강조'] && !c.spec['바꿀값'] && r === run.find((x) => x.v === '솟음')) {
       const d = barData(c.spec, src);
@@ -559,8 +618,12 @@ export function leftovers(doc, was = doc.was) {
     for (const f of cellFigures(t, +m[2], +m[3], old)) {
       // 단위를 모르는 작은 수는 우연히 같은 수가 많다. 다른 칸에도 있는 수는 그 칸의 이야기일 수 있다
       if (f.soft || (blank(f) && !f.as && f.n < 100) || kept.some((x) => same(f, x))) continue;
-      const hit = [...spots.filter(([x]) => [...numbers(x.s), ...numbers(x.w)].some((x2) => same(f, x2))).map((x) => x[1]), ...doc.cues.filter((c) => numbers(c.cap).some((x) => same(f, x))).map((c) => `대본 "${c.id}"`)];
-      if (hit.length) out.push({cell: id, m: `표의 ${josa(bareName(old), '을를')} ${josa(bareName(now) || '빈칸', '으로로')} 고쳤는데 ${hit.slice(0, 3).join(', ')}${hit.length > 3 ? ` 밖 ${hit.length - 3}곳` : ''}에는 옛 숫자가 남아 있습니다`});
+      const say = (where) => `표의 ${josa(bareName(old), '을를')} ${josa(bareName(now) || '빈칸', '으로로')} 고쳤는데 ${where}에는 옛 숫자가 남아 있습니다`;
+      // 옛 숫자가 남은 자리마다 하나씩 알린다. 화면 문장과 서면 문장은 다른 자리다
+      for (const [x, name] of spots) for (const [k, side] of [['s', '화면'], ['w', '서면']]) if (numbers(x[k]).some((n) => same(f, n))) out.push({id: x.id, k, from: id, m: say(`${side} 문장 ${name}`)});
+      for (const c of doc.cues) if (numbers(c.cap).some((n) => same(f, n))) out.push({cue: c.id, from: id, m: say(`대본 "${c.id}"`)});
+      // 지워서 빈 칸은 그 칸도 짚는다. 고친 칸은 숫자가 있으니 옛 숫자가 남은 자리만 짚는다
+      if (!bareName(now) && out.some((x) => x.from === id) && !out.some((x) => x.cell === id)) out.push({cell: id, from: id, m: `표의 ${josa(bareName(old), '을를')} 지워 칸이 비었습니다`});
     }
   }
   return out;
@@ -568,12 +631,14 @@ export function leftovers(doc, was = doc.was) {
 // 저장할 때 남길 옛 값: 아직 맞지 않는 곳이 있는 칸만
 export function pending(doc) {
   if (!doc.was) return null;
-  const cells = new Set(leftovers(doc).map((x) => x.cell));
+  const cells = new Set(leftovers(doc).map((x) => x.from));
   const off = new Set(totals(doc).map((x) => x.table));
   const left = Object.entries(doc.was).filter(([id]) => cells.has(id) || off.has(id.replace(/-\d+-\d+$/, '')));
   return left.length ? Object.fromEntries(left) : null;
 }
 const short = (s) => `${noTags(s).replace(/\*\*/g, '').slice(0, 18)}…`;
+// "식당을 닫지 않고 부담을 줄이는 1안이 타당"의 판단은 안의 이름부터다. 앞말의 '않고'는 판단이 아니다
+const verdictOf = (s) => s.slice(Math.max(0, s.search(/(?<!\d)제?\d{1,2}안(?!팎|쪽)/)));
 export function reconcile(doc) {
   const bad = [];
   let count = 0;
@@ -593,7 +658,7 @@ export function reconcile(doc) {
       if (d.length) bad.push({id: p.id, m: `${label(p)}: 화면과 서면의 숫자가 다릅니다(${[['화면에만', missingIn(a, b)], ['서면에만', missingIn(b, a)]].filter((x) => x[1].length).map((x) => `${x[0]} ${x[1].join(', ')}`).join(' / ')})`});
       const [x, y] = [plans(p.s), plans(p.w)];
       const lost = x.filter((v) => !y.includes(v));
-      if (lost.length) bad.push({id: p.id, m: `${label(p)}: 화면의 ${lost.join(', ')}이 서면 문장에 없습니다`});
+      if (lost.length) bad.push({id: p.id, m: `${label(p)}: 화면의 ${lost.join(', ')}이 서면 문장에 없습니다${y.filter((v) => !x.includes(v)).length ? `(서면에는 ${y.filter((v) => !x.includes(v)).join(', ')})` : ''}`});
       const turn = !d.length && !lost.length && flipped(p.s, p.w);
       if (turn) bad.push({id: p.id, m: `${label(p)}: ${turn}`});
     }
@@ -602,7 +667,7 @@ export function reconcile(doc) {
   }
   // 요약이 권하는 안과 의견이 권하는 안
   // 풀버전에는 요약이 없으니 처음 나온 의견과 견준다
-  const says = texts.filter((x) => x.id !== 'sum' && /^\**\(의견\)|타당|건의|권고/.test(x.s) && !/않|부적|어렵|곤란|제외/.test(x.s) && plans(x.s).length === 1);
+  const says = texts.filter((x) => x.id !== 'sum' && /^\**\(의견\)|타당|건의|권고/.test(x.s) && !/않|부적|어렵|곤란|제외/.test(verdictOf(x.s)) && plans(x.s).length === 1);
   const first = doc.sum || says[0];
   const want = first ? plans(`${first.s} ${first.w}`) : [];
   if (want.length === 1) for (const x of says) {
@@ -640,13 +705,14 @@ export function reconcile(doc) {
     const r = checkSum(s);
     if (!r) continue;
     count++;
-    if (!r.ok) bad.push({id: p.id, m: `계산이 맞지 않습니다: ${s.replace(/\*\*/g, '')} (계산하면 ${readable(r.want, r.step)})`});
+    if (!r.ok) bad.push({id: p.id, m: `계산이 맞지 않습니다: ${s.replace(/\*\*/g, '')} (계산하면 ${r.u === '%' ? `${readable(r.want * 100, r.step * 100)}%` : readable(r.want, r.step)})`});
   }
   for (const p of inAtt) {
     if (!/[×÷*/+]/.test(p.s) || !p.s.includes('=')) continue;
     const answer = numbers(p.s.slice(p.s.lastIndexOf('=') + 1).split(/[(（<>≤≥]/)[0]).slice(-1);
-    const miss = missingIn(answer, body.concat(attTables));
-    if (miss.length) bad.push({id: p.id, m: `붙임의 계산 결과 ${josa(miss.join(', '), '이가')} 본문과 붙임 표에 없습니다`});
+    const next = inAtt.filter((x) => x !== p && x.s.includes('=')).flatMap((x) => numbers(x.s.slice(0, x.s.lastIndexOf('=')))); // 다음 식이 받아 쓰는 중간 셈
+    const miss = missingIn(answer, body.concat(attTables, next));
+    if (miss.length) bad.push({id: p.id, m: `붙임의 계산 결과 ${josa(miss.join(', '), '이가')} 본문과 붙임 표에 없습니다. 본문에도 적거나 이 줄을 빼세요`});
   }
   const spoken = body.concat(inAtt.flatMap((p) => figures(p.s)), figures(doc.meta['날짜'] || ''));
   for (const c of doc.cues) {
@@ -665,18 +731,20 @@ export function reconcile(doc) {
     if (loose.length) bad.push({cue: c.id, m: `대본 "${c.id}"의 숫자 ${josa(loose.join(', '), '은는')} 붙임 표에만 있습니다. 맞는 숫자면 본문에도 적거나 그 칸을 [@표-행-열]로 짚으세요`});
     bad.push(...misread(doc, c, src));
     if (!c.auto) {
-      const lost = missingIn(f, figures(digitsOf(c.say)));
-      if (lost.length) bad.push({cue: c.id, m: `대본 "${c.id}"의 읽는 글에 ${josa(lost.join(', '), '이가')} 없습니다`});
+      const read = figures(digitsOf(c.say));
+      const lost = missingIn(f, read);
+      const other = missingIn(read, f);
+      if (lost.length) bad.push({cue: c.id, m: `대본 "${c.id}"의 읽는 글에 ${josa(lost.join(', '), '이가')} 없습니다${other.length ? `(읽는 글에는 ${other.join(', ')})` : ''}`});
     }
     for (const [k, l] of shownBy(c.spec, c.rows, c.title === c.id ? '' : c.title)) {
-      const none = missingIn(l, folk(all));
+      const none = missingIn(l, folk(all)).filter((s) => !(/^(?:전체|남음)$/.test(k) && all.some((y) => HEADS.has(y.u) && l.some((x) => x.show === s && HEADS.has(x.u) && x.v === y.v))));
       if (none.length) bad.push({cue: c.id, m: `대본 "${c.id}"의 ${k} ${josa(none.join(', '), '이가')} 보고서에 없습니다. 본문에도 그 숫자를 적으세요`});
     }
     if (c.spec['바꿀값'] && Number.isFinite(c.spec.edge) && c.spec.edge > 0) {
       const u = c.spec['바꿀단위'] || '%';
       const [k] = unitsOf(u);
       const said = k ? f.filter((x) => akin(x, k)).map((x) => ({v: x.v / k.k, step: x.step / k.k, show: x.show})) : [...c.cap.matchAll(new RegExp(`(\\d[\\d,]*(?:\\.\\d+)?)\\s*${u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'g'))].map((m) => ({v: Number(m[1].replace(/,/g, '')), step: 10 ** -(m[1].split('.')[1] || '').length, show: m[0]}));
-      if (said.length && !said.some((x) => close(c.spec.edge, x.v, x.step))) bad.push({cue: c.id, m: `대본 "${c.id}": 계산하면 ${c.spec['바꿀값']} ${Math.round(c.spec.edge * 10) / 10}${u}에서 결론이 바뀌는데 자막에는 ${said.map((x) => x.show).join(', ')}로 적혀 있습니다`});
+      if (said.length && !said.some((x) => close(c.spec.edge, x.v, x.step))) bad.push({cue: c.id, m: `대본 "${c.id}": 계산하면 ${c.spec['바꿀값']} ${(Math.round(c.spec.edge * 10) / 10).toLocaleString('ko-KR')}${u}에서 결론이 바뀌는데 자막에는 ${josa(said.map((x) => x.show).join(', '), '으로로')} 적혀 있습니다`});
     }
   }
   bad.push(...leftovers(doc));
@@ -693,6 +761,7 @@ const readable = (v, step) => (step >= 1e6 ? `약 ${(Math.round(v / 1e7) / 10).t
 // 만들어지기는 하지만 결정을 받기에 모자란 곳. 만들 때 "권함"으로 알린다
 export function advise(doc) {
   const out = [];
+  if (doc.trimmed?.length) out.push(`절 제목의 번호는 저절로 붙어서 뗐습니다: ${doc.trimmed.map((x) => `"${x}"`).join(', ')}. 원고에서도 번호를 지우세요`);
   const items = itemsOf(doc);
   const all = [...doc.chapters, ...doc.chapters.flatMap((c) => c.sections), ...items];
   const names = (a) => a.map((c) => `"${c.id}"`).join(', ');
@@ -719,6 +788,13 @@ export function advise(doc) {
   const said = items.filter((x) => x.t === 'item').map((x) => x.s).join(' ');
   if (!/약점|단점|위험|한계|우려/.test(said) || !/대비|보완|대응|조건/.test(said)) out.push('고른 안의 약점과 대비가 보이지 않습니다. 검토의견에 "(약점) …"과 "(대비) …"를 적으세요');
   if (doc.form === 'full' && !items.some((x) => x.t === 'fig')) out.push('풀버전 본문에 그림이 없습니다. 추진일정은 ::: 도식 {종류=흐름}, 규정 개정은 구분·현행·개정안 표와 {도식=바뀐것 자료=표이름}으로 보여 주세요');
+  // 읽는 글은 자막에 있는 숫자가 다 있어야 만들어진다(reconcile). 거꾸로 소리에만 있는 숫자는, 말을 숫자로 되돌릴 때 잘못 읽을 수 있어 알리기만 한다
+  for (const c of doc.cues) {
+    const more = c.auto ? [] : missingIn(figures(digitsOf(c.say)).filter((x) => !x.soft && (x.u || x.big)), figures(c.cap));
+    if (more.length) out.push(`설명 "${c.id}"의 읽는 글에 자막에 없는 숫자가 있습니다: ${more.join(', ')}. 소리로만 들리는 숫자가 없게 자막과 맞추세요`);
+  }
+  const clipped = [doc.sum?.w, ...items.concat(attItems(doc)).map((x) => x.w)].map((w) => noTags(w || '').replace(/\*\*/g, '').trim()).filter((w) => w && !/[다까요오][.?!]?["”'’)\]]*$/.test(w));
+  if (clipped.length) out.push(`서면 문장이 "~다."로 끝나지 않습니다: "${clipped[0].slice(0, 24)}…"${clipped.length > 1 ? ` 외 ${clipped.length - 1}곳` : ''}. 서면형은 끝까지 갖춘 문장으로 씁니다`);
   if (doc.decision.options.some((o) => /또는|혹은|\s\/\s/.test(o))) out.push('결정 묶음의 안은 한 줄에 하나씩 적으세요');
   return out;
 }

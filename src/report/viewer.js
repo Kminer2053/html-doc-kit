@@ -12,7 +12,16 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
 (() => {
   const kit = window.dkKit;
   const dataEl = document.getElementById('dk-report-data');
-  if (!kit || !dataEl) return;
+  if (!kit) return;
+  let data = null;
+  try {
+    data = JSON.parse(dataEl.textContent);
+  } catch {}
+  if (!data) {
+    // 자료가 없거나 깨진 보고서. 글은 보통 문서로 보이지만, 무엇이 안 되는지 말한다
+    if (document.querySelector('.dk-page[data-dk-view]')) kit.askModal('이 보고서는 설명 자료가 없거나 깨져 글만 보입니다. 배지, 설명 화면, 결정 기록, 한글 파일은 쓸 수 없습니다. 원고가 있으면 다시 만들어 주세요.', [['ok', '확인']]);
+    return;
+  }
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -22,7 +31,6 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   const vp = $('#dk-viewport');
   const main = $('#dk-document');
   const bar = $('.dk-controls');
-  const data = JSON.parse(dataEl.textContent);
   const model = modelOf(data);
   const badges = data.badges;
   const calm = matchMedia('(prefers-reduced-motion:reduce)');
@@ -261,7 +269,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
       else lost(rec.turn);
     } else if (m === 'pc') {
       const v = voices();
-      if (!v.length) return;
+      if (!v.length) return deaf();
       // 이어 들을 때는 멈춘 자리의 낱말부터 읽는다
       let from = 0;
       while (from < c.say.length && clock(c, from) < P.t - 0.05) from++;
@@ -289,6 +297,25 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
       speechSynthesis.speak(u);
     }
   }
+  // 쓸 수 있는 한국어 목소리가 없으면 자막으로 가면서 까닭을 한 번 알린다. 목록이 늦게 오는 브라우저가 있어 잠깐 기다렸다가 판단한다
+  let told = false;
+  function deaf() {
+    if (told) return;
+    told = true;
+    setTimeout(() => {
+      if (voices().length) return;
+      sound.deaf = true;
+      voiceName();
+      toast(`이 ${HERE}에 쓸 수 있는 한국어 목소리가 없어 자막으로 보여 드립니다.${(window.speechSynthesis?.getVoices() || []).some((x) => /^ko/i.test(x.lang)) ? ' 인터넷 목소리는 보고 내용이 밖으로 나가 쓰지 않습니다.' : ''}`, 7000);
+    }, 1200);
+  }
+  // 늦게 온 목소리로 지금 자리부터 읽는다
+  window.speechSynthesis?.addEventListener?.('voiceschanged', () => {
+    if (!voices().length) return;
+    sound.deaf = false;
+    voiceName();
+    if (P.on && !P.utt && P.t < cue().dur - 1 && how() === 'pc') sing();
+  });
   let raf = 0;
   let prev = 0;
   let tick = 0;
@@ -399,9 +426,9 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
       nth: (n, i = 0) => c.marks.filter((m) => m.k + m.v === n)[i]?.t,
       gap: (a, b, d) => (at(a) !== undefined && at(b) - at(a) > 0.3 ? clamp(at(b) - at(a), 0.5, 6) : d),
       p(name, dur = 0.8, where = 0) {
-        if (end) return 1;
+        if (end || calm.matches) return 1; // 움직임 줄이기를 켠 기기에서는 처음부터 끝 모습을 보인다
         const from = typeof name === 'number' ? name : at(name) ?? where * c.dur;
-        return clamp((t - from) / (calm.matches ? 0.01 : Math.min(dur, Math.max(0.15, c.dur + TAIL * 0.8 - from))));
+        return clamp((t - from) / Math.min(dur, Math.max(0.15, c.dur + TAIL * 0.8 - from)));
       },
     };
   }
@@ -816,7 +843,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     const W = root.clientWidth;
     // 눕힌 휴대폰이나 크게 확대한 노트북처럼 낮고 넓은 화면이면 설명을 옆에 둔다. 위에 두면 보고서가 설 자리가 없다
     small = W < 1000;
-    stack = small && !(W >= 640 && innerHeight < W * 0.68);
+    stack = small && !(W >= 540 && innerHeight < W * 0.68);
     body.classList.toggle('r-stack', stack);
     body.classList.toggle('r-mini', small);
     if (!bar.classList.contains('r-open')) root.style.setProperty('--r-bar', `${bar.offsetHeight}px`);
@@ -850,14 +877,41 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   });
   new ResizeObserver(() => P.on || draw()).observe(film);
   new ResizeObserver(() => `${bar.offsetHeight}px` !== root.style.getPropertyValue('--r-bar') && !bar.classList.contains('r-open') && layout()).observe(bar);
+  // 화면형과 서면형은 쪽이 다르게 나뉜다. 지금 보이는 첫 항목을 다른 모습에서 찾아 같은 자리로 간다
+  let left0 = null; // 되돌아올 때 쓸, 떠난 자리
+  const sortOf = (p) => ['r-cover', 'r-tocp', 'r-attp'].find((c) => $(`.${c}`, p)) || 'body';
   function setView(v) {
     const now = kit.state();
     if (now.view === v) return;
-    const pos = now.shown.indexOf(now.index);
-    const list = kit.pages.map((p, i) => i).filter((i) => kit.pages[i].dataset.dkView === v);
-    const isAtt = !!$('.r-attp', kit.pages[now.index]);
-    const at = isAtt ? list.find((i) => $('.r-attp', kit.pages[i])) : list[Math.min(pos, list.length - 1)];
-    kit.go(at ?? list[0]);
+    const was = {v: now.view, i: now.index, top: vp.scrollTop};
+    if (left0 && left0.v === v && left0.at === now.index && Math.abs(left0.atTop - vp.scrollTop) < 3) {
+      kit.go(left0.i);
+      vp.scrollTop = left0.top;
+    } else {
+      const sort = sortOf(kit.pages[now.index]);
+      const list = kit.pages.map((p, i) => i).filter((i) => kit.pages[i].dataset.dkView === v);
+      const pool = list.filter((i) => sortOf(kit.pages[i]) === sort);
+      const spots = (p) => $$('[data-p]', p).filter((e) => !e.closest('.r-toc,thead'));
+      const find = (e) => {
+        for (const q of [`[data-p="${CSS.escape(e.dataset.p)}"][data-k="${CSS.escape(e.dataset.k || '')}"]`, `[data-p="${CSS.escape(e.dataset.p)}"]`]) for (const i of pool) {
+          const to = $$(q, kit.pages[i]).find((x) => !x.closest('.r-toc,thead'));
+          if (to) return [i, to];
+        }
+      };
+      const edge = vp.getBoundingClientRect().top + 8;
+      const here = spots(kit.pages[now.index]);
+      const seen = here.filter((e) => e.getBoundingClientRect().bottom > edge);
+      let hit = null;
+      for (const e of [...seen, ...here.reverse()]) if ((hit = find(e))) break;
+      // 붙임 목록만 남은 쪽처럼 짝이 없으면 앞쪽의 마지막 항목을 따라간다
+      for (let i = now.index - 1; !hit && kit.pages[i]?.dataset.dkView === now.view && sortOf(kit.pages[i]) === sort; i--) for (const e of spots(kit.pages[i]).reverse()) if ((hit = find(e))) break;
+      kit.go(hit?.[0] ?? pool[0] ?? list[0]);
+      if (hit && was.top > 4) {
+        const [r, box] = [hit[1].getBoundingClientRect(), vp.getBoundingClientRect()];
+        if (r.top < box.top || r.bottom > box.bottom - 40) vp.scrollTop += r.top - box.top - 90;
+      }
+    }
+    left0 = {...was, at: kit.state().index, atTop: vp.scrollTop};
   }
   kit.ext.viewChanged = (v) => {
     close();
@@ -891,7 +945,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
 
   // ── 목소리 ──
   function voiceName() {
-    $('#r-vn').textContent = sound.mode === 'rec' ? recName() : sound.mode === 'pc' ? HERE : '없음';
+    $('#r-vn').textContent = sound.mode === 'rec' ? recName() : sound.mode === 'pc' && !sound.deaf ? HERE : '없음';
     const total = model.cues.filter((c) => !c.skip).reduce((a, c) => a + c.dur + TAIL, 0);
     $('#r-len').textContent = `${Math.max(1, Math.round(total / 60))}분`;
   }
@@ -961,16 +1015,21 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   });
   window.speechSynthesis?.addEventListener?.('voiceschanged', () => pop && pop[1] === voiceBox && paintVoices());
   const BIG = 6 * 1024 * 1024;
-  const unsaved = new Set(); // 넣고 아직 저장하지 않은 음성. 커서 임시 저장에는 담지 못한다
+  const unsaved = new Set(); // 이번에 넣은 음성. 커서 임시 저장에는 담지 못한다
+  // 되살릴 때 파일에 든 음성이 그때 넣은 것인지 견줄 표시. 저장했으면 같고, 저장하지 않았으면 없거나 예전 음성이다
+  const voiceMark = (id) => {
+    const t = audioEl(id)?.textContent.trim() || '';
+    return `${t.length}:${t.slice(-48)}`;
+  };
   async function putAudio(c, file, name = '직접 녹음') {
-    if (file.size > BIG) throw new Error(`${file.name}이 6MB를 넘습니다. m4a나 mp3로 바꿔 넣어 주세요`);
+    if (file.size > BIG) throw new Error(`${file.name} 파일이 6MB를 넘습니다. m4a나 mp3로 바꿔 넣어 주세요`);
     const raw = new Uint8Array(await file.arrayBuffer());
     const ac = new AudioContext();
     let pcm;
     try {
       pcm = await ac.decodeAudioData(raw.slice().buffer);
     } catch {
-      throw new Error(`${file.name}을 읽지 못했습니다. m4a, mp3, wav 파일인지 확인해 주세요`);
+      throw new Error(`${file.name} 파일을 읽지 못했습니다. m4a, mp3, wav 파일인지 확인해 주세요`);
     } finally {
       ac.close();
     }
@@ -1005,6 +1064,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     pause();
     let n = 0;
     const lost = [];
+    const bad = [];
     for (const f of files) {
       const c = putTo ? cueOf(putTo) : cueFor(f.name);
       if (!c) {
@@ -1015,14 +1075,16 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
         await putAudio(c, f);
         n++;
       } catch (e) {
-        toast(e.message, 7000);
+        bad.push(e.message);
       }
     }
+    const why = [...bad, lost.length && n + bad.length ? `이름이 맞지 않아 넣지 못한 파일: ${lost.join(', ')}` : ''].filter(Boolean).join('. ');
     if (n) {
       sound.mode = 'rec';
       kit.touch(dataEl);
-      toast(`설명 ${n}개에 음성을 넣었습니다.${lost.length ? ` 이름이 맞지 않아 넣지 못한 파일: ${lost.join(', ')}` : ' 저장하면 파일에 담깁니다.'}`, 6000);
-    } else if (lost.length) toast(`설명 이름과 같은 파일이 없습니다. 이름은 ${model.cues.map((c) => c.id).join(', ')} 입니다.`, 8000);
+      toast(`설명 ${n}개에 음성을 넣었습니다. ${why || '저장하면 파일에 담깁니다.'}`, why ? 9000 : 6000);
+    } else if (why) toast(why, 9000);
+    else if (lost.length) toast(`설명 이름과 같은 파일이 없습니다. 이름은 ${model.cues.map((c) => c.id).join(', ')} 입니다.`, 8000);
     if (pop && pop[1] === voiceBox) paintVoices();
     else voiceName();
   });
@@ -1083,7 +1145,17 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   const cellAt = (id) => $(`[data-dk-text][data-c="${CSS.escape(id)}"]`, main);
   const textAt = (id, k) => $(`[data-dk-text][data-p="${CSS.escape(id)}"][data-k="${CSS.escape(k)}"]`, main);
   let off = [];
-  const spotOf = (o) => (o.cell ? `[data-dk-text][data-c="${CSS.escape(o.cell)}"]` : o.id ? `[data-dk-text][data-p="${CSS.escape(o.id)}"]` : 'no-spot');
+  const spotOf = (o) => (o.k ? `[data-dk-text][data-p="${CSS.escape(o.id)}"][data-k=${o.k}]` : o.cell ? `[data-dk-text][data-c="${CSS.escape(o.cell)}"]` : o.id ? `[data-dk-text][data-p="${CSS.escape(o.id)}"]` : 'no-spot');
+  // 어긋난 까닭이 여럿이어도 고칠 자리는 하나다. 자리마다 한 번만 센다
+  function spotsOff(bad) {
+    const out = new Map();
+    for (const o of [...bad.filter((x) => x.from), ...bad.filter((x) => !x.from)]) {
+      if (o.id && !o.k && !o.cell && !o.cue && (out.has(`${o.id}|s`) || out.has(`${o.id}|w`))) continue;
+      const key = o.cue ? `cue|${o.cue}` : o.cell ? `cell|${o.cell}` : o.id ? `${o.id}|${o.k || ''}` : o.m;
+      if (!out.has(key)) out.set(key, o);
+    }
+    return [...out.values()];
+  }
   function pull() {
     const signedAs = decisionText(model.decision);
     overlay(model, (id, k) => {
@@ -1096,7 +1168,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     model.cues.forEach((c) => c.spec['바꿀값'] && (c.spec.edge = knobOf(c.spec, {...src, st: {}})?.edge() ?? NaN));
     if (decisionText(model.decision) !== signedAs) signed(); // 안의 이름을 고치면 결정 기록의 이름도 따라간다
     try {
-      off = reconcile(model).bad;
+      off = spotsOff(reconcile(model).bad);
     } catch (e) {
       console.error(e);
       off = [{m: '숫자를 맞춰 보지 못했습니다. 방금 고친 표를 확인해 주세요'}];
@@ -1292,7 +1364,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     [$('#dk-viewport', copy), $('#dk-workspace', copy), copy].forEach((e) => e.removeAttribute('style'));
   };
   kit.ext.text = () => json();
-  kit.ext.draft = () => ({cues: model.cues.map((c) => ({id: c.id, capRaw: c.capRaw, sayRaw: c.sayRaw})), decision: model.decision, was: model.was, recs: [...unsaved]});
+  kit.ext.draft = () => ({cues: model.cues.map((c) => ({id: c.id, capRaw: c.capRaw, sayRaw: c.sayRaw})), decision: model.decision, was: model.was, recs: [...unsaved].map((id) => [id, voiceMark(id)])});
   kit.ext.restore = (more) => {
     if (!more) return;
     (more.cues || []).forEach((d) => {
@@ -1305,14 +1377,15 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     });
     if (more.decision) Object.assign(model.decision, more.decision);
     if (more.was) model.was = more.was;
-    const gone = (more.recs || []).filter((id) => !audioEl(id));
-    if (gone.length) toast(`넣었던 음성 ${gone.length}개(${gone.join(', ')})는 임시 저장에 담기지 않습니다. 파일을 다시 넣어 주세요.`, 9000);
+    const gone = (more.recs || []).filter(([id, mark]) => voiceMark(id) !== mark).map(([id]) => id);
+    if (gone.length) toast(`넣었던 음성 ${gone.length}개(${gone.join(', ')})는 임시 저장에 담기지 않습니다.${gone.some((id) => audioEl(id)) ? ' 지금은 바꾸기 전 음성이 나옵니다.' : ''} 파일을 다시 넣어 주세요.`, 9000);
     pull();
     redraw();
     signed();
     voiceName();
   };
-  kit.ext.suffix = () => (view() === 'paper' ? '(서면)' : '');
+  // PDF 이름도 한글 파일처럼 보고서 제목으로 짓는다
+  kit.ext.printName = () => fileName(view() === 'paper' ? '(서면)' : '');
   kit.ext.status = () => {
     body.classList.toggle('r-dirty', kit.state().dirty);
     return over.length ? `⚠ 인쇄하면 ${over.map((o) => (kit.pages[o.i].dataset.dkView === 'paper' ? '서면 ' : '') + (kit.pages.filter((p) => p.dataset.dkView === kit.pages[o.i].dataset.dkView).indexOf(kit.pages[o.i]) + 1)).join('·')}쪽이 한 장을 ${Math.max(...over.map((o) => o.px))}px 넘음` : '';
@@ -1362,7 +1435,8 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   async function hwpx(v = view()) {
     if (!maker) {
       const zip = new Blob([bytes($('#dk-report-hwpx').textContent)]).stream().pipeThrough(new DecompressionStream('gzip'));
-      (0, eval)(await new Response(zip).text());
+      // 항목의 이름표(id)가 process, module 같으면 브라우저가 그 칸을 전역 이름으로 만들어, 노드인지 살피는 코드가 헷갈려 멈춘다. 그 이름들을 가리고 돌린다
+      new Function('process', 'Buffer', 'module', 'exports', 'require', 'define', 'global', await new Response(zip).text())();
       maker = globalThis.DocKitHwpx;
     }
     pull();
@@ -1381,7 +1455,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     const css = getComputedStyle($(`.dk-page[data-dk-view=${v}] .r-doc`, main));
     const vars = Object.fromEntries(Object.keys(valuesOf(v === 'paper')).map((k) => [k, parseFloat(css.getPropertyValue(`--${k}`))]).filter(([, n]) => n >= 0));
     const cols = Object.fromEntries($$(`.dk-page[data-dk-view=${v}] table[data-t]`, main).map((t) => [t.dataset.t, [...t.querySelectorAll('col')].map((c) => parseFloat(c.style.width))]));
-    return maker.make(snapshot(), v, pics, {starts, vars, cols});
+    return maker.make(snapshot(), v, pics, {starts, vars, cols, deep: v !== 'paper' || !!$('.dk-page[data-dk-view=paper] .r-t2', main)});
   }
   expBox.addEventListener('click', async (e) => {
     const x = e.target.closest('button')?.dataset.x;

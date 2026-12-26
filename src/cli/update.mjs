@@ -5,6 +5,7 @@ import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import {guardTemp} from './browser.mjs';
 import {newerThan} from './check.mjs';
 import {VERSION} from './core.mjs';
 import {binPath, hookNode, installedAgents, skillDirs} from './install.mjs';
@@ -67,8 +68,7 @@ function findSkill(dir, depth = 0) {
 }
 
 // 결과 status: skipped(확인 안 함) · latest(최신) · offline(확인 실패) · updated · failed(새 버전이 있으나 설치 실패)
-export async function selfUpdate({force = false} = {}) {
-  const h = home();
+export async function selfUpdate({force = false, home: h = home()} = {}) {
   if (!force && (process.env.DOC_KIT_NO_UPDATE || !isInstalledCopy(process.argv[1], h))) return {status: 'skipped'};
   const st = readState(h);
   if (!force && st.checkedAt && Date.now() - st.checkedAt >= 0 && Date.now() - st.checkedAt < CHECK_EVERY_MS) return {status: 'skipped'};
@@ -85,10 +85,13 @@ export async function selfUpdate({force = false} = {}) {
   const agents = installedAgents(h);
   if (!agents.length) return {status: 'failed', latest, reason: '훅이 설치된 에이전트가 없어 install을 다시 실행해야 합니다'};
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dk-update-'));
+  const drop = guardTemp(tmp);
   try {
     const asset = (rel.assets || []).find((a) => a?.name === ASSET && a.browser_download_url);
     const url = asset ? asset.browser_download_url : `${api()}/repos/${REPO}/tarball/${encodeURIComponent(tag)}`;
-    const buf = Buffer.from(await (await get(url, 120000, 'application/octet-stream')).arrayBuffer());
+    const res = await get(url, 120000, 'application/octet-stream');
+    if (Number(res.headers.get('content-length')) > MAX_BYTES) throw new Error('받을 파일이 너무 큽니다');
+    const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length > MAX_BYTES) throw new Error('받은 파일이 너무 큽니다');
     const file = path.join(tmp, 'kit.tar.gz');
     fs.writeFileSync(file, buf);
@@ -109,6 +112,6 @@ export async function selfUpdate({force = false} = {}) {
   } catch (e) {
     return {status: 'failed', latest, reason: e.name === 'TimeoutError' ? '시간 초과' : e.message};
   } finally {
-    fs.rmSync(tmp, {recursive: true, force: true});
+    drop();
   }
 }

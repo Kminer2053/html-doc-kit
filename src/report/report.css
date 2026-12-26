@@ -32,7 +32,7 @@
 .r-bd+.r-bd{margin-left:70px}.r-h2 .r-bd,.r-band .r-bd,.r-un .r-bd{margin-right:0}.r-h2 .r-bd+.r-bd,.r-band .r-bd+.r-bd{margin-left:7px}
 .r-un .r-bd{margin-left:0;vertical-align:0}
 .r-doc .r-un{display:flex;justify-content:flex-start;align-items:center;gap:8px;font-size:var(--un);margin:var(--gt) 0 4px;color:#333;min-height:24px;line-height:1.5}.r-un>span:last-child{margin-left:auto}
-.r-un b{color:#111}
+.r-un b{color:#111}.r-doc .r-tb.r-cut{margin-bottom:0}.r-doc .r-un.r-more{height:0;min-height:0;margin:0;position:relative}.r-doc .r-more>span{position:absolute;right:0;bottom:4px}
 .r-doc .r-tb{width:100%;border-collapse:collapse;table-layout:fixed;font-size:var(--tb);border-top:2px solid #000;border-bottom:2px solid #000;text-align:center;line-height:var(--lt);margin-bottom:var(--gb)}
 .r-doc .r-tb th,.r-doc .r-tb td{padding:var(--cell) 6px;border:0;border-bottom:1px solid #777;font-weight:400;text-align:center;vertical-align:middle;background:none;color:inherit}
 .r-doc .r-tb .r-l{text-align:left}
@@ -40,7 +40,7 @@
 .r-doc .r-fig{margin-bottom:var(--gb)}
 .r-pic{height:calc(var(--fig)*var(--k,1))}.r-pic svg{width:100%;height:100%;display:block}
 .r-doc .r-app{font-size:var(--ap);margin-top:var(--gs);line-height:1.5}.r-app+.r-app{margin-top:0}.r-app b{margin-right:8px}.r-in{display:inline-block;width:3.1em}
-.r-ah{display:flex;border:1.5px solid var(--navy);font-size:20px;font-weight:700;margin-bottom:14px;line-height:1.45}.r-ah b{background:var(--navy);color:#fff;padding:7px 18px;white-space:nowrap}.r-ah span{padding:7px 16px}
+.r-ah{display:flex;border:1.5px solid var(--navy);font-size:20px;font-weight:700;margin-bottom:14px;line-height:1.45}.r-ah>b{background:var(--navy);color:#fff;padding:7px 18px;white-space:nowrap}.r-ah>span{padding:7px 16px}
 .r-dec{display:flex;align-items:baseline;gap:12px;border:1.5px solid #0B6A51;border-radius:4px;padding:7px 12px;margin-top:10px;font-size:var(--o);line-height:1.5}
 .r-dec b{color:#0B6A51;white-space:nowrap}.r-dec span{flex:1}.r-dec em{font-style:normal;white-space:nowrap;font-size:.9em}
 /* 풀버전의 표지와 목차 */
@@ -181,7 +181,7 @@ body.dk-editing .r-bd{opacity:.85}
 .r-mini .dk-controls>*{order:6}.r-mini .dk-controls .r-sp{display:none}
 .r-mini .dk-ui.dk-controls button,.r-mini .dk-ui.dk-controls select{min-height:40px;padding:6px 11px;font-size:14.5px;touch-action:manipulation}
 .r-mini #r-auto{order:0}.r-mini .r-tog,.r-mini #r-match{order:1}.r-mini #dk-position{order:2;margin-left:auto;min-width:40px}.r-mini #r-more{order:3}
-.r-size{display:flex;align-items:center;gap:10px;font-size:14px;color:#33414F}.r-size .r-rail.r-rail.r-rail{flex:1;height:36px;min-width:80px}.r-size .r-rail input{height:36px}.r-mini .dk-ui.dk-controls #r-fit{min-height:34px;min-width:56px;padding:4px 6px}
+.r-size{display:flex;align-items:center;gap:10px;font-size:14px;color:#33414F}.r-size .r-rail.r-rail.r-rail{flex:1;height:40px;min-width:80px}.r-size .r-rail input{height:40px}.r-mini .dk-ui.dk-controls #r-fit{min-height:40px;min-width:56px;padding:4px 6px}
 .r-mini .r-size{order:2;flex:0 1 250px;margin-left:10px}.r-mini.r-stack .r-size{order:4;flex:1 0 100%;margin:0;padding:0 4px}
 /* 설명을 보는 동안에는 보고서 자리를 넓히려고 조절바를 '더 보기' 안에 둔다 */
 .r-stack:has(.r-side:not([hidden])) .dk-controls:not(.r-open) .r-size{display:none}
@@ -193,6 +193,7 @@ body.dk-editing .r-bd{opacity:.85}
 .r-mini .r-open #dk-picker{flex:1 1 50%;max-width:none}.r-mini .r-open #dk-status{flex:1 1 100%;max-width:none;white-space:normal}
 /* 좁은 휴대폰에서는 자동 보고 시간을 뺀다 */
 @media (max-width:519px){.r-mini #r-len{display:none}}
+@media (max-width:639px){.r-mini .r-size{order:4;flex:1 0 100%;margin:0;padding:0 4px}.r-mini:not(.r-stack) .dk-controls:not(.r-open) .r-size,.r-mini:not(.r-stack) .r-tm{display:none}}
 @media (max-width:359px){.r-mini .dk-controls{gap:4px!important;padding:5px 5px!important}.r-mini .dk-ui.dk-controls button{padding:6px 7px;font-size:13px}.r-mini .dk-ui.r-side .r-ctl button{padding:6px 7px}}
 /* A4를 화면 폭에 맞춰 작게 볼 때는 배지만 조금 키우고 누르는 자리를 넓힌다. 줄바꿈은 바꾸지 않는다 */
 @media screen{
@@ -207,14 +208,16 @@ body.r-stack #dk-viewport{width:100%;min-height:0}}
 .r-stack .r-side{order:-1;width:100%!important;max-height:66%;padding:6px 8px 8px;gap:6px;background:#E4E8EC;box-shadow:0 3px 12px #0003;z-index:7;transform:translateY(-24px);transition:opacity .25s,transform .3s;overflow-y:auto;overscroll-behavior:contain}
 .r-stack .r-side.r-in1{transform:none}
 .r-stack .r-side>*{flex:none}
+/* 자리가 모자라면 말이 아니라 그림이 줄어든다. 작은 휴대폰에서 자막이 단추 밑에 숨지 않게 */
+.r-stack .r-side>.r-film{flex:0 1 auto;min-height:90px}
 .r-mini .r-knob .r-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:2px 12px}.r-mini .r-knob .r-chips button{flex:none}
 .r-stack .r-side>.r-film{height:clamp(150px,min(62vw,34vh),420px)}.r-stack .r-side:has(.r-knob:not([hidden]))>.r-film{height:clamp(110px,min(52vw,22vh),360px)}
 .r-stack .r-side>.r-film.r-sheet{height:auto;flex:0 1 auto;min-height:120px;padding:14px 16px}
 .r-stack .r-hd{font-size:16px;line-height:1.3;min-height:34px;gap:8px}.r-stack .r-cap{font-size:15.5px;line-height:1.45;padding:7px 12px;min-height:58px}
 .r-stack .r-ctl{padding:5px 8px;gap:6px;position:sticky;bottom:-2px;z-index:1}.r-stack .r-tm{display:none}
 .r-stack .r-side:has(.r-kn){max-height:82%}.r-stack .r-knob{padding:8px 12px 6px;gap:2px}.r-stack .r-rail{height:39px}.r-stack .r-film .r-doc{--tb:14px;--o:16px;--d:15.5px;--cell:6px}.r-stack .r-film .r-doc .r-tb th,.r-stack .r-film .r-doc .r-tb td{padding-left:3px;padding-right:3px;letter-spacing:-.3px}.r-stack .r-kn{grid-template-columns:84px 1fr 66px;gap:8px;font-size:14px}.r-stack .r-kn output{font-size:17px}.r-stack .r-hint{display:none}.r-stack .r-kf{justify-content:flex-end}
-.r-mini .dk-ui.r-side button{padding:6px 10px;min-height:34px;touch-action:manipulation}.r-mini .dk-ui.r-side .r-ctl button{min-height:38px}.r-mini .dk-ui.r-side .r-seg button{height:38px;padding:0}.r-mini .r-seg button:before{top:15px}
-.r-stack.r-big .r-side{flex:1;max-height:none}.r-stack.r-big .r-side>.r-film{flex:1 1 auto;height:auto;min-height:200px}
+.r-mini .dk-ui.r-side button{padding:6px 10px;min-height:40px;touch-action:manipulation}.r-mini .dk-ui.r-side .r-ctl button{min-height:40px}.r-mini .dk-ui.r-side .r-seg button{height:38px;padding:0}.r-mini .r-seg button:before{top:15px}.r-mini .r-seg{gap:3px;overflow:hidden;min-width:40px}.r-mini .dk-ui.r-side .r-seg button{min-width:1px}
+.r-stack.r-big .r-side{flex:1;max-height:none}.r-stack.r-big .r-side>.r-film{flex:1 1 auto;height:auto;min-height:90px}
 .r-mini .r-pop{left:8px!important;width:auto;right:8px}
 .r-mini .r-toast{bottom:20px;width:max-content;max-width:calc(100vw - 24px)}
 /* 좁은 화면에서도 A4 모양 그대로 화면 폭에 맞추고 쪽을 이어 읽는다. 크기는 조절바(r-size)로 바꾸고, 커지면 옆으로 민다 */
@@ -227,6 +230,8 @@ body.dk-js.r-mini #dk-document{align-items:flex-start}
 body.dk-js.r-mini #dk-document .dk-page{margin:0 auto 14px}
 body.dk-js.r-mini #dk-document:not(.dk-measuring) .dk-page{zoom:1;width:calc(var(--dk-w)*var(--dk-scale,1))}
 body.dk-js.r-mini #dk-document:not(.dk-measuring) .dk-page-inner{width:var(--dk-w);overflow:visible;transform:scale(var(--dk-scale,1));transform-origin:0 0;margin-bottom:calc(297mm*(var(--dk-scale,1) - 1))}
+/* 눕힌 작은 휴대폰: 바꿔 보기처럼 칸이 많으면 줄이지 말고 밀어 본다. 단추는 아래에 붙어 있다 */
+.r-mini:not(.r-stack) .r-side{overflow-y:auto;overscroll-behavior:contain}.r-mini:not(.r-stack) .r-side>*{flex:none}.r-mini:not(.r-stack) .r-side>.r-film{flex:1 0 100px}.r-mini:not(.r-stack) .r-side>.r-film.r-sheet{flex:1 1 100px;min-height:100px}.r-mini:not(.r-stack) .r-ctl{position:sticky;bottom:-2px;z-index:1}
 .r-mini .r-side{padding-right:10px}.r-mini.r-short .r-cap{font-size:16.5px;line-height:1.4;padding:5px 12px}.r-mini.r-short .r-rail{height:39px}/* 말이 두 줄에서 세 줄로 바뀌어도 단추 자리가 움직이지 않게 */
 .r-mini.r-stack .r-side{padding-right:8px}.r-mini.r-stack .r-hd{min-height:42px}.r-mini.r-stack .r-cap{min-height:81px}
 }
@@ -247,6 +252,7 @@ body.dk-js.r-mini #dk-document:not(.dk-measuring) .dk-page-inner{width:var(--dk-
 html:has(body.r-on),body.dk-js.r-on{background:#fff}
 .r-scr{height:296.5mm;overflow:hidden}
 .r-scr.r-over{height:auto;overflow:visible}
+.r-scr.r-cover{padding-bottom:24.5mm} /* 인쇄 쪽을 0.5mm 낮춘 만큼. 표지 맨 아래 글이 화면과 같은 자리에 놓인다 */
 .r-doc .r-hot,.r-doc tr.r-warm td:not(.r-hot){background:none!important;box-shadow:none!important}
 .r-doc .r-sum.r-hot{background:#EFEFEF!important}
 .r-doc td.r-hot{font-weight:400!important}

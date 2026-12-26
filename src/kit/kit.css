@@ -70,7 +70,7 @@ body.dk-editing [data-dk-empty=inline]{display:inline-block;vertical-align:top}
 @media(max-width:1024px){.dk-controls{font-size:11px;gap:5px;padding:6px}.dk-ui button{padding:6px}.dk-speaker{width:305px;font-size:14px}}
 @media print{
   .dk-ui{display:none!important}
-  ::highlight(dk-find),::highlight(dk-find-now){background-color:transparent}
+  ::highlight(dk-find),::highlight(dk-find-now){background-color:transparent;color:inherit}
   /* 인쇄 창의 '배경 그래픽'이 꺼져 있어도 표지·색 상자·표 머리 배경을 그대로 찍는다 */
   .dk-page,.dk-page *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .dk-page:not([data-dk-fixed]) .dk-page-inner{overflow:visible}

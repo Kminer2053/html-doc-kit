@@ -50,7 +50,6 @@ const cases = {
   '외부 글꼴·스타일': plain('<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Noto"><style>@import url("https://x.example/a.css");@font-face{font-family:Web;src:url(https://x.example/a.woff2)}h1{color:red;font-family:Web}</style>', BODY),
   '키트와 겹치는 id': plain('<style>#dk-document{display:none}#dk-edit{display:none}.dk-controls{display:none}</style>', `<div id="dk-document"><div id="dk-edit">${WORD}</div></div>`),
   'iframe·base·refresh': plain('<base href="https://x.example/"><meta http-equiv="refresh" content="0;url=https://x.example">', `<iframe src="https://x.example"></iframe><p>${WORD}</p>`),
-  '잘린 HTML': plain('<style>h1{color:red', BODY).slice(0, 80 + WORD.length),
   '맨몸 글자': `${WORD} 그냥 글자만 있습니다`,
   '그림만': plain('', IMG),
   '차트 스크립트': plain('', `<h1>${WORD}</h1><canvas id="canvas"></canvas><script>new Chart(document.getElementById('canvas'))</script>`),
@@ -70,6 +69,15 @@ for (const [name, src] of Object.entries(cases)) {
   run('ensure', f);
   ok(`A4 ${name}: 다시 돌려도 같음`, before.equals(fs.readFileSync(f)));
   if (r.status) console.log('   ', r.stderr.trim());
+}
+
+// 닫지 않은 <style>이 글을 모두 삼킨 파일. 빈 문서로 바꾸어 "완성"이라 하지 않고, 까닭을 알리고 그대로 둔다(1.9.0)
+{
+  const f = path.join(OUT, '잘린_HTML.html');
+  fs.writeFileSync(f, plain('<style>h1{color:red', BODY).slice(0, 80 + WORD.length));
+  const before = fs.readFileSync(f);
+  const r = run('ensure', f);
+  ok('A4 잘린 HTML은 고치지 않고 까닭을 알림', r.status !== 0 && before.equals(fs.readFileSync(f)) && /본문이 비어 있어.*닫지 않은/.test(r.stderr), r.stdout + r.stderr);
 }
 
 // R6·R7: 문서가 스스로 숨긴 긴 글, 그라데이션 글자는 문서 CSS를 버릴 이유가 아니다(브라우저 시험)
@@ -757,6 +765,30 @@ ok('훅: Cursor', run('check', cu).status === 0 && !cs2.stdout.includes('followu
   const cpAfter = fs.readFileSync(cp);
   hook('cursor', 'end', pid);
   ok('Cursor print: 두 번째 sessionEnd는 아무것도 바꾸지 않음', fs.readFileSync(cp).equals(cpAfter));
+  // 보고서 원고만 남긴 -p 실행: 셸이 막혀 만들지 못했으므로 끝날 때 만든다. 대화형의 stop은 만들지 않는다
+  const DRAFT = /```markdown\n([\s\S]*?)\n```/.exec(fs.readFileSync(path.join(here, '../skill/html-doc-kit/references/decision-report.md'), 'utf-8'))[1] + '\n';
+  const rid = {conversation_id: 'cr', session_id: 'cr', workspace_roots: [proj]};
+  const draft = path.join(proj, '검토_원고.md');
+  hook('cursor', 'start', rid);
+  fs.writeFileSync(draft, DRAFT);
+  hook('cursor', 'post', {...rid, hook_event_name: 'afterFileEdit', file_path: draft, edits: []});
+  hook('cursor', 'end', {...rid, hook_event_name: 'sessionEnd', reason: 'completed'});
+  ok('Cursor print: 남은 보고서 원고를 끝날 때 만듦', fs.existsSync(path.join(proj, '검토.html')) && run('check', path.join(proj, '검토.html')).status === 0);
+  // 없는 설명을 부르는 배지처럼 그것만 빼면 되는 잘못은 빼고 만들고, 무엇을 뺐는지 남긴다
+  const slip = {conversation_id: 'cl', session_id: 'cl', workspace_roots: [proj]};
+  const draft3 = path.join(proj, '셋째_원고.md');
+  hook('cursor', 'start', slip);
+  fs.writeFileSync(draft3, DRAFT.replace(/대본=[^\s}]+/, '대본=없는조각'));
+  hook('cursor', 'post', {...slip, hook_event_name: 'afterFileEdit', file_path: draft3, edits: []});
+  hook('cursor', 'end', {...slip, hook_event_name: 'sessionEnd', reason: 'completed'});
+  ok('Cursor print: 원고의 작은 잘못은 빼고 만들고 기록에 남김', DRAFT.includes('대본=') && run('check', path.join(proj, '셋째.html')).status === 0 && /셋째\.html를 만들었습니다.*빼고 만들었습니다.*없는조각/.test(fs.readFileSync(path.join(home, '.doc-kit', 'hook.log'), 'utf-8')));
+  const sid = {conversation_id: 'cs', session_id: 'cs', workspace_roots: [proj]};
+  const draft2 = path.join(proj, '둘째_원고.md');
+  hook('cursor', 'prompt', {...sid, prompt: '결재 보고서 만들어줘'});
+  fs.writeFileSync(draft2, DRAFT);
+  hook('cursor', 'post', {...sid, file_path: draft2});
+  hook('cursor', 'stop', sid);
+  ok('Cursor IDE: 원고만 쓰고 끝낸 턴에는 보고서를 만들지 않음', !fs.existsSync(path.join(proj, '둘째.html')));
   // 대화형(IDE): stop이 이미 처리한 뒤의 sessionEnd는 아무것도 하지 않는다
   const iid = {conversation_id: 'ci', session_id: 'ci', workspace_roots: [proj]};
   hook('cursor', 'start', iid);
@@ -1777,6 +1809,36 @@ ok('제거: 기존 설정만 남음', cl2.theme === 'dark' && JSON.stringify(cl2
     s.prompt();
     s.stop();
     ok('시간이 모자란 파일은 다음 Stop에서 처리', first < 2 && o.includes('다음 턴') && hasKit(a) && hasKit(b), o);
+  }
+
+  // 사용자가 먼저 둔 것: 같은 이름의 Cursor 규칙은 덮거나 지우지 않고, 다시 설치해도 훅의 자리가 그대로다
+  {
+    const h = path.join(root, 'ihome3');
+    const ctl = (...a) => spawnSync('node', [CLI, ...a, '--home', h], {encoding: 'utf-8'});
+    const f = (n) => path.join(h, n);
+    const mine = f('.cursor/rules/html-doc-kit.mdc');
+    const ours = f('.cursor/rules/html-doc-kit-rules.mdc');
+    const note = '---\ndescription: 우리 팀 HTML 규칙\n---\n제목은 짧게 쓴다.\n';
+    fs.mkdirSync(path.dirname(mine), {recursive: true});
+    fs.writeFileSync(mine, note);
+    const i1 = ctl('install');
+    ok('사용자의 같은 이름 Cursor 규칙을 덮지 않고 옆에 둠', i1.status === 0 && fs.readFileSync(mine, 'utf-8') === note && fs.readFileSync(ours, 'utf-8').includes('doc-kit.mjs'), i1.stdout + i1.stderr);
+    const hf = f('.codex/hooks.json');
+    const c = JSON.parse(fs.readFileSync(hf, 'utf-8'));
+    c.hooks.Stop.push({hooks: [{type: 'command', command: 'say done'}]});
+    fs.writeFileSync(hf, JSON.stringify(c, null, 2) + '\n');
+    const before = fs.readFileSync(hf, 'utf-8');
+    ctl('install');
+    ok('다시 설치해도 키트 훅과 사용자 훅의 자리가 그대로', fs.readFileSync(hf, 'utf-8') === before);
+    const conf = (at, dir = h) => fs.writeFileSync(f('.codex/config.toml'), ['user_prompt_submit', 'post_tool_use', 'stop'].map((e) => `[hooks.state."${dir}/.codex/hooks.json:${e}:${e === 'stop' ? at : '0:0'}"]\ntrusted_hash = "x"\n`).join('\n'));
+    const waits = () => /Codex 훅 승인 필요\(([^)]*)\)/.exec(ctl('doctor').stdout)?.[1] || '';
+    const seen = [];
+    conf('0:0'), seen.push(waits());
+    conf('1:0'), seen.push(waits());
+    conf('0:0', path.join(h, 'repo')), seen.push(waits());
+    ok('doctor: 사용자 훅이나 다른 폴더 훅의 승인을 키트 훅의 승인으로 보지 않음', seen.join('/') === '/stop/prompt, post, stop', seen.join('/'));
+    ctl('uninstall');
+    ok('지워도 사용자의 Cursor 규칙은 남고 키트 것만 지움', fs.readFileSync(mine, 'utf-8') === note && !fs.existsSync(ours) && fs.readFileSync(hf, 'utf-8').includes('say done') && !fs.readFileSync(hf, 'utf-8').includes('doc-kit.mjs'));
   }
 
   // 44·46·34·45: 설치

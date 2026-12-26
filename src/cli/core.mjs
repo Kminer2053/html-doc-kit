@@ -61,6 +61,8 @@ marked.use(
   }),
 );
 marked.use(markedFootnote({description: '각주', refMarkers: false}));
+// 물결표 하나는 취소선으로 읽지 않는다. '오전(07~09시), 오후(17~19시)'처럼 범위가 두 번 나오면 그 사이가 통째로 그어진다. 취소선은 ~~글~~만 쓴다
+marked.use({tokenizer: {del: (src) => (src.startsWith('~~') ? false : undefined)}});
 // SVG 안의 <style>(차트 글자 모양 등)은 문서 전체 모양이 아니다. 문서 스타일로 옮기지 않고 그 자리에서 범위만 씌운다.
 // 그래야 이것만 있는 문서가 기본 모양을 쓰고, 본문을 꺼내 고쳐 되돌려도 어느 스타일이 SVG 몫인지 잃지 않는다
 const inSvg = (n) => {
@@ -93,16 +95,24 @@ function localFile(ref, baseDir) {
   return null;
 }
 // 로컬 그림·글꼴을 data URI로 바꾼다. 못 하면 경고하고 원래 값을 둔다. 파일 하나 때문에 문서 전체가 실패하지 않게 한다
+// 알림에 쓸 이름. 주소로 바뀐 한글(%EA…)을 사람이 읽게 되돌린다
+export const nameOf = (ref) => {
+  try {
+    return decodeURIComponent(ref);
+  } catch {
+    return ref;
+  }
+};
 function inlineRef(ref, baseDir, warn, kind = '그림') {
   if (!ref || /^\s*(data:|#|about:|blob:)/i.test(ref)) return ref;
   if (/^\s*(https?:)?\/\//i.test(ref)) {
-    warn(`인터넷 ${kind}은 파일 안에 넣지 못했습니다: ${ref}`);
+    warn(`인터넷 ${kind}은 파일 안에 넣지 못했습니다: ${ref} (문서를 열 때마다 이 주소에 연결됩니다. 내려받아 파일로 넣으면 연결하지 않습니다)`);
     return ref;
   }
   if (!baseDir) return ref;
   const file = localFile(ref, baseDir);
   if (!file) {
-    warn(`${kind}을 찾지 못했습니다: ${ref}`);
+    warn(`${kind}을 찾지 못했습니다: ${nameOf(ref)}`);
     return ref;
   }
   try {
@@ -276,6 +286,30 @@ const headingOf = (html) => {
 };
 export const pageTitleOf = (p) => p.title || headingOf(p.html);
 
+// 스타일에 적힌 장표 크기. .slide{width:1280px;height:720px}를 1920×1080 쪽에 놓으면 왼쪽 위 일부만 채운다.
+// 맨 바깥 규칙만 본다(@media 안의 인쇄용 크기 등은 쓰지 않는다). 높이를 모르면 정하지 않는다
+const pxOf = (decl, name) => Number(new RegExp(`(?:^|[;\\s])${name}\\s*:\\s*(\\d+(?:\\.\\d+)?)px`, 'i').exec(decl)?.[1]) || 0;
+function boxOf(decl) {
+  const w = pxOf(decl, 'width');
+  const r = /(?:^|[;\s])aspect-ratio\s*:\s*(\d+(?:\.\d+)?)\s*(?:\/\s*(\d+(?:\.\d+)?))?/i.exec(decl);
+  const h = pxOf(decl, 'height') || pxOf(decl, 'min-height') || (r && w ? (w * Number(r[2] || 1)) / Number(r[1]) : 0);
+  return w >= 400 && h >= 300 && w / h < 3 && h / w < 2 ? {w: Math.round(w), h: Math.round(h)} : null;
+}
+function boxInCss(css, name) {
+  const s = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const own = new RegExp(`(?:^|[\\s>+~])[a-z]*\\.${name}$`, 'i');
+  let box = null;
+  for (let i = 0, from = 0, depth = 0, open = 0; i < s.length; i++) {
+    if (s[i] === '{' && !depth++) open = i;
+    else if (s[i] === '}' && depth && !--depth) {
+      const sel = s.slice(from, open).trim();
+      if (!sel.startsWith('@') && sel.split(',').some((x) => own.test(x.trim()))) box = boxOf(s.slice(open + 1, i)) || box;
+      from = i + 1;
+    } else if (s[i] === ';' && !depth) from = i + 1;
+  }
+  return box;
+}
+
 // HTML 입력을 쪽 목록으로 바꾼다
 export function pagesFromHtml(source, baseDir, opts, warn) {
   const tree = parse(source);
@@ -289,6 +323,7 @@ export function pagesFromHtml(source, baseDir, opts, warn) {
   const framed = (html) => frame.map(openTag).join('') + html + frame.map((n) => `</${n.tagName}>`).reverse().join('');
   const out = [];
   const kind = type || (how === 'slide' ? 'slide' : 'auto');
+  const drawn = {};
   if (how === 'whole') {
     if (!textOf(body).trim() && !find(body, (c) => ['img', 'svg', 'table'].includes(c.tagName))) warn('본문이 비어 있습니다');
     out.push({html: inner(body), kind, notes: '', key: '', fromSource: false});
@@ -301,10 +336,14 @@ export function pagesFromHtml(source, baseDir, opts, warn) {
       const w = Number(attr(n, 'data-w')) || undefined;
       const h = Number(attr(n, 'data-h')) || undefined;
       const own = attr(n, 'data-type');
+      const name = ['slide', 'page'].find((x) => classes(n).includes(x));
+      const box = !w && name && (own || kind) === (name === 'slide' ? 'slide' : 'auto') ? boxOf(attr(n, 'style') || '') || (drawn[name] ??= boxInCss(css, name) || 0) : 0;
+      const std = SIZES[name === 'slide' ? 'slide' : 'auto'];
+      const size = box && !(box.w === std.w && (!std.h || box.h === std.h)) ? box : {w, h};
       const wrapper = hasAttr(n, 'data-dk-src');
       if (!wrapper) addClass(n, 'dk-source-page', 'active');
       remove(n);
-      out.push({html: wrapper ? inner(n) : framed(serialize({nodeName: '#document-fragment', childNodes: [n]})), kind: own || kind, notes, key, seconds, title, w, h, fromSource: !wrapper});
+      out.push({html: wrapper ? inner(n) : framed(serialize({nodeName: '#document-fragment', childNodes: [n]})), kind: own || kind, notes, key, seconds, title, ...size, fromSource: !wrapper});
     }
     // 쪽 밖에 남은 글자는 버리지 않고 마지막 쪽으로 둔다
     findAll(body, (c) => ['nav', 'button', 'select'].includes(c.tagName)).forEach(remove);
@@ -458,13 +497,16 @@ export function assemble({pages, css, docTitle, docId, rev, base, extraBook, pla
   const fontText = lite ? '' : [title, sections.join('').replace(/<[^>]*>/g, ' ').replace(/&#x([0-9a-f]+);/gi, (m, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(Number(d))).replace(/&nbsp;/g, '\u00a0'), JSON.stringify(bookPages), JSON.stringify(extraBook || {}), css, plain ? BASE_CSS : '', extra.text].join('\n');
   return `<!doctype html>
 <html lang="ko" data-doc-kit="${VERSION}" data-doc-id="${esc(docId)}" data-doc-rev="${rev}">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="doc-kit-version" content="${VERSION}">${lite ? '<meta name="doc-font" content="system">' : ''}<style id="dk-page-sizes">${pageCss}</style><style id="dk-doc-style">${css}</style></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><meta name="doc-kit-version" content="${VERSION}"><meta name="doc-kit-edit" content="${EDIT_NOTE}">${lite ? '<meta name="doc-font" content="system">' : ''}<style id="dk-page-sizes">${pageCss}</style><style id="dk-doc-style">${css}</style></head>
 <body><div id="dk-workspace"><div id="dk-viewport"><main id="dk-document"${plain ? ' data-dk-plain=""' : ''}>${sections.join('')}</main></div></div>
 <script id="dk-book" type="application/json">${book}</script><script id="dk-base" type="application/json">${base || ''}</script>${extra.data}
 <style id="dk-base-style">${BASE_CSS}</style><style id="dk-kit-style">${KIT_CSS}</style>${extra.style}<style id="dk-font-style">${lite ? FONT_LITE_CSS : fontCss(fontText, !!report)}</style><script id="dk-kit-code">${KIT_JS}${extra.code}</script>
 </body></html>
 `;
 }
+
+// 파일을 읽거나 검색하는 에이전트가 먼저 보게 머리에 적는다
+const EDIT_NOTE = '이 파일을 직접 바꾸지 마세요. 같은 글이 여러 곳(본문, 쪽 자료, 보고서 자료)에 있어 어긋납니다. doc-kit extract로 본문을 꺼내 고친 뒤 apply로 되돌리세요';
 
 export const newId = () => crypto.randomBytes(6).toString('hex');
 
@@ -503,7 +545,7 @@ export function readKit(source, baseDir, opts, warn) {
   const tree = parse(source);
   const docEl = byId(tree, 'dk-document');
   const root = htmlOf(tree);
-  if (byId(tree, 'dk-report-data') || byId(tree, 'dk-report-code')) {
+  if (byId(tree, 'dk-report-data') || byId(tree, 'dk-report-code') || find(tree, (n) => isEl(n) && hasAttr(n, 'data-dk-view'))) {
     const r = readReport(tree, warn);
     if (r) return {...r, kit: {version: root ? attr(root, 'data-doc-kit') : null, id: root ? attr(root, 'data-doc-id') : null, rev: Number(root ? attr(root, 'data-doc-rev') : 0) || 0, base: ''}};
     warn('보고서 자료가 없거나 깨져 설명 화면 없이 보통 문서로 만들었습니다. 원고가 있으면 build로 다시 만드세요');

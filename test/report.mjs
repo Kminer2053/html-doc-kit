@@ -110,6 +110,7 @@ for (const [name, a, b] of [
   const ref = (n) => fs.readFileSync(path.join(here, '../skill/html-doc-kit/references', n), 'utf-8');
   const SAMPLE = /```markdown\n([\s\S]*?)\n```/.exec(ref('decision-report.md'))[1] + '\n';
   for (const [n, md] of [['1쪽 본보기', SAMPLE], ['풀버전 본보기', ref('decision-report-full.md')]]) {
+    fs.rmSync(at('sample.html'), {force: true}); // 앞 본보기 위에 만들면 "따로 남겼습니다"를 알린다
     const r = build('sample', md);
     check(`지침의 ${n}가 그대로 만들어진다`, r.code === 0 && !/경고|권함/.test(r.text), r.text);
   }
@@ -194,7 +195,7 @@ for (const [name, a, b] of [
     fs.writeFileSync(at(`odd-${v}.hwpx`), await makeHwpx(parse(odd), v, {}));
     const xml = spawnSync('unzip', ['-p', at(`odd-${v}.hwpx`), 'Contents/section0.xml'], {encoding: 'utf-8', maxBuffer: 1e8}).stdout;
     const text = xml.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&apos;|&#39;/g, "'");
-    check(`한글 파일 ${v}: 꺾쇠·별표·따옴표가 그대로다`, text.includes('<AI 기본계획>의 *별표 1*과 ‘민원 지침’') && !/[\ue010-\ue02f㉾]/.test(text), text.slice(0, 900));
+    check(`한글 파일 ${v}: 꺾쇠·별표·따옴표가 그대로다`, text.includes('<AI 기본계획>의 *별표 1*과 ‘민원 지침’') && !/[\ue010-\ue03f]/.test(text), text.slice(0, 900));
     if (v === 'paper') check('한글 파일 서면형의 번호가 표 뒤에서도 이어진다', /다\. ?두 안은 모두/.test(text), text.slice(300, 1100));
   }
 
@@ -692,7 +693,7 @@ try {
     fs.writeFileSync(at(`${file}-${v}.hwpx`), typeof h === 'string' ? Buffer.from(h, 'base64') : '');
     const xml = spawnSync('unzip', ['-p', at(`${file}-${v}.hwpx`), 'Contents/section0.xml'], {encoding: 'utf-8', maxBuffer: 1e8}).stdout || '';
     const text = xml.replace(/<[^>]+>/g, '');
-    check(`${file} ${name} 한글 파일에 글과 표가 다 있고 표시가 남지 않는다`, text.length > 500 && !/\*\*|㉾|undefined|NaN/.test(text) && (file === 'one' ? /263명/ : /74,400건/).test(text), text.slice(0, 200) || h);
+    check(`${file} ${name} 한글 파일에 글과 표가 다 있고 표시가 남지 않는다`, text.length > 500 && !/\*\*|[\ue010-\ue03f]|undefined|NaN/.test(text) && (file === 'one' ? /263명/ : /74,400건/).test(text), text.slice(0, 200) || h);
     const head = spawnSync('unzip', ['-p', at(`${file}-${v}.hwpx`), 'Contents/header.xml'], {encoding: 'utf-8', maxBuffer: 1e8}).stdout || '';
     const kinds = (re) => [...new Set([...head.matchAll(re)].map((x) => x[1]))].join('|');
     check(`${file} ${name} 한글 파일은 글꼴 하나, 장평 95%, 자간 0이다`, kinds(/<hh:font [^>]*face="([^"]+)"/g) === '함초롬돋움' && kinds(/<hh:ratio ([^>]*)\/>/g) === 'hangul="95" latin="95" hanja="92" japanese="95" other="95" symbol="95" user="95"' && /^(\w+="0" ?)+$/.test(kinds(/<hh:spacing ([^>]*)\/>/g)) && !/useFontSpace="0"/.test(head) && !/<hp:nbSpace/.test(xml), [kinds(/<hh:font [^>]*face="([^"]+)"/g), kinds(/<hh:ratio ([^>]*)\/>/g)]);

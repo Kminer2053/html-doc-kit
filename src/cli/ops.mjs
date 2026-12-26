@@ -3,9 +3,9 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {browserCheck} from './browser.mjs';
+import {browserCheck, guardTemp} from './browser.mjs';
 import {inspect, isOff} from './check.mjs';
-import {assetsFile, extractBody, pageTitleOf, readSource, readSourceText, render, VERSION} from './core.mjs';
+import {assetsFile, extractBody, nameOf, pageTitleOf, readSource, readSourceText, render, VERSION} from './core.mjs';
 import {hidesEverything} from './css.mjs';
 import {bodyOf, delAttr, findAll, hasAttr, inner, parse, readHtml} from './html.mjs';
 import {auditReport, carry} from '../report/build.mjs';
@@ -70,8 +70,9 @@ function placeOutput(output, notices, opts) {
 // build·apply의 입력 HTML을 적어 둔다. 훅과 판정은 이 파일을 결과물로 치지 않는다
 // .doc-kit 안의 입력이면 그 폴더의 inputs.json을 쓴다
 const inputsFile = (file) => (path.basename(dirOf(file)) === '.doc-kit' ? path.join(dirOf(file), 'inputs.json') : path.join(dirOf(file), '.doc-kit', 'inputs.json'));
-function recordInput(input, output) {
-  if (MD.test(input) || samePath(input, output)) return;
+// 마크다운은 의사결정 보고서의 원고만 적는다. 원고를 고치고 되돌리기를 잊은 것을 훅이 알아본다
+function recordInput(input, output, report = false) {
+  if ((MD.test(input) && !report) || samePath(input, output)) return;
   const f = inputsFile(input);
   writeJson(f, {...readJson(f), [path.basename(input)]: path.resolve(output)});
 }
@@ -117,17 +118,19 @@ function reviewReport(r, c6) {
   const guessed = c6?.status === 'pass' ? [] : r.warnings.filter((w) => w.over).map((w) => `${w.view === 'paper' ? '서면' : '화면'} 1쪽 내용이 쪽 높이를 약 ${w.over}px 넘습니다`);
   const crowded = r.warnings.filter((w) => w.badges).map((w) => `화면 ${w.page}쪽의 배지가 ${w.badges}개입니다. 한 쪽에 5개까지 두세요`);
   const measured = (c6?.warnings || []).filter((w) => OVER.test(w));
-  return {bad, notes: [...notes, ...crowded], guessed, over: r.doc.form === 'short' ? [...measured, ...guessed] : []};
+  return {bad, notes: [...notes, ...crowded], guessed, measured: measured.length > 0, over: r.doc.form === 'short' ? [...measured, ...guessed] : []};
 }
+const SHORTER = '문장을 줄이거나 자세한 내용을 붙임(::: 붙임)으로 옮기세요';
 const reportNotes = (r, c6) => {
   const v = reviewReport(r, c6);
-  return {warnings: [...v.bad.map((m) => `숫자 대조: ${m}`), ...v.notes, ...(v.guessed || [])], mismatch: v.bad};
+  return {warnings: [...v.bad.map((m) => `숫자 대조: ${m}`), ...v.notes, ...(v.guessed || []), ...(v.over.length ? [`한 쪽을 넘었습니다. ${SHORTER}`] : [])], mismatch: v.bad};
 };
 
 // 시험 파일에 써 보고 브라우저 시험을 통과하는 판을 고른다(복구 사다리).
 // 스타일을 버린 판은 시험을 실제로 통과할 때만 쓴다. 그래도 안 되면 스타일 탓이 아니므로 원래 판을 그대로 둔다
 async function renderChecked(src, opts, warn) {
   const tmp = path.join(os.tmpdir(), `doc-kit-try-${process.pid}-${Date.now()}.html`);
+  const drop = guardTemp(tmp);
   const attempt = async (s, o) => {
     const html = render(s, o);
     fs.writeFileSync(tmp, html);
@@ -162,7 +165,7 @@ async function renderChecked(src, opts, warn) {
     }
     return first;
   } finally {
-    fs.rmSync(tmp, {force: true});
+    drop();
   }
 }
 
@@ -195,6 +198,7 @@ export async function build(input, output, opts = {}) {
   if (fs.existsSync(output) && opts.backup !== false) {
     const edited = !isOurs(output);
     const saved = backup(output);
+    if (!edited && src.other) warn(`앞의 "${src.other}" 파일은 따로 남겼습니다. 백업: ${saved}`);
     if (edited) {
       const isKit = /data-doc-kit=/.test(fs.readFileSync(saved, 'latin1'));
       warn(isKit ? `기존 파일을 새로 만들었습니다. 브라우저에서 고친 내용은 새 파일에 없습니다. 키트 파일을 고칠 때는 extract와 apply를 쓰세요. 백업: ${saved}` : `기존 파일을 덮어썼습니다. 백업: ${saved}`);
@@ -202,9 +206,9 @@ export async function build(input, output, opts = {}) {
   }
   fs.writeFileSync(output, html);
   remember(output, html);
-  recordInput(input, output);
+  recordInput(input, output, !!src.report);
   stashInput(input, output, warn);
-  return {file: output, warnings: [...warnings, ...rep.warnings, ...c6.warnings], notices: [], c6, changed: true};
+  return {file: output, ...(rep.mismatch.length ? {mismatch: rep.mismatch} : {}), warnings: [...warnings, ...rep.warnings, ...c6.warnings], notices: [], c6, changed: true};
 }
 
 // 어떤 HTML이 와도 완성 파일로 만든다. 이미 완성이면 손대지 않는다. 입력 마크다운은 절대 쓰지 않는다
@@ -240,6 +244,7 @@ export async function ensure(file, opts = {}) {
     return {file: to, ...(rep.mismatch.length ? {mismatch: rep.mismatch} : {}), warnings: [...warnings, ...rep.warnings, ...(c6 ? c6.warnings : [])], notices, c6: c6 || {status: 'skip', reason: '--no-browser', warnings: []}, changed: !inPlace};
   }
   const raw = readSourceText(source, dirOf(file), isMd, opts, warn);
+  if (inPlace && !raw.kit && warnings.includes('본문이 비어 있습니다')) throw new Error(`${file}: 본문이 비어 있어 파일을 고치지 않았습니다. 다 쓰지 못한 파일이거나, 닫지 않은 <style>·<script> 때문에 글이 보이지 않는 것일 수 있습니다`);
   const src = isMd ? inherit(raw, wanted, warn) : raw;
   const done = await renderChecked(src, opts, warn); // 문서 CSS는 새로 만든 판도 실패할 때만 버린다
   let to = wanted;
@@ -261,10 +266,10 @@ export async function check(file, opts = {}) {
   const errors = [...report.errors];
   if (c6.status === 'fail') errors.push(`C6 ${c6.reason}`);
   const rep = report.isReport && !report.errors.length ? reviewReport(readSourceText(source, dirOf(file), false, {}, () => {}).report, c6) : reviewReport(null);
-  errors.push(...rep.bad.map((m) => `C7 숫자가 맞지 않습니다: ${m}`), ...rep.over.map((m) => `C7 1쪽 보고서가 한 쪽을 넘습니다: ${m}`));
+  errors.push(...rep.bad.map((m) => `C7 숫자가 맞지 않습니다: ${m}`), ...(rep.over.length ? [`C7 1쪽 보고서가 한 쪽을 넘습니다${rep.measured ? '' : '(브라우저 없이 글자 폭으로 어림)'}: ${rep.over.join(', ')}. ${SHORTER}`] : []));
   const inputFor = errors.length ? inputOf(file) : null;
   const fontWarn = (report.missing || []).length ? [`글꼴에 없는 글자 ${report.missing.length}자(${report.missing.slice(0, 10).join('')}${report.missing.length > 10 ? '…' : ''})가 다른 PC에서 다른 글꼴로 보일 수 있습니다. ensure를 실행하면 채웁니다`] : [];
-  const looseWarn = (report.loose || []).length ? [`파일 안에 담기지 않은 그림·음성·영상 ${report.loose.length}개(${report.loose.slice(0, 3).join(', ')}${report.loose.length > 3 ? ' 등' : ''}). 문서만 옮기면 보이거나 들리지 않습니다`] : [];
+  const looseWarn = (report.loose || []).length ? [`파일 안에 담기지 않은 그림·음성·영상 ${report.loose.length}개(${report.loose.slice(0, 3).map(nameOf).join(', ')}${report.loose.length > 3 ? ' 등' : ''}). 문서만 옮기면 보이거나 들리지 않습니다`] : [];
   return {file, status: errors.length ? 'incomplete' : 'complete', errors, warnings: [...readWarnings, ...fontWarn, ...looseWarn, ...rep.notes, ...(rep.over.length ? [] : rep.guessed || []), ...(c6.warnings || []).filter((w) => !rep.over.includes(w))], c6, pages: report.pages, ...(report.views ? {views: report.views} : {}), version: report.version, ...(report.isReport ? {report: true} : {}), ...(inputFor ? {inputFor} : {})};
 }
 
@@ -281,6 +286,7 @@ export function extract(file, output) {
   if (fs.existsSync(to)) backup(to);
   fs.writeFileSync(to, body);
   if (assets.length) fs.writeFileSync(assetsFile(to), JSON.stringify(assets));
+  if (md) recordInput(to, file, true);
   return {file: to, warnings};
 }
 
@@ -291,10 +297,12 @@ export async function apply(bodyFile, file, opts = {}) {
   let src = readSource(bodyFile, opts, warn);
   let oldCount = null;
   if (fs.existsSync(file)) {
+    const {newer, version} = inspect(readHtml(file));
+    if (newer) throw new Error(`${file}은 더 새 키트(${version})로 만든 파일이라 고치지 않았습니다. update로 키트(지금 ${VERSION})를 올린 뒤 다시 실행하세요`);
     const old = readSourceText(readHtml(file), dirOf(file), false, {}, () => {});
     if (!old.kit) throw new Error(`${file}은 키트 파일이 아니라 덮어쓰지 않았습니다. 새로 만들려면 build를 쓰세요`);
     if (old.report && !src.report) throw new Error(`${file}은 의사결정 보고서입니다. extract로 꺼낸 원고(.md)를 고쳐 되돌리세요. 파일을 고치지 않았습니다`);
-    src = carry(src, old, warn);
+    src = carry(src, old, warn, true);
     src.kit = {...old.kit, base: ''};
     // 보고서의 쪽은 글의 양에 따라 저절로 나뉜다
     if (!src.report) oldCount = old.pages.length;
@@ -310,7 +318,7 @@ export async function apply(bodyFile, file, opts = {}) {
   const saved = fs.existsSync(file) ? backup(file) : null;
   fs.writeFileSync(file, html);
   remember(file, html);
-  recordInput(bodyFile, file);
+  recordInput(bodyFile, file, !!src.report);
   const shrunk = oldCount !== null && src.pages.length < oldCount;
   if (shrunk) warn(`${oldCount}쪽이 ${src.pages.length}쪽으로 줄었습니다. 일부 쪽만 담은 본문이었다면 extract로 전체를 꺼내 다시 apply 하세요(일부러 지운 것이면 --shrink). 백업: ${saved}`);
   return {file, warnings: [...warnings, ...reportNotes(src.report, c6).warnings, ...c6.warnings], notices: [], c6, changed: true, shrunk: shrunk && !opts.shrink};
@@ -322,6 +330,7 @@ export async function voice(file, opts = {}, log) {
   const source = readHtml(file);
   const report = inspect(source);
   if (!report.isReport) throw new Error(`${file}은 의사결정 보고서가 아닙니다. 목소리는 의사결정 보고서에만 담습니다`);
+  if (report.newer) throw new Error(`${file}은 더 새 키트(${report.version})로 만든 파일이라 고치지 않았습니다. update로 키트(지금 ${VERSION})를 올린 뒤 다시 실행하세요`);
   if (report.errors.length) throw new Error(`${file}이 온전하지 않습니다(${report.errors[0]}). ensure를 먼저 실행하세요`);
   const src = readSourceText(source, dirOf(file), false, {}, (m) => warnings.push(m));
   const done = await giveVoice(src.report, file, opts, log);

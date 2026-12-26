@@ -3,7 +3,7 @@ import {attr, byId, findAll, hasAttr} from '../cli/html.mjs';
 import {REPORT_CSS, REPORT_HWPX, REPORT_JS} from '../cli/assets.gen.mjs';
 import {strays} from './measure.mjs';
 import {dataOf, layout} from './pages.mjs';
-import {advise, estimate, frontMatter, fresh, isReport, leftovers, parse, reconcile, tablesOf, toSource} from './parse.mjs';
+import {advise, attItems, estimate, fresh, frontMatter, isReport, itemsOf, leftovers, parse, reconcile, sweep, tablesOf, toSource} from './parse.mjs';
 import {mdOf, modelOf, overlay, prune} from './sync.mjs';
 
 export {nearlyReport} from './parse.mjs';
@@ -21,11 +21,19 @@ const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
 export function reportFromMarkdown(source, opts, warn) {
   const doc = parse(source, opts.title);
   const list = (a) => a.map((m) => `- ${m}`).join('\n');
+  if (opts.loose && doc.errors.length && doc.errors.every((m) => doc.soft?.has(m))) {
+    doc.errors.forEach((m) => warn(`빼고 만든 곳: ${m}`));
+    sweep(doc);
+    doc.errors = [];
+  }
+  delete doc.soft;
   if (doc.errors.length) throw new Error(`의사결정 보고서 원고에 고칠 곳이 ${doc.errors.length}곳 있습니다\n${list(doc.errors)}`);
   const rec = reconcile(doc);
-  if (rec.bad.length) throw new Error(`숫자가 맞지 않아 만들지 않았습니다. 원고를 고친 뒤 다시 실행하세요\n${list(rec.bad.map((b) => b.m))}`);
+  // loose: 고칠 모델이 없는 자리(훅)에서는 만들고, 다른 곳은 경고와 화면의 단추로 알린다
+  if (rec.bad.length && !opts.loose) throw new Error(`숫자가 맞지 않아 만들지 않았습니다. 원고를 고친 뒤 다시 실행하세요\n${list(rec.bad.map((b) => b.m))}`);
   rec.notes.forEach(warn);
   advise(doc).forEach((m) => warn(`권함: ${m}`));
+  delete doc.trimmed;
   const odd = strays(toSource(doc));
   if (odd.length) warn(`한글 파일과 줄이 달라질 수 있는 글자가 있습니다: ${odd.slice(0, 12).join(' ')}. 글꼴에 없는 글자라 폭이 PC마다 다릅니다. 다른 글자로 바꾸세요`);
   return pack(doc, {});
@@ -37,14 +45,28 @@ function pack(doc, audio) {
 }
 
 // 앞 판에서 이어 쓸 것: 글이 그대로인 조각의 음성, 원고에 적지 않은 결정 기록
-export function carry(src, old, warn) {
+// 같은 이름의 파일에 다른 안건이 들어 있을 수 있다. 제목이나 고를 안이 같거나 글이 셋에 하나는 겹쳐야 같은 보고서로 본다
+const flat = (s) => String(s || '').replace(/\s+/g, '');
+function sameReport(a, b) {
+  if (flat(a.title) === flat(b.title)) return true;
+  const [x, y] = [a, b].map((d) => (d.decision?.options || []).map(flat).sort().join('|'));
+  if (x && x.includes('|') && x === y) return true;
+  const [p, q] = [a, b].map((d) => new Set([...itemsOf(d), ...attItems(d)].filter((i) => i.t === 'item').map((i) => flat(i.s))));
+  return [...p].filter((s) => q.has(s)).length >= Math.max(1, Math.min(p.size, q.size) / 3);
+}
+export function carry(src, old, warn, same = false) {
   if (!src.report || !old?.report) return src;
   const {doc, audio} = src.report;
+  if (!same && !sameReport(doc, old.report.doc)) {
+    const has = [old.report.doc.decision?.pick && '결정 기록', old.report.doc.cues.some((c) => c.voice) && '음성'].filter(Boolean);
+    if (has.length) warn(`같은 이름의 파일에 있던 "${old.report.doc.title}" 보고서와 안건이 달라 ${has.join('과 ')}을 옮기지 않았습니다`);
+    return {...src, other: old.report.doc.title};
+  }
   let kept = 0;
   for (const c of doc.cues) {
     const has = old.report.doc.cues.filter((x) => x.voice && old.report.audio[x.id]);
     // 글이 바뀐 조각은 옛 음성을 틀지 않지만, 어느 목소리로 다시 만들어야 하는지 남겨 둔다
-    const o = has.find((x) => x.voice.say === c.say) || has.find((x) => x.id === c.id);
+    const o = has.find((x) => x.id === c.id && x.voice.say === c.say) || has.find((x) => x.voice.say === c.say) || has.find((x) => x.id === c.id);
     if (!o || c.voice) continue;
     c.voice = o.voice;
     audio[c.id] = old.report.audio[o.id];

@@ -8,7 +8,8 @@ import path from 'node:path';
 import {inspect, isOff} from './check.mjs';
 import {attr, isEl, isScriptAttr, parse, readHtml, walk} from './html.mjs';
 import {extractBody} from './core.mjs';
-import {ensure, inputOf} from './ops.mjs';
+import {isReportSource} from '../report/build.mjs';
+import {build, ensure, inputOf} from './ops.mjs';
 
 const HOME = () => process.env.DOC_KIT_HOME || os.homedir();
 const stateDir = () => path.join(HOME(), '.doc-kit', 'state');
@@ -128,6 +129,15 @@ const WARNINGS_PER_FILE = 5;
 const STALE_MS = 12 * 3600 * 1000; // 이보다 오래된 기준 시각은 이어 쓰지 않는다(며칠 뒤 재개한 세션)
 const budgetMs = () => Number(process.env.DOC_KIT_HOOK_BUDGET_MS) || 60000; // 훅 제한 120초 안에 끝내려는 처리 시간
 const isHtml = (f) => /\.html?$/i.test(f);
+// 의사결정 보고서의 원고는 마크다운이다. 결과 파일이 적혀 있는 것(inputOf)과 아직 만들지 않은 원고만 본다
+const isMd = (f) => /\.(?:md|markdown)$/i.test(f);
+const isDraft = (f) => {
+  try {
+    return isReportSource(fs.readFileSync(f, 'utf-8'));
+  } catch {
+    return false;
+  }
+};
 // 사용자의 요청 글로 이번 HTML이 문서인지 가늠한다. 'doc'이면 끝날 때 키트를 넣고, 'app'이나 'none'이면 넣지 않고 사용자에게 묻는다.
 // 키트를 직접 말했으면 문서로 보고, 프로그램·웹페이지 낱말이 있으면 문서 낱말이 함께 있어도 묻는다(묻는 쪽이 안전하다)
 const KIT_WORDS = /doc-kit|뷰어|편집기/i;
@@ -877,7 +887,9 @@ export function effectsOf(i, platform = process.platform) {
   const cwd = cwdOf(i);
   const out = {written: new Set(), removed: new Set(), unknown: new Set(), maybe: new Set(), notes: new Set(), ran: false, active: false};
   const add = (p) => {
-    if (typeof p === 'string' && isHtml(p)) out.written.add(path.resolve(cwd, fromMsys(p, {platform}).replace(platform === 'win32' ? /^~(?=[\/\\])/ : /^~(?=\/)/, HOME())));
+    if (typeof p !== 'string' || !(isHtml(p) || isMd(p))) return;
+    const to = path.resolve(cwd, fromMsys(p, {platform}).replace(platform === 'win32' ? /^~(?=[\/\\])/ : /^~(?=\/)/, HOME()));
+    if (isHtml(p) || inputOf(to) || isDraft(to)) out.written.add(to);
   };
   const powershell = /^powershell$/i.test(i.tool_name || '');
   const t = i.tool_input || i.input || {};
@@ -908,8 +920,9 @@ export function effectsOf(i, platform = process.platform) {
 }
 export const pathsFromInput = (i) => [...effectsOf(i).written];
 
-// fresh(수정 시각): 훑을 구간에 드는지. notes를 주면 상한에 걸려 멈췄을 때 알릴 줄을 넣는다
-function scan(dir, fresh, notes = null) {
+// fresh(수정 시각): 훑을 구간에 드는지. notes를 주면 상한에 걸려 멈췄을 때 알릴 줄을 넣는다.
+// works를 주면 되돌리기를 잊었는지 볼 본문 파일과 보고서 원고를 담는다
+function scan(dir, fresh, notes = null, works = null) {
   const max = scanEntriesMax();
   const budget = {left: max, cut: false, deep: false};
   const found = [];
@@ -925,12 +938,13 @@ function scan(dir, fresh, notes = null) {
     for (const e of list) {
       const p = path.join(d, e.name);
       if (e.isDirectory()) {
+        if (works && e.name === '.doc-kit') bodiesIn(p).filter((b) => fresh(statOf(b)?.mtimeMs ?? 0)).forEach((b) => works.add(b));
         if (e.name.startsWith('.') || SCAN_SKIP.has(e.name)) continue;
         if (depth >= SCAN_DEPTH_MAX) budget.deep = true;
         else walkDir(p, depth + 1);
       } else if (e.isFile() && isHtml(e.name)) {
         if (fresh(statOf(p)?.mtimeMs ?? 0)) found.push(p);
-      }
+      } else if (works && e.isFile() && isMd(e.name) && fresh(statOf(p)?.mtimeMs ?? 0) && inputOf(p)) works.add(p);
     }
   };
   walkDir(dir, 0);
@@ -938,6 +952,15 @@ function scan(dir, fresh, notes = null) {
   if (notes && budget.cut) notes.add(`스캔을 ${max}개에서 멈췄습니다(${dir}). 이번 작업에서 만든 HTML이 더 있으면 ensure를 실행하세요`);
   if (notes && budget.deep) notes.add(`${dir} 아래 ${SCAN_DEPTH_MAX}단계보다 깊은 폴더는 훑지 않았습니다. 이번 작업에서 만든 HTML이 더 있으면 ensure를 실행하세요`);
   return found;
+}
+// extract가 기본으로 두는 본문 파일
+const BODY = /^(.+)\.body\.(?:html|md)$/;
+function bodiesIn(dir) {
+  try {
+    return fs.readdirSync(dir).filter((n) => BODY.test(n)).map((n) => path.join(dir, n));
+  } catch {
+    return [];
+  }
 }
 // 작업 폴더 밖에 저장하기 쉬운 곳은 바로 아래만 본다
 function scanShallow(dir, fresh) {
@@ -1109,18 +1132,40 @@ function bodyDiffers(bodyFile, target) {
   }
 }
 
+async function makeReport(file) {
+  const to = path.join(path.dirname(file), `${path.basename(file, path.extname(file)).replace(/[_ .-]*원고$/, '') || '보고서'}.html`);
+  if (fs.existsSync(to)) return {file, kind: 'skip', note: `${file}로 보고서를 만들지 않았습니다. ${to}가 이미 있습니다`};
+  try {
+    const result = await build(file, to, {loose: true});
+    const off = result.mismatch?.length;
+    const slips = (result.warnings || []).filter((w) => w.startsWith('빼고 만든 곳: ')).map((w) => w.slice(9));
+    return {file: to, kind: 'made', note: `${file}로 ${to}를 만들었습니다${off ? `. 숫자가 다른 곳이 ${off}곳 있습니다. 파일을 열면 위쪽의 빨간 단추로 볼 수 있습니다` : ''}${slips.length ? `. 원고의 잘못 ${slips.length}곳은 빼고 만들었습니다: ${slips.join(' / ')}` : ''}`, result};
+  } catch (e) {
+    return {file, kind: 'error', note: `${file}로 보고서를 만들지 못했습니다(${e.message})`};
+  }
+}
+
 // intent: 요청 글로 가늠한 것('doc'·'app'·'none'). 요청 글을 받지 못한 실행(Cursor CLI 등)은 undefined이고 문서로 본다
-export async function handleFile(file, cwd, intent) {
+// make: 셸 명령이 모두 거절되는 실행(Cursor CLI의 -p)이라 만들지 못하고 남은 보고서 원고를 끝날 때 만든다
+export async function handleFile(file, cwd, intent, {make = false} = {}) {
   const parts = path.resolve(file).split(path.sep);
   if (parts.includes('.doc-kit')) {
     // 키트의 작업 파일은 입히지 않는다. 본문을 고치고 apply를 잊었으면 알린다
-    const m = /^(.+)\.body\.html$/.exec(path.basename(file));
+    const m = BODY.exec(path.basename(file));
     const target = inputOf(file) || (m && path.join(path.dirname(path.dirname(path.resolve(file))), `${m[1]}.html`));
     const stale = target && fs.existsSync(target) && newerThanFile(file, target) && (!m || bodyDiffers(file, target));
     return {file, kind: 'skip', note: stale ? `apply가 필요합니다: ${file}의 수정이 ${target}에 아직 없습니다` : null};
   }
+  if (isMd(file)) {
+    // 보고서의 원고. 꺼내거나 만든 뒤 고쳤는데 결과에 없으면 알린다
+    const target = inputOf(file);
+    if (!target && make && isDraft(file)) return makeReport(file);
+    const stale = target && newerThanFile(file, target) && bodyDiffers(file, target);
+    return {file, kind: 'skip', note: stale ? `apply가 필요합니다: ${file}의 수정이 ${target}에 아직 없습니다` : null};
+  }
   const source = readHtml(file);
   const name = path.basename(file);
+  if (!source.trim()) return {file, kind: 'skip', note: `제외: ${file} (빈 파일)`};
   if (isOff(source)) return {file, kind: 'excluded', note: `${name}: 제외 표식이 있어 키트를 넣지 않았습니다`};
   const skip = (why) => ({file, kind: 'skip', note: `제외: ${file} (${why})`});
   if (excludedByConfig(file)) return skip('.doc-kit.json의 exclude');
@@ -1249,6 +1294,25 @@ function describe(results, state, extra, fixing = []) {
   return {lines, urgent};
 }
 
+// 다른 세션이 쓴 파일인지: 아직 끝나지 않은 세션이 적어 둔 경로를 그 세션의 마지막 도구 사용까지 쓴 것이거나,
+// 끝난 세션이 처리하거나 물은 뒤 바뀌지 않은 것
+function othersOf(own) {
+  const now = Date.now();
+  const list = [];
+  try {
+    for (const n of own ? fs.readdirSync(stateDir()) : []) {
+      const f = path.join(stateDir(), n);
+      if (!n.endsWith('.json') || f === own || now - (statOf(f)?.mtimeMs ?? 0) > STALE_MS) continue;
+      const s = load(f);
+      if (s) list.push(s);
+    }
+  } catch {}
+  return (p) => {
+    const at = statOf(p)?.mtimeMs;
+    return at !== undefined && list.some((s) => (s.done || {})[p] === at || (s.open !== false && (s.paths || []).includes(p) && at <= (s.lastPost ?? 0) + 1500));
+  };
+}
+
 export async function runStop(state, cwd, opts = {}) {
   const began = Date.now();
   const base = state.start ?? began;
@@ -1278,9 +1342,13 @@ export async function runStop(state, cwd, opts = {}) {
   if (missing.length) extra.push(`기록된 파일을 찾지 못했습니다(옮겼거나 지웠을 수 있습니다): ${missing.slice(0, SKIP_NOTES_MAX).join(', ')}. 옮겼다면 새 위치에서 ensure를 실행하세요`);
 
   const scanned = new Set();
+  const works = new Set();
   const scanNotes = new Set();
   const activeRanges = ranges.filter((r) => r.active);
-  for (const d of new Set(activeRanges.map((r) => r.cwd).filter(Boolean))) if (!isHomeOrRoot(d)) scan(d, freshIn(activeRanges), scanNotes).forEach((p) => scanned.add(p));
+  for (const d of new Set(activeRanges.map((r) => r.cwd).filter(Boolean))) if (!isHomeOrRoot(d)) scan(d, freshIn(activeRanges), scanNotes, works).forEach((p) => scanned.add(p));
+  // 같은 폴더에서 다른 세션이 쓴 파일은 그 세션이 처리한다. 이 세션이 직접 쓴 파일(explicit)은 여기서 빠지지 않는다
+  const others = othersOf(opts.own);
+  for (const p of scanned) if (!explicit.includes(p) && others(p)) scanned.delete(p);
   scanNotes.forEach((m) => extra.push(m));
   const isKitFile = (p) => {
     try {
@@ -1367,7 +1435,7 @@ export async function runStop(state, cwd, opts = {}) {
   }
 
   const results = [...skipNotes];
-  const list = [...explicit, ...chosen, ...passThrough];
+  const list = [...explicit, ...chosen, ...passThrough, ...[...works].filter((p) => !explicit.includes(p) && !already(p, statOf(p) || {}))];
   const pending = [];
   const handled = {};
   for (const f of list) {
@@ -1376,7 +1444,7 @@ export async function runStop(state, cwd, opts = {}) {
       continue;
     }
     try {
-      let r = await handleFile(f, cwd, state.intent);
+      let r = await handleFile(f, cwd, state.intent, {make: opts.make});
       // 이 세션에서 이미 물은 파일은 다시 묻지 않는다(사용자가 원하지 않았을 수 있다)
       if (r.kind === 'ask' && (state.asked || []).includes(r.file)) r = {file: f, kind: 'skip', note: null};
       results.push(r);
@@ -1461,7 +1529,7 @@ export async function hook(agent, event) {
       const cwd = s.cwd || cwdOf(input);
       // 넘침을 모델에게 돌려보낼 수 있는 때: 끝(stop)이고, 이미 훅 때문에 이어 가는 중이 아닐 때. Cursor CLI의 end는 길이 없다
       const fixable = event === 'stop' && !input.stop_hook_active;
-      const {lines, urgent, failed, pending, handled, asks, overflows} = await runStop(s, cwd, {fixable});
+      const {lines, urgent, failed, pending, handled, asks, overflows} = await runStop(s, cwd, {fixable, own: f, make: event === 'end'});
       // 물은 파일, 넘침을 돌려보낸 파일과 요청의 성격은 세션 동안 이어 간다
       const keep = {...(s.intent ? {intent: s.intent} : {}), asked: [...new Set([...(s.asked || []), ...asks.map((r) => r.file)])].slice(-50), fixed: [...new Set([...(s.fixed || []), ...overflows.map((o) => o.file)])].slice(-50)};
       // 모두 처리한 뒤에야 기준 시각을 옮긴다. 처리 못 한 파일이 있으면 그대로 두어 다음에 다시 찾는다

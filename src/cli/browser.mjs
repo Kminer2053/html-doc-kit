@@ -38,11 +38,25 @@ export function killChrome(proc) {
   if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], {stdio: 'ignore', windowsHide: true});
   else proc.kill('SIGKILL');
 }
-// 돌려준 함수는 스스로 잘 닫은 뒤에 부른다
-export function guardChrome(proc, profile) {
-  if (!guardChrome.on) {
-    guardChrome.on = true;
+// 도중에 멈춰도 지울 임시 파일과 폴더. 시험용 사본에는 문서 내용이 그대로 들어 있어 남기면 안 된다
+const temps = new Set();
+export function guardTemp(p) {
+  guardExit();
+  temps.add(p);
+  return () => {
+    temps.delete(p);
+    fs.rmSync(p, {recursive: true, force: true});
+  };
+}
+function guardExit() {
+  if (!guardExit.on) {
+    guardExit.on = true;
     process.on('exit', () => {
+      for (const p of temps) {
+        try {
+          fs.rmSync(p, {recursive: true, force: true});
+        } catch {}
+      }
       const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
       for (const [p, dir] of live) {
         try {
@@ -60,6 +74,10 @@ export function guardChrome(proc, profile) {
     });
     for (const [sig, n] of [['SIGHUP', 1], ['SIGINT', 2], ['SIGTERM', 15]]) process.once(sig, () => process.exit(128 + n));
   }
+}
+// 돌려준 함수는 스스로 잘 닫은 뒤에 부른다
+export function guardChrome(proc, profile) {
+  guardExit();
   live.set(proc, profile);
   return () => live.delete(proc);
 }
@@ -318,8 +336,8 @@ const REPORT = `(()=>{
     }catch(e){bad.push(c.id+'('+e.message+')')}
   });
   r.close();dkKit.go(0);
-  const n=(i)=>dkKit.pages.slice(0,i+1).filter(p=>p.dataset.dkView==='screen').length;
-  return {bad:[...new Set(bad)],late:late.filter((x)=>!bad.includes(x)),over:r.overPrint().map((o)=>'화면 '+n(o.i)+'쪽 내용이 쪽 높이를 '+o.px+'px 넘습니다')};
+  const label=(i)=>{const v=dkKit.pages[i].dataset.dkView;return (v==='paper'?'서면 ':'화면 ')+dkKit.pages.slice(0,i+1).filter(p=>p.dataset.dkView===v).length+'쪽'};
+  return {bad:[...new Set(bad)],late:late.filter((x)=>!bad.includes(x)),over:r.overPrint().map((o)=>[label(o.i),label(o.i)+' 내용이 쪽 높이를 '+o.px+'px 넘습니다'])};
 })()`;
 
 // 저장·편집·이동·메모 단추가 실제로 보이고 눌리는가
@@ -359,7 +377,7 @@ export async function browserCheck(file, {timeout = 45000} = {}) {
   } catch (e) {
     return {status: 'skip', reason: `브라우저를 띄우지 못했습니다: ${e.message}`, warnings: []};
   }
-  let tmp = null;
+  let drop = null;
   const fail = (reason, warnings = []) => ({status: 'fail', reason, warnings});
   // 준비 시간 초과는 문서 탓이 아닐 수 있다(늦는 인터넷 그림, 스크립트가 꺼진 환경). 키트 코드가 사라진 경우만 실패다
   const notReady = async (label, warnings = []) => {
@@ -382,9 +400,14 @@ export async function browserCheck(file, {timeout = 45000} = {}) {
       if (rep.bad.length) return fail(`설명 화면을 그리지 못했습니다: ${rep.bad.join(', ')}`, warnings);
       if (rep.late.length) return fail(`설명을 반쯤 읽을 때까지 화면이 비어 있습니다: ${rep.late.join(', ')}. 대본에서 그 조각의 첫 [!…]을 첫 문장 앞으로 옮기세요`, warnings);
       if (b.errors.length) return fail(`스크립트 오류: ${b.errors[0]}`, warnings);
-      warnings.push(...rep.over);
+      // 같은 쪽을 두 번 알리지 않는다. 종이에 찍히는 모양으로 잰 값을 남긴다
+      for (const [page, m] of rep.over) {
+        const i = warnings.findIndex((w) => w.startsWith(`${page} 내용이 쪽 높이를 `));
+        warnings.splice(i < 0 ? warnings.length : i, i < 0 ? 0 : 1, m);
+      }
     }
-    const shown = await b.ev(`dkKit.state().shown`);
+    // 1.8까지의 파일에는 shown이 없다. 모든 쪽이 보이는 것으로 본다
+    const shown = await b.ev(`dkKit.state().shown||Array.from({length:dkKit.state().pages},(v,i)=>i)`);
     if (shown.length > 1) {
       await b.ev(`document.querySelector('#dk-next').click();1`);
       if ((await b.ev(`dkKit.state().index`)) !== shown[1]) return fail('쪽 이동이 되지 않습니다', warnings);
@@ -399,7 +422,8 @@ export async function browserCheck(file, {timeout = 45000} = {}) {
     const saved = await b.ev(`dkKit.cleanHtml()`);
     const leftovers = inspect(saved).errors;
     if (leftovers.length) return fail(`저장본이 온전하지 않습니다: ${leftovers[0]}`, warnings);
-    tmp = path.join(os.tmpdir(), `doc-kit-roundtrip-${process.pid}-${Date.now()}.html`);
+    const tmp = path.join(os.tmpdir(), `doc-kit-roundtrip-${process.pid}-${Date.now()}.html`);
+    drop = guardTemp(tmp);
     fs.writeFileSync(tmp, saved);
     b.errors.length = 0;
     if (!(await b.nav(tmp))) return notReady('저장본 ', warnings);
@@ -414,7 +438,7 @@ export async function browserCheck(file, {timeout = 45000} = {}) {
     return {status: 'fail', reason: `브라우저 시험을 끝내지 못했습니다: ${e.message}`, warnings: [], blame: 'env'};
   } finally {
     limit.cancel();
-    if (tmp) fs.rmSync(tmp, {force: true});
+    drop?.();
     await b.close().catch(() => {});
   }
 }

@@ -59,10 +59,11 @@ export function layout(doc) {
     const tableOf = (x, rows, from, ids) => {
       const cols = columns(x.rows, S.tb, S.w);
       const long = x.rows[0].map((h, i) => wordy(x.rows.slice(1).map((r) => plain(r[i]))));
+      const name = x.title ? ` aria-label="${esc(plain(x.title)).replace(/"/g, '&quot;')}${from ? ' (이어짐)' : ''}"` : '';
       const cell = (c, r, j, tag) => `<${tag}${ids ? ` id="${x.id}-${r}-${j}"` : ''} data-dk-text="" data-c="${x.id}-${r}-${j}"${tag === 'th' ? ` scope="${r ? 'row' : 'col'}"` : ''}${r && long[j] ? ' class="r-l"' : ''}>${keep(rich(c), ((S.w * cols[j]) / 100 - 12) / S.tb)}</${tag}>`;
       const high = (r, head) => Math.max(...r.map((c, j) => lines(plain(c), S.tb, (S.w * cols[j]) / 100 - 12, {weight: head || (!j && !paper) ? 700 : 400}))) * S.tb * S.lt + S.cell * 2 + 1;
       return {
-        html: `<table class="r-tb" data-t="${x.id}"><colgroup>${cols.map((c) => `<col style="width:${c.toFixed(2)}%">`).join('')}</colgroup><thead><tr>${x.rows[0].map((c, j) => (from ? cell(c, 0, j, 'th').replace(/ id="[^"]*"/, '') : cell(c, 0, j, 'th'))).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr>${r.map((c, j) => cell(c, from + i + 1, j, j ? 'td' : 'th')).join('')}</tr>`).join('')}</tbody></table>`,
+        html: `<table class="r-tb" data-t="${x.id}"${name}><colgroup>${cols.map((c) => `<col style="width:${c.toFixed(2)}%">`).join('')}</colgroup><thead><tr>${x.rows[0].map((c, j) => (from ? cell(c, 0, j, 'th').replace(/ id="[^"]*"/, '') : cell(c, 0, j, 'th'))).join('')}</tr></thead><tbody>${rows.map((r, i) => `<tr>${r.map((c, j) => cell(c, from + i + 1, j, j ? 'td' : 'th')).join('')}</tr>`).join('')}</tbody></table>`,
         head: high(x.rows[0], true) + 3,
         rows: x.rows.slice(1).map((r) => high(r)),
       };
@@ -81,28 +82,30 @@ export function layout(doc) {
         const capH = paper ? S.un * 1.6 + S.gt : Math.max(24, S.un * 1.5) + S.gt + 4;
         const probe = tableOf(x, x.rows.slice(1), 0, !paper);
         const whole = capH + probe.head + probe.rows.reduce((a, b) => a + b, 0) + S.gb;
-        const {room} = S;
-        if (whole <= room * 0.86) return [{html: cap + probe.html, h: whole}];
-        // 긴 표는 머리를 되풀이하며 나눈다
-        const out = [];
-        let from = 0;
-        while (from < probe.rows.length) {
-          let h = (from ? S.gt : capH) + probe.head + S.gb;
+        const all = {html: cap + probe.html, h: whole};
+        if (whole <= S.room * 0.86) return [all];
+        // 긴 표는 머리를 되풀이하며 나눈다. 한글처럼 쪽 끝까지 채운다. from번째 줄부터 space(px)에 드는 만큼 자른 조각과, 다음 조각이 시작할 줄을 준다
+        const cut = (from, space) => {
+          let h = (from ? 0 : capH) + probe.head;
           let to = from;
-          while (to < probe.rows.length && (to === from || h + probe.rows[to] <= room * 0.8)) h += probe.rows[to++];
-          out.push({html: (from ? '<div class="r-un"><span>(앞 쪽에서 이어짐)</span></div>' : cap) + tableOf(x, x.rows.slice(1 + from, 1 + to), from, !paper).html, h: h + (from ? 28 : 0)});
-          from = to;
-        }
-        return out;
+          while (to < probe.rows.length && (to === from || h + probe.rows[to] <= space)) h += probe.rows[to++];
+          const more = to < probe.rows.length;
+          // '이어짐'은 위 여백에 적는다. 한글 파일에는 없는 줄이라 자리를 차지하면 뒤의 줄이 밀린다
+          const html = (from ? '<div class="r-un r-more"><span>(앞 쪽에서 이어짐)</span></div>' : cap) + tableOf(x, x.rows.slice(1 + from, 1 + to), from, !paper).html;
+          return {html: more ? html.replace('class="r-tb"', 'class="r-tb r-cut"') : html, h: h + (more ? 0 : S.gb), to: more ? to : 0};
+        };
+        return [{...all, cut}];
       },
       fig(x) {
         const k = Math.round(tall(x.spec, withRows(x.spec, src).rows) * 100) / 100;
-        const H = Math.round(((S.fig * k) / S.w) * 732);
-        const env = still(src, x, H);
         const name = `<span data-dk-text="" data-p="${x.id}.title" data-k="*">${say(x.title || '')}</span>`;
         // 표와 그림의 제목은 서면형에서도 위에 둔다(행정안전부 행정문서 작성 가이드라인)
         const cap = paper ? `<figcaption class="r-cp"><b>그림 ${++fn}. ${name}</b></figcaption>` : `<figcaption class="r-un">${badge(x)}<b>${name}</b><span></span></figcaption>`;
-        return [{html: `<figure class="r-fig"${paper ? '' : ` id="${x.id}"`} data-f="${x.id}">${cap}<div class="r-pic" data-dk-lock=""${k === 1 ? '' : ` style="--k:${k}"`}>${svg(draw(x.spec, env), H, x.title)}</div></figure>`, h: S.fig * k + S.un * 1.6 + S.gt + S.gb + 6}];
+        const at = (z) => {
+          const H = Math.round(((S.fig * z) / S.w) * 732);
+          return {html: `<figure class="r-fig"${paper ? '' : ` id="${x.id}"`} data-f="${x.id}">${cap}<div class="r-pic" data-dk-lock=""${z === 1 ? '' : ` style="--k:${z}"`}>${svg(draw(x.spec, still(src, x, H)), H, x.title)}</div></figure>`, h: S.fig * z + S.un * 1.6 + S.gt + S.gb + 6};
+        };
+        return [{...at(k), low: (r) => at(Math.round(k * r * 100) / 100)}];
       },
       title() {
         const t = `<span data-dk-text="" data-dk-title="" data-p="title" data-k="*">${say(doc.title, 16)}</span>`;
@@ -110,7 +113,7 @@ export function layout(doc) {
         const by = `${say(doc.meta['부서'])}, ${say(paper ? doc.meta['날짜'] : shortDate(doc.meta['날짜']))}`;
         return paper
           ? [{html: `<h1 class="r-h1">${t}</h1>`, h: n * S.tt * 1.4 + 18}, {html: `<p class="r-wby">${by}</p>`, h: S.by * 1.5 + S.gb}]
-          : [{html: `<div class="r-tt" id="title" data-a="title">${t}</div><div class="r-by">&lt;${by}&gt;</div>`, h: n * S.tt * 1.4 + 28 + S.by * 1.5 + 2 * S.gb}];
+          : [{html: `<div class="r-tt" id="title" data-a="title" role="heading" aria-level="1">${t}</div><div class="r-by">&lt;${by}&gt;</div>`, h: n * S.tt * 1.4 + 28 + S.by * 1.5 + 2 * S.gb}];
       },
       sum() {
         const n = lines(paper ? doc.sum.w : doc.sum.s, S.sum, S.w - (paper ? 0 : 30));
@@ -142,7 +145,8 @@ export function layout(doc) {
         items.forEach((x, i) => {
           if (x.t === 'table') return out.push(...this.table(x));
           if (x.t === 'fig') return out.push(...this.fig(x));
-          out.push(this.item(x, sign[i], x.lv === 2 ? depth + 1 : depth));
+          // 딸린 항목(-)이 다음 쪽에 떨어지면 ○ 줄만 쪽 끝에 남는다. 첫 딸린 항목과는 떼지 않는다
+          out.push({...this.item(x, sign[i], x.lv === 2 ? depth + 1 : depth), ...(x.lv === 1 && items[i + 1]?.lv === 2 ? {keep: 1} : {})});
         });
         return out;
       },
@@ -189,16 +193,24 @@ ${doc.atts.map((a, i) => row('r-t1 r-t3', `붙임${many ? ` ${i + 1}` : ''}. `, 
       while (group[group.length - 1].keep && blocks[i + 1]) group.push(blocks[++i]);
       const h = group.reduce((a, b) => a + b.h, 0);
       const chap = group.find((b) => b.chapter);
-      // 짧은 장이 이어질 때만 한 쪽에 함께 둔다. 한 쪽에 한 장씩이면 빈 쪽이 많아진다
-      const next = chap && page.last && page.h + chap.whole > room * 0.7;
-      if (page.html.length && !open && (page.h + h > room || next)) fresh();
+      // 장은 새 쪽에서 시작한다. 다만 앞에 있는 것과 합쳐 쪽의 70% 안에 들면 이어 둔다. 한 쪽에 한 장씩이면 빈 쪽이 많아진다
+      const next = chap && page.h + chap.whole > room * 0.7;
+      const long = !open && group.at(-1).cut; // 한 쪽을 거의 다 차지하는 표. 절반 넘게 남은 쪽이면 거기서 시작한다
+      const top = long ? h - group.pop().h : h;
+      if (page.html.length && !open && ((long ? page.h + top > room / 2 : page.h + h > room) || next)) fresh();
       if (chap) {
         page.chapter ||= chap.chapter;
         page.last = chap.chapter;
       }
       group.forEach((b) => b.id && page.ids.push(b.id));
       page.html.push(...group.map((b) => b.html));
-      page.h += h;
+      page.h += top;
+      for (let from = 0, part; long && (part = long(from, room - page.h)); from = part.to) {
+        page.html.push(part.html);
+        page.h += part.h;
+        if (!part.to) break;
+        fresh();
+      }
     }
     return out;
   };
@@ -220,7 +232,14 @@ ${doc.atts.map((a, i) => row('r-t1 r-t3', `붙임${many ? ` ${i + 1}` : ''}. `, 
         if (part.reduce((a, x) => a + x.h, 0) < K.S.room * 0.25) part.slice(0, -1).forEach((x) => (x.keep = 1));
         main.push(...part);
       });
-      if (c.title) main[from].whole = main.slice(from).reduce((a, x) => a + x.h, 0);
+      if (!c.title) return;
+      // 그림이 조금 모자라 다음 쪽에 홀로 남는 장은 그림 높이를 줄여 쪽 수를 줄인다(15%까지)
+      const own = main.slice(from);
+      const count = (list) => flow(list, K.S.room).length;
+      const n = count(own);
+      const slim = n > 1 && own.some((x) => x.low) && [0.96, 0.92, 0.88, 0.85].map((r) => own.map((x) => (x.low ? {...x, ...x.low(r)} : x))).find((list) => count(list) < n);
+      if (slim) main.splice(from, own.length, ...slim);
+      main[from].whole = main.slice(from).reduce((a, x) => a + x.h, 0);
     });
     const tail = [...K.decision(), ...K.attLines()];
     const {room} = K.S;
@@ -260,13 +279,14 @@ ${doc.atts.map((a, i) => row('r-t1 r-t3', `붙임${many ? ` ${i + 1}` : ''}. `, 
   const screen = build('scr');
   // 배지 번호는 쪽마다 1부터
   const pageBadges = screen.map(() => 0);
+  const shown = []; // 좁혀서 다시 짜면 배지도 두 번 만들어진다. 화면에 실제로 놓인 것만 남긴다
   screen.forEach((p, i) => {
-    p.html = p.html.replace(/@@B(\d+)@@/g, (x, k) => (badges[k].n = ++pageBadges[i]));
+    p.html = p.html.replace(/data-badge="(\d+)"([^>]*><i>)@@B\1@@/g, (x, k, mid) => `data-badge="${shown.push({...badges[k], n: ++pageBadges[i]}) - 1}"${mid}${pageBadges[i]}`);
     if (pageBadges[i] > 5) warnings.push({page: i + 1, badges: pageBadges[i]});
   });
   const paper = build('ppr');
   if (warnings.length) screen.warnings = warnings;
-  return {pages: [...screen, ...paper], badges, warnings};
+  return {pages: [...screen, ...paper], badges: shown, warnings};
 }
 
 // 본문에 넣는 도식: 언제나 마지막 모습

@@ -56,6 +56,8 @@ function fits(s, at, gap, sc, end) {
   if (gap) return /^\s?원/.test(after);
   return !/^[천백십]$/.test(sc) || HARD.test(after) || !/^[가-힣]/.test(after);
 }
+// 안내에 보일 때는 뗐던 쉼표를 되돌린다(2400000원 → 2,400,000원). 연도에는 붙이지 않는다
+const comma = (t) => t.replace(/(?<![\d.])\d{4,}(?!\s?년)/g, (n) => n.replace(/\B(?=(\d{3})+$)/g, ','));
 // 다듬은 글에서 숫자를 차례로 읽는다. 조·억·만이 이어지는 수(1조 2천억, 6억 3천만, 3만 5천)는 하나로 본다
 function scan(s) {
   const raw = [...s.matchAll(PIECE)].map((m) => {
@@ -78,8 +80,15 @@ function scan(s) {
       i++;
     }
     v = Number(v.toPrecision(14));
-    const [u, len] = unitAt(s.slice(end));
-    out.push({show: s.slice(p.at, end + len).trim(), n: more ? v : p.n, v, u, w: s.slice(end, end + len).trim(), big: !!p.sc, step: k * 10 ** -dec, neg: /(?:[△▲]|(?:^|[\s(])-)\s?$/.test(s.slice(0, p.at)), at: p.at, end: end + len});
+    let [u, len] = unitAt(s.slice(end));
+    // "7할"은 70%, "7할 5푼"은 75%다
+    const tenth = !p.sc && /^할(?![인당부증])(?:\s?(\d)푼)?/.exec(s.slice(end));
+    if (tenth) {
+      v = v * 10 + Number(tenth[1] || 0);
+      [u, len] = ['%', tenth[0].length];
+      if (tenth[1]) i++;
+    }
+    out.push({show: comma(s.slice(p.at, end + len).trim()), n: more || tenth ? v : p.n, v, u, w: s.slice(end, end + len).trim(), big: !!p.sc, step: k * 10 ** -dec, neg: /(?:[△▲]|(?:^|[\s(])-)\s?$/.test(s.slice(0, p.at)), at: p.at, end: end + len});
   }
   // "25~30분"의 25에도 단위를 준다
   out.forEach((x, i) => {
@@ -251,7 +260,8 @@ function koNumber(t) {
 }
 const COUNTER = '명|사람|개|곳|군데|살|번(?!째)|가지|차례|건|장|권|달|시간|시|마리|배|대|층|자리|쪽|채|쌍|해|면|동|호';
 export function digitsOf(say) {
-  let s = String(say || '').replace(/유월/g, '6월').replace(/시월/g, '10월');
+  // "이 사이 오 년"의 '사이'와 '공백'은 수가 아니다. 보이지 않는 글자로 끊어 두고 끝에 되돌린다
+  let s = String(say || '').replace(/유월/g, '6월').replace(/시월/g, '10월').replace(/(?<![가-힣])사이(?=[\s에의])|공백/g, (m) => `${m[0]}\u200b${m[1]}\u200b`);
   s = s.replace(/(월\s?)([이삼]?십?[일이삼사오육칠팔구]?)\s?일(?![월십])/g, (m, a, d) => (d ? `${a}${koNumber(d)}일` : m));
   s = s.replace(/([이삼사오육칠팔구십])\s?분의\s?([일이삼사오육칠팔구])/g, (m, a, b) => `${koNumber(b)}/${koNumber(a)}`);
   s = s.replace(new RegExp(`(?<![가-힣])((?:[이삼사오육칠팔구]?천\\s?)?(?:[이삼사오육칠팔구]?백\\s?)?)(열|스물|스무|서른|마흔|쉰|예순|일흔|여든|아흔)?\\s?(하나|한|둘|두|셋|세|넷|네|다섯|여섯|일곱|여덟|아홉)?(?=\\s?(?:${COUNTER}))`, 'g'), (m, big, t, o) => {
@@ -260,12 +270,15 @@ export function digitsOf(say) {
     const one = o ? {하나: 1, 둘: 2, 셋: 3, 넷: 4}[o] || ONE.indexOf(o) : 0;
     return String((big ? koNumber(big.replace(/\s/g, '')) : 0) + ten + one);
   });
-  return s.replace(/(?<![가-힣])[영공일이삼사오육칠팔구십백천만억조](?:\s?[영공일이삼사오육칠팔구십백천만억조])*(?:\s?점\s?[영공일이삼사오육칠팔구]+(?:\s?[십백천만억조]+)?)?/g, (m, at, all) => {
+  return s.replace(/(?<![가-힣]|\d[\d,.]*\s?)[영공일이삼사오육칠팔구십백천만억조](?:\s?[영공일이삼사오육칠팔구십백천만억조])*(?:\s?점\s?[영공일이삼사오육칠팔구]+(?:\s?[십백천만억조]+)?)?/g, (m, at, all) => {
     const next = all.slice(at + m.length);
     if (!unitAt(next)[0] && !(m.length > 1 && /[십백천만억조점]/.test(m) && !/^[가-힣]/.test(next))) return m;
-    const v = koNumber(m);
-    return v === null ? m : String(v);
-  });
+    // "이 오 년 동안"처럼 띄어 쓴 한 자리 숫자가 잇따르면 앞은 수가 아니라 말이다
+    const from = [...m.split('점')[0].matchAll(/[일이삼사오육칠팔구]\s+(?=[일이삼사오육칠팔구])/g)].at(-1);
+    const cut = from ? from.index + from[0].length : 0;
+    const v = koNumber(m.slice(cut));
+    return v === null ? m : m.slice(0, cut) + v;
+  }).replace(/\u200b/g, '');
 }
 
 // ── 조사 ──
@@ -297,29 +310,43 @@ export function checkSum(text) {
 // 답은 마지막 자리 하나까지 어긋나도 된다. 한두 자리로 어림한 답(3억)은 반올림한 만큼만 봐준다
 export const close = (want, got, step) => Math.abs(want - got) <= step * (Math.abs(got) / step >= 99.5 ? 1.01 : 0.501);
 function sumOf(line) {
+  line = line.replace(/(?<=\s)[−–](?=\s)/g, '-');
   const i = line.lastIndexOf('=');
   if (i < 0) return null;
   let left = line.slice(0, i);
   if (left.includes('=')) left = left.slice(left.lastIndexOf('=') + 1);
   left = left.replace(/^[^:]*:\s*/, '');
-  if (!/[×*÷/+]|\s-\s/.test(left) || /[()]/.test(left)) return null;
+  if (!/[×*÷/+]|\s-\s/.test(left)) return null;
   // 답 뒤의 괄호나 견주는 말(= 10억 원(예산의 83%), = 240백만 원 < 예산 300백만 원)은 답이 아니다
   const rights = amounts(line.slice(i + 1).split(/[(（<>≤≥〈]/)[0]).map(worth);
   if (!rights.length) return null;
-  let total = 0;
   let plainLeft = true;
-  for (const [sign, term] of left.split(/(?<=\s)([+-])(?=\s)/).reduce((a, x, n, all) => (n % 2 ? a : [...a, [n ? all[n - 1] : '+', x]]), [])) {
-    let v = null;
-    for (const [op, f] of term.split(/([×*÷/])/).reduce((a, x, n, all) => (n % 2 ? a : [...a, [n ? all[n - 1] : '×', x]]), [])) {
-      const q = worth(amounts(f).at(-1));
-      if (!q) return null;
-      if (q.big || q.u === '원' || q.u === '%') plainLeft = false;
-      v = v === null ? q.w : /[×*]/.test(op) ? v * q.w : v / q.w;
+  const held = []; // 먼저 셈한 괄호. 글에는 ⟦몇째⟧만 남긴다
+  const value = (text) => {
+    let total = 0;
+    for (const [sign, term] of text.split(/(?<=\s)([+-])(?=\s)/).reduce((a, x, n, all) => (n % 2 ? a : [...a, [n ? all[n - 1] : '+', x]]), [])) {
+      let v = null;
+      for (const [op, f] of term.split(/([×*÷/])/).reduce((a, x, n, all) => (n % 2 ? a : [...a, [n ? all[n - 1] : '×', x]]), [])) {
+        const h = /⟦(\d+)⟧/.exec(f);
+        const q = h ? {w: held[h[1]]} : worth(amounts(f).at(-1));
+        if (!q) return null;
+        if (q.big || q.u === '원' || q.u === '%') plainLeft = false;
+        v = v === null ? q.w : /[×*]/.test(op) ? v * q.w : v / q.w;
+      }
+      total += sign === '-' ? -v : v;
     }
-    total += sign === '-' ? -v : v;
+    return total;
+  };
+  for (let m; (m = /[(（]([^()（）]*)[)）]/.exec(left)); ) {
+    const v = /\d.*[×*÷/+].*\d|\d.*\s-\s.*\d/.test(m[1]) ? value(m[1]) : null;
+    if (v === null) return null; // 셈이 아닌 말이 든 괄호는 읽지 않는다
+    held.push(v);
+    left = `${left.slice(0, m.index)} ⟦${held.length - 1}⟧ ${left.slice(m.index + m[0].length)}`;
   }
+  const total = value(left);
+  if (total === null || !Number.isFinite(total)) return null;
   const by100 = /[×*]\s*100(?![\d.,])/.test(left);
   const fine = (r) => close(total, r.w, r.s) || (r.u === '%' && by100 && close(total / 100, r.w, r.s)) || (plainLeft && r.big && close(total, r.n, r.step / (r.v / r.n)));
   const right = rights.find(fine) || rights.at(-1);
-  return {ok: fine(right), got: right.w, want: total, step: right.s};
+  return {ok: fine(right), got: right.w, want: total, step: right.s, u: right.u};
 }

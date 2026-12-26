@@ -168,6 +168,6 @@ export function inspect(source) {
     });
     missing = missingOf(texts.join('') + (textIn(book) || '') + (isReport ? textIn(byId(tree, 'dk-report-data')) : ''), textIn(byId(tree, 'dk-font-style')) || '');
   }
-  return {errors: [...new Set(errors)], version, pages: pages.length, ...(isReport ? {views: {screen: pages.filter((p) => attr(p, 'data-dk-view') === 'screen').length, paper: pages.filter((p) => attr(p, 'data-dk-view') === 'paper').length}} : {}), newer: future && !errors.length, missing, loose, isReport};
+  return {errors: [...new Set(errors)], version, pages: pages.length, ...(isReport ? {views: {screen: pages.filter((p) => attr(p, 'data-dk-view') === 'screen').length, paper: pages.filter((p) => attr(p, 'data-dk-view') === 'paper').length, att: pages.filter((p) => attr(p, 'data-dk-view') === 'screen' && find(p, (c) => classes(c).includes('r-attp'))).length}} : {}), newer: future && !errors.length, missing, loose, isReport};
 }
 export {VERSION};

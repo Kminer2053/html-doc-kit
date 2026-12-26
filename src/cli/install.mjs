@@ -25,6 +25,12 @@ function stripOurs(list) {
     return hooks.length === h.hooks.length ? [h] : hooks.length ? [{...h, hooks}] : [];
   });
 }
+// 우리 훅만 든 자리가 있으면 그 자리에 바꿔 넣는다. Codex는 훅 승인을 자리 번호로 기억해서, 뒤로 옮기면 함께 있던 사용자 훅의 승인까지 풀린다
+function putOurs(list, entry) {
+  const each = (Array.isArray(list) ? list : []).map((h) => stripOurs([h]));
+  const at = each.findIndex((left) => !left.length);
+  return at < 0 ? [...each.flat(), entry] : each.flatMap((left, i) => (i === at ? [entry] : left));
+}
 const hasOurs = (list) => Array.isArray(list) && list.some((h) => isOurCommand(h?.command) || (Array.isArray(h?.hooks) && h.hooks.some((x) => isOurCommand(x?.command))));
 const samePath = (a, b) => {
   const real = (f) => {
@@ -127,10 +133,11 @@ const writeJson = (f, v) => {
 };
 function rules(cli) {
   return `HTML 문서(보고서, 장표, 회의록, 소개 자료 등 사람이 읽는 HTML 파일)를 만들거나 고칠 때는 html-doc-kit 스킬을 쓴다. Artifact나 다른 게시 기능이 아니라 작업 폴더의 파일로 만든다.
-- 문서가 분명하면 묻지 않고 쓴다. 문서인지 애매하면 뷰어·편집기를 넣을지 먼저 한 번 묻는다. 게임·계산기 같은 단독 실행 프로그램과 웹앱·웹사이트의 HTML에는 쓰지 않는다. 끝날 때 훅이 넣을지 물어보라고 하면 사용자에게 묻고, 원하면 알려 준 명령을 실행한다.
+- 문서가 분명하면 묻지 않고 쓴다. 문서인지 애매하면("이거 HTML로 만들어줘"처럼 무엇을 만들지 말하지 않은 요청) 짐작해서 만들지 말고 뷰어·편집기를 넣을지 먼저 한 번 묻는다. 게임·계산기 같은 단독 실행 프로그램과 웹앱·웹사이트의 HTML에는 쓰지 않는다. 끝날 때 훅이 넣을지 물어보라고 하면 사용자에게 묻고, 원하면 알려 준 명령을 실행한다.
+- 결재·승인을 받을 보고서나 안을 고르는 검토 보고서를 써 달라고 하면 HTML이라고 하지 않아도 이 스킬의 의사결정 보고서로 만든다(한글 파일도 거기서 나온다). 한글·워드·PPT 같은 다른 형식이나 다른 도구를 정해 말했으면 그대로 따른다.
 - 만들기: 본문만 마크다운이나 HTML 조각으로 쓰고 \`node "${cli}" build 본문파일 -o 결과.html\`을 실행한다. 뷰어와 편집기 코드를 직접 쓰지 않는다.
 - 이미 있는 HTML: \`node "${cli}" ensure 파일.html\`
-- 키트 파일 고치기: 통째로 읽지 말고 \`node "${cli}" extract 파일.html\`로 본문을 꺼내 고친 뒤 \`node "${cli}" apply 본문파일 파일.html\`을 실행한다.
+- 키트로 만든 파일 고치기(앞에서 만든 보고서의 날짜 하나를 바꾸는 일도): 파일을 통째로 읽거나 검색해서 직접 바꾸지 않는다. 같은 글이 여러 곳에 있어 어긋난다. \`node "${cli}" extract 파일.html\`로 본문을 꺼내 고친 뒤 \`node "${cli}" apply 본문파일 파일.html\`을 실행한다.
 - 끝나면 \`node "${cli}" check 결과.html\`로 확인한다.`;
 }
 function upsertBlock(file, text) {
@@ -149,7 +156,13 @@ function dropBlock(file) {
 const nestedHook = (cmd, matcher) => ({...(matcher ? {matcher} : {}), hooks: [{type: 'command', command: cmd, timeout: 120}]});
 function mergeNested(cfg, event, entry) {
   cfg.hooks = cfg.hooks || {};
-  cfg.hooks[event] = [...stripOurs(cfg.hooks[event]), entry];
+  cfg.hooks[event] = putOurs(cfg.hooks[event], entry);
+}
+const CURSOR_NOTE = 'description: HTML 문서를 만들 때 html-doc-kit을 쓴다';
+// 사용자가 같은 이름의 규칙 파일을 먼저 만들어 두었으면 덮거나 지우지 않고 옆에 다른 이름으로 둔다
+function cursorRule(home) {
+  const f = path.join(home, '.cursor', 'rules', 'html-doc-kit.mdc');
+  return !fs.existsSync(f) || fs.readFileSync(f, 'utf-8').includes(CURSOR_NOTE) ? f : path.join(home, '.cursor', 'rules', 'html-doc-kit-rules.mdc');
 }
 function paths(home) {
   return {
@@ -161,7 +174,7 @@ function paths(home) {
     cursorHooks: path.join(home, '.cursor', 'hooks.json'),
     claudeMd: path.join(home, '.claude', 'CLAUDE.md'),
     codexMd: path.join(home, '.codex', 'AGENTS.md'),
-    cursorRule: path.join(home, '.cursor', 'rules', 'html-doc-kit.mdc'),
+    cursorRule: cursorRule(home),
     codexConfig: path.join(home, '.codex', 'config.toml'),
   };
 }
@@ -174,7 +187,7 @@ const HOOK_EVENTS = {
 // sessionStart·afterFileEdit·afterShellExecution·sessionEnd는 온다. 그래서 세션 시작·끝에도 같은 처리를 건다
 const CURSOR_HOOKS = [['beforeSubmitPrompt', 'prompt'], ['afterFileEdit', 'post'], ['afterShellExecution', 'post'], ['stop', 'stop'], ['sessionStart', 'start'], ['sessionEnd', 'end']];
 // Cursor 지침에만 덧붙인다. Cursor CLI는 승인 목록 밖의 셸 명령을 거절해 build를 못 하는 일이 있다
-const CURSOR_EXTRA = `- HTML 코드를 대화창에 출력하지 말고 작업 폴더의 파일로 쓴다. 문서 요청인데 셸 명령이 거절돼 build를 못 하면 묻지 말고 완성 HTML 파일을 직접 쓴다. 작업이 끝날 때 훅이 뷰어·편집기를 넣는다.`;
+const CURSOR_EXTRA = `- HTML 코드를 대화창에 출력하지 말고 작업 폴더의 파일로 쓴다. 문서 요청인데 셸 명령이 거절돼 build를 못 하면 묻지 말고 완성 HTML 파일을 직접 쓴다. 작업이 끝날 때 훅이 뷰어·편집기를 넣는다. 의사결정 보고서만은 HTML을 쓰지 말고 원고(.md)를 작업 폴더에 둔다. 끝날 때 훅이 같은 이름의 .html로 만든다고 사용자에게 알린다.`;
 const hookFile = (p, a) => ({claude: p.claudeSettings, codex: p.codexHooks, cursor: p.cursorHooks})[a];
 const instructionFile = (p, a) => ({claude: p.claudeMd, codex: p.codexMd, cursor: p.cursorRule})[a];
 const skillDir = (p, a) => (a === 'claude' ? p.claudeSkill : p.agentsSkill);
@@ -273,11 +286,11 @@ export function install({home = os.homedir(), agents = ALL_AGENTS, platform = pr
     c.version = c.version || 1;
     c.hooks = c.hooks || {};
     for (const [event, name] of CURSOR_HOOKS) {
-      c.hooks[event] = [...stripOurs(c.hooks[event]), {command: cmd('cursor', name)}];
+      c.hooks[event] = putOurs(c.hooks[event], {command: cmd('cursor', name)});
     }
     writeJson(p.cursorHooks, c);
     fs.mkdirSync(path.dirname(p.cursorRule), {recursive: true});
-    fs.writeFileSync(p.cursorRule, `---\ndescription: HTML 문서를 만들 때 html-doc-kit을 쓴다\nalwaysApply: true\n---\n${rules(p.bin)}\n${CURSOR_EXTRA}\n`);
+    fs.writeFileSync(p.cursorRule, `---\n${CURSOR_NOTE}\nalwaysApply: true\n---\n${rules(p.bin)}\n${CURSOR_EXTRA}\n`);
     done.push(AGENT_NAMES.cursor);
   }
   try {
@@ -320,10 +333,22 @@ export function uninstall({home = os.homedir(), agents = ALL_AGENTS} = {}) {
   return agents.map((a) => AGENT_NAMES[a]);
 }
 
-// Codex 승인 키는 설정 파일 경로:이벤트:번호 꼴이다. 전역 훅 키는 실제 승인으로 아직 확인하지 못했다
-const CODEX_EVENTS = {prompt: 'user_prompt_submit', post: 'post_tool_use', stop: 'stop'};
+// Codex 승인 키는 `설정 파일 경로:이벤트:묶음 번호:훅 번호` 꼴이다(실제 전역 설정에서 확인)
+const CODEX_EVENTS = {prompt: ['UserPromptSubmit', 'user_prompt_submit'], post: ['PostToolUse', 'post_tool_use'], stop: ['Stop', 'stop']};
 // Windows의 Codex는 키를 작은따옴표 리터럴과 역슬래시 경로로 쓴다('C:\\Users\\...\\.codex\\hooks.json:stop:0:0')
-export const codexTrusted = (conf, event) => new RegExp(`\\[hooks\\.state\\.(["'])[^"'\\n]*\\.codex[\\\\/]+hooks\\.json:${event}:[^"'\\n]*\\1\\]\\s*\\n\\s*trusted_hash`, 'i').test(conf);
+// files와 spot을 주면 그 설정 파일의 그 자리만 본다. 다른 폴더의 훅이나 사용자 훅을 승인한 기록은 우리 훅의 승인이 아니다
+export function codexTrusted(conf, event, files, spot) {
+  const flat = (f) => f.replace(/[\\/]+/g, '/').toLowerCase();
+  return [...conf.matchAll(/\[hooks\.state\.(["'])((?:(?!\1)[^\n])*)\1\]\s*\n\s*trusted_hash/g)].some(([, , key]) => {
+    const m = /^(.*\.codex[\\/]+hooks\.json):([a-z_]+):(.+)$/i.exec(key);
+    return !!m && m[2] === event && (!files || files.some((f) => flat(f) === flat(m[1]))) && (!spot || m[3] === spot);
+  });
+}
+// 우리 훅이 있는 자리(묶음 번호:훅 번호)
+function spotOf(list) {
+  const i = Array.isArray(list) ? list.findIndex((h) => Array.isArray(h?.hooks) && h.hooks.some((x) => isOurCommand(x?.command))) : -1;
+  return i < 0 ? '' : `${i}:${list[i].hooks.findIndex((x) => isOurCommand(x?.command))}`;
+}
 
 // agents를 주지 않으면 설치 흔적이 있는 에이전트를 본다. 흔적이 하나도 없으면 전부 본다
 // 설치된 우리 훅 명령들. 앞부분(node와 실행 파일)이 같은지 보고 시험하는 데 쓴다
@@ -399,7 +424,9 @@ export function doctor({home = os.homedir(), agents, platform = process.platform
   }
   if (targets.includes('codex')) {
     const conf = fs.existsSync(p.codexConfig) ? fs.readFileSync(p.codexConfig, 'utf-8') : '';
-    const waiting = Object.entries(CODEX_EVENTS).filter(([, event]) => !codexTrusted(conf, event)).map(([name]) => name);
+    const hooks = hooksOf(p, 'codex');
+    const files = [p.codexHooks, fs.existsSync(p.codexHooks) ? fs.realpathSync(p.codexHooks) : p.codexHooks];
+    const waiting = Object.entries(CODEX_EVENTS).filter(([, [name, event]]) => !codexTrusted(conf, event, files, spotOf(hooks[name]))).map(([name]) => name);
     say(waiting.length === 0, waiting.length ? `Codex 훅 승인 필요(${waiting.join(', ')}): 터미널에서 codex를 실행해 훅 승인 안내를 따르세요${platform === 'win32' ? '(Codex 앱만 설치해 codex 명령이 없으면 PowerShell에서 & "$env:LOCALAPPDATA\\OpenAI\\Codex\\bin\\<폴더>\\codex.exe" --no-daemon)' : ''}. 승인 전에는 Codex에서 자동 복구가 돌지 않습니다. Codex를 쓰지 않으면 uninstall --agents codex로 빼세요` : 'Codex 훅 승인됨(prompt, post, stop)');
   }
   return lines;
