@@ -914,6 +914,36 @@ const keep = {hooks: {Stop: [{hooks: [{type: 'command', command: 'mine'}]}]}, th
 fs.writeFileSync(path.join(ih, '.claude/settings.json'), JSON.stringify(keep));
 fs.writeFileSync(path.join(ih, '.claude/CLAUDE.md'), '# 내 지침\n');
 fs.writeFileSync(path.join(ih, '.cursor/hooks.json'), JSON.stringify({version: 1, hooks: {stop: [{command: 'mine'}]}}));
+// 깨진 설정: 설치는 아무것도 바꾸지 않고 멈추고, 제거는 나머지를 끝까지 지운다
+{
+  const bh = path.join(OUT, 'broken-home');
+  fs.rmSync(bh, {recursive: true, force: true});
+  const at = (...n) => path.join(bh, ...n);
+  const files = () => fs.readdirSync(bh, {recursive: true, withFileTypes: true}).filter((d) => d.isFile()).map((d) => path.relative(bh, path.join(d.parentPath, d.name))).sort().join();
+  const broken = '{"model": "x", "hooks": { // 닫는 괄호가 없다';
+  fs.mkdirSync(at('.claude'), {recursive: true});
+  fs.mkdirSync(at('.codex'), {recursive: true});
+  fs.writeFileSync(at('.claude', 'settings.json'), broken);
+  fs.writeFileSync(at('.codex', 'hooks.json'), '[]');
+  const i1 = run('install', '--home', bh, '--agents', 'claude,codex,cursor');
+  ok('깨진 설정: 설치는 파일을 모두 알리고 아무것도 만들지 않음', i1.status === 2 && i1.stderr.includes('settings.json') && i1.stderr.includes('hooks.json') && i1.stderr.includes('install --agents cursor') && files() === [path.join('.claude', 'settings.json'), path.join('.codex', 'hooks.json')].join(), i1.stderr + files());
+  ok('깨진 설정: 나머지 에이전트만 설치됨', run('install', '--home', bh, '--agents', 'cursor').status === 0 && fs.existsSync(at('.cursor', 'hooks.json')));
+  const d1 = run('doctor', '--home', bh, '--agents', 'claude');
+  ok('깨진 설정: doctor가 읽지 못한 까닭을 알림', d1.status === 1 && /문제  Claude Code 훅 .*읽지 못해/.test(d1.stdout), d1.stdout);
+  const u1 = run('uninstall', '--home', bh);
+  ok('깨진 설정: 제거는 나머지를 끝까지 지우고 사용자 파일은 그대로 둠', u1.status === 0 && u1.stdout.includes('키트 훅은 없습니다') && fs.readFileSync(at('.claude', 'settings.json'), 'utf-8') === broken && files() === [path.join('.claude', 'settings.json'), path.join('.codex', 'hooks.json')].join(), u1.stdout + u1.stderr + files());
+  // 설치한 뒤에 사용자가 설정을 깨뜨렸다: 훅 글자가 남아 있으면 실행 파일을 남기고 알린다
+  fs.rmSync(at('.codex'), {recursive: true, force: true});
+  fs.writeFileSync(at('.claude', 'settings.json'), '{}');
+  run('install', '--home', bh, '--agents', 'claude,cursor');
+  const good = fs.readFileSync(at('.claude', 'settings.json'), 'utf-8');
+  fs.writeFileSync(at('.claude', 'settings.json'), good.slice(0, -4));
+  const u2 = run('uninstall', '--home', bh);
+  const kept = fs.existsSync(at('.doc-kit', 'bin', 'doc-kit.mjs'));
+  fs.writeFileSync(at('.claude', 'settings.json'), good);
+  const u3 = run('uninstall', '--home', bh);
+  ok('깨진 설정: 키트 훅이 남아 있으면 실행 파일을 두고 알리며, 고친 뒤 다시 제거하면 모두 지워짐', u2.status === 1 && u2.stderr.includes('키트 훅이 남아 있습니다') && kept && !fs.existsSync(at('.cursor', 'hooks.json')) && u3.status === 0 && !files().includes('doc-kit.mjs'), u2.stdout + u2.stderr + files());
+}
 ok('설치', run('install', '--home', ih).status === 0);
 run('install', '--home', ih);
 const cl = JSON.parse(fs.readFileSync(path.join(ih, '.claude/settings.json'), 'utf-8'));

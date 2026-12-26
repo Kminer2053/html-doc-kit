@@ -179,7 +179,11 @@ try {
     doctor(o).forEach((l) => console.log(l));
     console.log('참고: 훅은 macOS의 Claude Code·Codex·Cursor와 Antigravity CLI에서 확인했습니다. Cursor CLI(agent -p)에서는 결과가 ~/.doc-kit/hook.log에만 남습니다. 자세한 범위는 README를 보세요');
   } else if (cmd === 'uninstall') {
-    console.log(`제거: ${uninstall(o).join(', ')}`);
+    const done = uninstall(o);
+    console.log(`제거: ${done.join(', ')}`);
+    done.untouched.forEach((m) => console.log(`참고: ${m}. 이 파일에 키트 훅은 없습니다`));
+    done.left.forEach((m) => console.error(`오류: ${m}. 키트 훅이 남아 있습니다. 이 파일을 고친 뒤 uninstall을 다시 실행하세요`));
+    if (done.left.length) process.exitCode = 1;
   } else if (cmd === 'update') {
     const u = await selfUpdate({force: true, home: o.home});
     const say = {

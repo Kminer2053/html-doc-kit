@@ -116,10 +116,12 @@ export function nodeToken({platform = process.platform, env = process.env, execP
 const isSkill = (d) => fs.existsSync(path.join(d, 'SKILL.md')) && fs.existsSync(path.join(d, 'scripts', 'doc-kit.mjs'));
 const readJson = (f, fallback) => {
   try {
-    return JSON.parse(fs.readFileSync(f, 'utf-8'));
+    const v = JSON.parse(fs.readFileSync(f, 'utf-8'));
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('설정 묶음({ … })이 아닙니다');
+    return v;
   } catch (e) {
     if (e.code === 'ENOENT') return fallback;
-    throw new Error(`${f}를 읽지 못해 건드리지 않았습니다: ${e.message}`);
+    throw new Error(`${f}을 읽지 못해 그대로 두었습니다(${e.message})`);
   }
 };
 // 처음 고칠 때 .doc-kit-bak을, 그 뒤로 내용이 바뀔 때마다 시각을 붙인 백업을 남긴다
@@ -279,6 +281,17 @@ function hooksOf(p, a) {
   }
 }
 const isInstalled = (p, a) => Object.values(hooksOf(p, a)).some(hasOurs);
+// 읽을 수 없는 설정 파일이면 까닭을, 아니면 빈 글을 준다
+function unreadable(p, a) {
+  try {
+    readJson(hookFile(p, a), {});
+    return '';
+  } catch (e) {
+    return e.message;
+  }
+}
+// 읽을 수 없는 설정에 우리 훅이 글자로 남아 있는가. 사용자가 그 파일을 고치면 훅이 다시 돌므로 실행 파일을 남겨야 한다
+const leftover = (p, a) => !!unreadable(p, a) && fs.readFileSync(hookFile(p, a), 'utf-8').includes('doc-kit.mjs');
 function checkAgents(agents) {
   const bad = agents.filter((a) => !ALL_AGENTS.includes(a));
   if (bad.length) throw new Error(`알 수 없는 에이전트입니다: ${bad.join(', ')} (${ALL_AGENTS.join(', ')} 중에서 고르세요)`);
@@ -338,6 +351,12 @@ export function install({home = os.homedir(), agents = ALL_AGENTS.filter((a) => 
   checkAgents(agents);
   const p = paths(home);
   const src = findSource(p);
+  // 하나라도 읽을 수 없으면 시작하지 않는다. 중간에 멈추면 스킬만 깔리고 훅이 없는 채로 남는다
+  const bad = agents.filter((a) => unreadable(p, a));
+  if (bad.length) {
+    const rest = agents.filter((a) => !bad.includes(a));
+    throw new Error(`${bad.map((a) => unreadable(p, a)).join('\n')}\n아무것도 설치하지 않았습니다. 이 파일을 고친 뒤 install을 다시 실행하세요${rest.length ? `. 나머지만 먼저 설치하려면 install --agents ${rest.join(',')}` : ''}`);
+  }
   const node = nodeToken({platform, env, probe, readReg});
   fs.mkdirSync(path.dirname(p.bin), {recursive: true});
   if (!samePath(path.join(src, 'scripts', 'doc-kit.mjs'), p.bin)) fs.copyFileSync(path.join(src, 'scripts', 'doc-kit.mjs'), p.bin);
@@ -396,9 +415,11 @@ export function install({home = os.homedir(), agents = ALL_AGENTS.filter((a) => 
 export function uninstall({home = os.homedir(), agents = ALL_AGENTS} = {}) {
   checkAgents(agents);
   const p = paths(home);
+  // 읽을 수 없는 설정은 두고 나머지를 끝까지 지운다
+  const bad = agents.filter((a) => unreadable(p, a));
   for (const a of agents) {
     const f = hookFile(p, a);
-    if (fs.existsSync(f)) dropHooks(f, a);
+    if (!bad.includes(a) && fs.existsSync(f)) dropHooks(f, a);
   }
   if (agents.includes('claude')) {
     dropBlock(p.claudeMd);
@@ -412,11 +433,12 @@ export function uninstall({home = os.homedir(), agents = ALL_AGENTS} = {}) {
     wipe(p.gravitySkill);
     dropTmp(p.gravitySkill, 0);
   }
-  if (!isInstalled(p, 'codex') && !isInstalled(p, 'cursor')) {
+  const uses = (a) => isInstalled(p, a) || leftover(p, a);
+  if (!uses('codex') && !uses('cursor')) {
     wipe(p.agentsSkill);
     dropTmp(p.agentsSkill, 0);
   }
-  if (!ALL_AGENTS.some((a) => isInstalled(p, a))) {
+  if (!ALL_AGENTS.some(uses)) {
     fs.rmSync(p.bin, {force: true});
     // 훅이 쓰던 기록. 원본 백업(.doc-kit/backup)은 사용자 것이므로 남긴다
     const own = path.join(home, '.doc-kit');
@@ -431,7 +453,10 @@ export function uninstall({home = os.homedir(), agents = ALL_AGENTS} = {}) {
       uninstallFonts({home});
     } catch {}
   }
-  return agents.map((a) => AGENT_NAMES[a]);
+  const done = agents.map((a) => AGENT_NAMES[a]);
+  done.untouched = bad.filter((a) => !leftover(p, a)).map((a) => unreadable(p, a));
+  done.left = bad.filter((a) => leftover(p, a)).map((a) => unreadable(p, a));
+  return done;
 }
 
 // Codex 승인 키는 `설정 파일 경로:이벤트:묶음 번호:훅 번호` 꼴이다(실제 전역 설정에서 확인)
@@ -514,7 +539,8 @@ export function doctor({home = os.homedir(), agents, platform = process.platform
     const hooks = hooksOf(p, a);
     const missing = HOOK_EVENTS[a].filter((e) => !hasOurs(hooks[e]));
     const lost = nodeOk(ourCommands(hooks)) ? '' : ', Node 경로 없음';
-    say(!missing.length && !lost, `${AGENT_NAMES[a]} 훅 ${f}${missing.length ? ` (없음: ${missing.join(', ')})` : ''}${lost}`);
+    if (unreadable(p, a)) say(false, `${AGENT_NAMES[a]} 훅 ${unreadable(p, a)}. 이 파일을 고친 뒤 install을 다시 실행하세요`);
+    else say(!missing.length && !lost, `${AGENT_NAMES[a]} 훅 ${f}${missing.length ? ` (없음: ${missing.join(', ')})` : ''}${lost}`);
     if (hooks.enabled === false) say(null, `${AGENT_NAMES[a]} 훅이 꺼져 있습니다(${f}의 ${GRAVITY_KEY}에 "enabled": false). 켜려면 그 줄을 지우세요`);
     say(hasRules(a), `${AGENT_NAMES[a]} 지침 ${instructionFile(p, a)}`);
   }

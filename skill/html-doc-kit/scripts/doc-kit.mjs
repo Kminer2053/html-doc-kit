@@ -15986,19 +15986,19 @@ function readKit(source2, baseDir, opts, warn) {
     remove(el);
   });
   const rest2 = parse("<body></body>");
-  const leftover = bodyOf(rest2);
+  const leftover2 = bodyOf(rest2);
   const wrap = byId(tree, "dk-workspace");
   const gather = (from) => from.childNodes.forEach((c2) => {
-    if (attr(c2, "id") !== "dk-workspace") leftover.childNodes.push(c2);
+    if (attr(c2, "id") !== "dk-workspace") leftover2.childNodes.push(c2);
   });
   if (docEl) gather(docEl);
   if (wrap) {
     const vp = byId(wrap, "dk-viewport");
-    (vp ? vp.childNodes : []).filter((c2) => c2 !== docEl).forEach((c2) => leftover.childNodes.push(c2));
+    (vp ? vp.childNodes : []).filter((c2) => c2 !== docEl).forEach((c2) => leftover2.childNodes.push(c2));
   }
   gather(body);
-  css += "\n" + sanitize(leftover, baseDir, warn);
-  const added = pickPages(leftover);
+  css += "\n" + sanitize(leftover2, baseDir, warn);
+  const added = pickPages(leftover2);
   if (added.how !== "whole") {
     for (const n of added.nodes) {
       const notes = notesOf(n);
@@ -16006,8 +16006,8 @@ function readKit(source2, baseDir, opts, warn) {
       addClass(n, "dk-source-page", "active");
       pages.push({ html: serialize({ nodeName: "#document-fragment", childNodes: [n] }), kind: pages[pages.length - 1]?.kind || "auto", notes, key: "", fromSource: true });
     }
-  } else if (textOf(leftover).trim() || find(leftover, (c2) => ["img", "svg", "table"].includes(c2.tagName))) {
-    pages.push({ html: inner(leftover), kind: pages[pages.length - 1]?.kind === "slide" ? "slide" : "auto", notes: "", key: "", fromSource: false });
+  } else if (textOf(leftover2).trim() || find(leftover2, (c2) => ["img", "svg", "table"].includes(c2.tagName))) {
+    pages.push({ html: inner(leftover2), kind: pages[pages.length - 1]?.kind === "slide" ? "slide" : "auto", notes: "", key: "", fromSource: false });
   }
   return {
     pages,
@@ -16646,10 +16646,12 @@ function nodeToken({ platform = process.platform, env = process.env, execPath = 
 var isSkill = (d2) => fs6.existsSync(path5.join(d2, "SKILL.md")) && fs6.existsSync(path5.join(d2, "scripts", "doc-kit.mjs"));
 var readJson2 = (f, fallback) => {
   try {
-    return JSON.parse(fs6.readFileSync(f, "utf-8"));
+    const v = JSON.parse(fs6.readFileSync(f, "utf-8"));
+    if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("\uC124\uC815 \uBB36\uC74C({ \u2026 })\uC774 \uC544\uB2D9\uB2C8\uB2E4");
+    return v;
   } catch (e) {
     if (e.code === "ENOENT") return fallback;
-    throw new Error(`${f}\uB97C \uC77D\uC9C0 \uBABB\uD574 \uAC74\uB4DC\uB9AC\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4: ${e.message}`);
+    throw new Error(`${f}\uC744 \uC77D\uC9C0 \uBABB\uD574 \uADF8\uB300\uB85C \uB450\uC5C8\uC2B5\uB2C8\uB2E4(${e.message})`);
   }
 };
 var writeJson2 = (f, v) => {
@@ -16798,6 +16800,15 @@ function hooksOf(p, a3) {
   }
 }
 var isInstalled = (p, a3) => Object.values(hooksOf(p, a3)).some(hasOurs);
+function unreadable(p, a3) {
+  try {
+    readJson2(hookFile(p, a3), {});
+    return "";
+  } catch (e) {
+    return e.message;
+  }
+}
+var leftover = (p, a3) => !!unreadable(p, a3) && fs6.readFileSync(hookFile(p, a3), "utf-8").includes("doc-kit.mjs");
 function checkAgents(agents) {
   const bad = agents.filter((a3) => !ALL_AGENTS.includes(a3));
   if (bad.length) throw new Error(`\uC54C \uC218 \uC5C6\uB294 \uC5D0\uC774\uC804\uD2B8\uC785\uB2C8\uB2E4: ${bad.join(", ")} (${ALL_AGENTS.join(", ")} \uC911\uC5D0\uC11C \uACE0\uB974\uC138\uC694)`);
@@ -16852,6 +16863,12 @@ function install({ home: home2 = os4.homedir(), agents = ALL_AGENTS.filter((a3) 
   checkAgents(agents);
   const p = paths(home2);
   const src = findSource(p);
+  const bad = agents.filter((a3) => unreadable(p, a3));
+  if (bad.length) {
+    const rest2 = agents.filter((a3) => !bad.includes(a3));
+    throw new Error(`${bad.map((a3) => unreadable(p, a3)).join("\n")}
+\uC544\uBB34\uAC83\uB3C4 \uC124\uCE58\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uC774 \uD30C\uC77C\uC744 \uACE0\uCE5C \uB4A4 install\uC744 \uB2E4\uC2DC \uC2E4\uD589\uD558\uC138\uC694${rest2.length ? `. \uB098\uBA38\uC9C0\uB9CC \uBA3C\uC800 \uC124\uCE58\uD558\uB824\uBA74 install --agents ${rest2.join(",")}` : ""}`);
+  }
   const node = nodeToken({ platform, env, probe, readReg });
   fs6.mkdirSync(path5.dirname(p.bin), { recursive: true });
   if (!samePath2(path5.join(src, "scripts", "doc-kit.mjs"), p.bin)) fs6.copyFileSync(path5.join(src, "scripts", "doc-kit.mjs"), p.bin);
@@ -16912,9 +16929,10 @@ ${CURSOR_EXTRA}
 function uninstall({ home: home2 = os4.homedir(), agents = ALL_AGENTS } = {}) {
   checkAgents(agents);
   const p = paths(home2);
+  const bad = agents.filter((a3) => unreadable(p, a3));
   for (const a3 of agents) {
     const f = hookFile(p, a3);
-    if (fs6.existsSync(f)) dropHooks(f, a3);
+    if (!bad.includes(a3) && fs6.existsSync(f)) dropHooks(f, a3);
   }
   if (agents.includes("claude")) {
     dropBlock(p.claudeMd);
@@ -16928,11 +16946,12 @@ function uninstall({ home: home2 = os4.homedir(), agents = ALL_AGENTS } = {}) {
     wipe(p.gravitySkill);
     dropTmp(p.gravitySkill, 0);
   }
-  if (!isInstalled(p, "codex") && !isInstalled(p, "cursor")) {
+  const uses = (a3) => isInstalled(p, a3) || leftover(p, a3);
+  if (!uses("codex") && !uses("cursor")) {
     wipe(p.agentsSkill);
     dropTmp(p.agentsSkill, 0);
   }
-  if (!ALL_AGENTS.some((a3) => isInstalled(p, a3))) {
+  if (!ALL_AGENTS.some(uses)) {
     fs6.rmSync(p.bin, { force: true });
     const own = path5.join(home2, ".doc-kit");
     fs6.rmSync(path5.join(own, "state"), { recursive: true, force: true });
@@ -16948,7 +16967,10 @@ function uninstall({ home: home2 = os4.homedir(), agents = ALL_AGENTS } = {}) {
     } catch {
     }
   }
-  return agents.map((a3) => AGENT_NAMES[a3]);
+  const done = agents.map((a3) => AGENT_NAMES[a3]);
+  done.untouched = bad.filter((a3) => !leftover(p, a3)).map((a3) => unreadable(p, a3));
+  done.left = bad.filter((a3) => leftover(p, a3)).map((a3) => unreadable(p, a3));
+  return done;
 }
 var CODEX_EVENTS = { prompt: ["UserPromptSubmit", "user_prompt_submit"], post: ["PostToolUse", "post_tool_use"], stop: ["Stop", "stop"] };
 function codexTrusted(conf, event, files, spot) {
@@ -17015,7 +17037,8 @@ function doctor({ home: home2 = os4.homedir(), agents, platform = process.platfo
     const hooks = hooksOf(p, a3);
     const missing = HOOK_EVENTS[a3].filter((e) => !hasOurs(hooks[e]));
     const lost = nodeOk(ourCommands(hooks)) ? "" : ", Node \uACBD\uB85C \uC5C6\uC74C";
-    say2(!missing.length && !lost, `${AGENT_NAMES[a3]} \uD6C5 ${f}${missing.length ? ` (\uC5C6\uC74C: ${missing.join(", ")})` : ""}${lost}`);
+    if (unreadable(p, a3)) say2(false, `${AGENT_NAMES[a3]} \uD6C5 ${unreadable(p, a3)}. \uC774 \uD30C\uC77C\uC744 \uACE0\uCE5C \uB4A4 install\uC744 \uB2E4\uC2DC \uC2E4\uD589\uD558\uC138\uC694`);
+    else say2(!missing.length && !lost, `${AGENT_NAMES[a3]} \uD6C5 ${f}${missing.length ? ` (\uC5C6\uC74C: ${missing.join(", ")})` : ""}${lost}`);
     if (hooks.enabled === false) say2(null, `${AGENT_NAMES[a3]} \uD6C5\uC774 \uAEBC\uC838 \uC788\uC2B5\uB2C8\uB2E4(${f}\uC758 ${GRAVITY_KEY}\uC5D0 "enabled": false). \uCF1C\uB824\uBA74 \uADF8 \uC904\uC744 \uC9C0\uC6B0\uC138\uC694`);
     say2(hasRules(a3), `${AGENT_NAMES[a3]} \uC9C0\uCE68 ${instructionFile(p, a3)}`);
   }
@@ -18724,7 +18747,11 @@ try {
     doctor(o).forEach((l) => console.log(l));
     console.log("\uCC38\uACE0: \uD6C5\uC740 macOS\uC758 Claude Code\xB7Codex\xB7Cursor\uC640 Antigravity CLI\uC5D0\uC11C \uD655\uC778\uD588\uC2B5\uB2C8\uB2E4. Cursor CLI(agent -p)\uC5D0\uC11C\uB294 \uACB0\uACFC\uAC00 ~/.doc-kit/hook.log\uC5D0\uB9CC \uB0A8\uC2B5\uB2C8\uB2E4. \uC790\uC138\uD55C \uBC94\uC704\uB294 README\uB97C \uBCF4\uC138\uC694");
   } else if (cmd === "uninstall") {
-    console.log(`\uC81C\uAC70: ${uninstall(o).join(", ")}`);
+    const done = uninstall(o);
+    console.log(`\uC81C\uAC70: ${done.join(", ")}`);
+    done.untouched.forEach((m2) => console.log(`\uCC38\uACE0: ${m2}. \uC774 \uD30C\uC77C\uC5D0 \uD0A4\uD2B8 \uD6C5\uC740 \uC5C6\uC2B5\uB2C8\uB2E4`));
+    done.left.forEach((m2) => console.error(`\uC624\uB958: ${m2}. \uD0A4\uD2B8 \uD6C5\uC774 \uB0A8\uC544 \uC788\uC2B5\uB2C8\uB2E4. \uC774 \uD30C\uC77C\uC744 \uACE0\uCE5C \uB4A4 uninstall\uC744 \uB2E4\uC2DC \uC2E4\uD589\uD558\uC138\uC694`));
+    if (done.left.length) process.exitCode = 1;
   } else if (cmd === "update") {
     const u2 = await selfUpdate({ force: true, home: o.home });
     const say2 = {
