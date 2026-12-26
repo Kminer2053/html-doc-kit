@@ -13,7 +13,9 @@ import {make as makeHwpx} from '../src/report/hwpx.mjs';
 import {mdOf, overlay, prune} from '../src/report/sync.mjs';
 import {emOf, wide} from '../src/report/face.mjs';
 import {charMap, fitWidths} from '../src/report/fit.mjs';
-import {clean, keep} from '../src/report/keep.mjs';
+import {clean, glue, keep} from '../src/report/keep.mjs';
+import {lineCount} from '../src/report/measure.mjs';
+import {preset, wear} from './lib/grid.mjs';
 import {draw, knobOf} from '../src/report/figs.mjs';
 import {layout, rich, still} from '../src/report/pages.mjs';
 import {RANGES, ttfOf} from '../src/cli/font.mjs';
@@ -372,7 +374,13 @@ const HARD = [
   }
   check('한글·한자·가나는 0.92em, 숫자는 0.52em이고 굵은 글자도 같다', ['가', '힣', 'ㄱ', '甲', 'カ'].every((c) => emOf(c.codePointAt(0)) === 0.92) && emOf(0x31) === 0.52 && emOf(0x26bd) === null, ['가', '甲', '1'].map((c) => emOf(c.codePointAt(0))));
   const tied = (s) => keep(rich(s)).match(/<span class="r-w">.*?<\/span>(?=[ <]|$)/g)?.map((x) => x.replace(/<[^>]+>/g, '')) || [];
-  check('기호 옆에서 끊길 수 있는 어절만 묶는다', tied('시간 확대(2안)로 “검토”하는 3,415만 원(연 한다. 끝(가)').join('|') === '확대(2안)로|“검토”하는|3,415만|원(연|끝(가)', tied('시간 확대(2안)로 “검토”하는 3,415만 원(연 한다. 끝(가)'));
+  check('기호 옆에서 끊길 수 있는 어절만 묶는다', tied('시간 확대(2안)로 “검토”하는 3,415만 원(연 한다. 끝(가)').join('|') === '확대(2안)로|“검토”하는|3,415만 원(연|끝(가)', tied('시간 확대(2안)로 “검토”하는 3,415만 원(연 한다. 끝(가)'));
+  // 금액과 '원'은 한 줄에 둔다
+  const won = ['16개소에 40백만 원씩 쓰고', '(기준 200백만 원)가 오르면', '**235백만 원을 넘으면** 초과', '모두 **3,200백만** 원으로 하고', '1.5만 원·2만 원이다'];
+  check("금액과 '원'을 한 어절로 묶는다", won.map((s) => tied(s).join('|')).join('/') === '40백만 원씩/200백만 원)가/235백만 원을/3,200백만 원으로/1.5만 원·2만 원이다', won.map(tied));
+  check("금액이 아니거나 칸보다 길면 '원'을 묶지 않는다", !tied('32개소 원격 감시, 백만 원 단위').length && !/원/.test(/r-w.*?<\/span>/.exec(keep('12,345백만 원으로', 6))[0]) && glue('12,345백만 원으로', 6) === '12,345백만 원으로' && glue('12,345백만 원으로').includes('\u00a0'), tied('32개소 원격 감시, 백만 원 단위'));
+  check("묶은 금액은 다시 묶어도 그대로고 원고로 돌아온다", won.every((s) => keep(keep(rich(s))) === keep(rich(s)) && mdOf(parseHtml(`<p>${keep(rich(s))}</p>`).childNodes[0].childNodes[1]) === s), won.map((s) => keep(rich(s))));
+  check("쪽을 셀 때도 금액과 '원'을 함께 넘긴다", lineCount('가나다라 40백만 원씩 마바사아자', 10, 85, {slack: 0}) === 3 && lineCount('가나다라 40백만 단위 마바사아자', 10, 85, {slack: 0}) === 2 && lineCount('가나다라 <u>**40백만**</u> 원씩 마바사아자', 10, 85, {slack: 0}) === 3);
   const md = (html) => mdOf(parseHtml(`<p>${html}</p>`).childNodes[0].childNodes[1]);
   const back = [...HARD, '**약 70%**로 하고 <u>가 나(다)</u>라 한다', '<a href="https://a.kr/b">규정 제3조(목적)</a>에 따라'].map((s) => [s, md(keep(rich(s)))]);
   check('묶은 흔적은 원고로 돌아오지 않는다', back.every(([a, z]) => a === z), back.filter(([a, z]) => a !== z));
@@ -671,9 +679,13 @@ try {
   check('어긋난 채 저장하려 하면 먼저 묻는다', /숫자가 다른 곳/.test(modal) && (await ask) === false, modal);
 
   // 줄이 바뀌는 자리: 한글의 계산(글자마다 4HWPUNIT 단위, 빈칸에서만 줄 바꿈)과 화면의 실제 줄이 같다
-  await go(at('lines.html'));
-  const rounded = await rounds();
-  for (const [v, cls] of [['screen', '.r-o'], ['paper', '.r-k']]) {
+  // 글꼴 다듬기를 끈 윈도(글자 폭이 픽셀로 반올림된다)를 흉내 낸 채로도 본다. 진짜 그런 윈도에서는 처음부터 그 상태다.
+  // 거기서는 글마다 고르게 되돌리므로, 숫자와 기호가 이렇게 몰린 글 24개에서는 3개까지 어긋날 수 있다
+  for (const grid of [false, true]) for (const [v, cls] of [['screen', '.r-o'], ['paper', '.r-k']]) {
+    if (grid && (await rounds())) break;
+    const undo = grid && (await preset(b));
+    await go(at('lines.html'));
+    if (grid) await wear(b).then(undo);
     const seen = await js(`$('#r-v-${v}').click();const st=document.createElement('style');st.textContent='.dk-page[data-dk-view=${v}]{display:block!important}';document.head.append(st);await w(300);return $$('.dk-page[data-dk-view=${v}] ${cls}').map(p=>{const t=p.querySelector('[data-dk-text]'),lines=[];let y=null;const z=p.closest('.r-doc').getBoundingClientRect().width/793.7;const k=document.createTreeWalker(t,4);for(let n;n=k.nextNode();)for(let i=0;i<n.data.length;i++){const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+1);const q=r.getClientRects()[0];if(q&&q.width){const m=(q.top+q.bottom)/2;if(y===null||Math.abs(m-y)>8*z){lines.push('');y=m}}lines[lines.length-1]+=n.data[i]}return {lines:lines.map(s=>s.trim()),pad:parseFloat(getComputedStyle(p).paddingLeft)}})`);
     const unit = (s) => Math.round(wide(s) * 1300);
     const want = (text, room) => text.split(/\s+/).reduce((a, word) => {
@@ -683,11 +695,10 @@ try {
       return a;
     }, []);
     const diff = Array.isArray(seen) ? seen.map((p) => [p.lines, want(p.lines.join(' '), (170 * 7200) / 25.4 - p.pad * 75)]).filter(([a, z]) => a.join('|') !== z.join('|')) : [seen];
-    if (rounded) console.log('SKIP 줄바꿈 견주기: 글꼴 다듬기를 끈 Windows라 크롬이 글자 폭을 픽셀로 반올림함');
-    else check(`${v === 'screen' ? '화면형' : '서면형'}의 줄이 한글 파일과 같은 자리에서 바뀐다`, seen.length === 24 && seen.reduce((a, p) => a + p.lines.length, 0) > 60 && !diff.length, diff.length ? diff.slice(0, 3) : [seen.length, seen.map?.((p) => p.lines.length)]);
+    check(`${v === 'screen' ? '화면형' : '서면형'}의 줄이 한글 파일과 같은 자리에서 바뀐다${grid ? '(글자 폭을 반올림하는 윈도)' : ''}`, seen.length === 24 && seen.reduce((a, p) => a + p.lines.length, 0) > 60 && diff.length <= ((await rounds()) || grid ? 3 : 0), diff.length ? diff.slice(0, 3) : [seen.length, seen.map?.((p) => p.lines.length)]);
   }
   // 편집: 묶은 어절 안에 빈칸을 치면 풀리고, 마치거나 저장하면 다시 묶는다
-  const tie = await js(`$('#r-v-screen').click();K.setEditing(true);await w(100);const t=$$('.r-o [data-dk-text]')[0];const e=t.querySelector('.r-w');e.firstChild.data='확대 및 연장(3안)로';t.dispatchEvent(new Event('input',{bubbles:true}));const all=()=>[...t.querySelectorAll('.r-w')];const loose=all().every(x=>!/\\s/.test(x.textContent));const saved=K.cleanHtml();K.setEditing(false);await w(100);return {loose,now:all().map(x=>x.textContent)[0],left:$$('[data-room]').length,file:/<span class="r-w">연장\\(3안\\)로<\\/span>/.test(saved)&&!/data-room/.test(saved.split('<script')[0])}`);
+  const tie = await js(`$('#r-v-screen').click();K.setEditing(true);await w(100);const t=$$('.r-o [data-dk-text]')[0];const e=t.querySelector('.r-w');e.firstChild.data='확대 및 연장(3안)로';t.dispatchEvent(new Event('input',{bubbles:true}));const all=()=>[...t.querySelectorAll('.r-w')];const loose=all().every(x=>!/\\s/.test(x.textContent.replace('만 원','')));const saved=K.cleanHtml();K.setEditing(false);await w(100);return {loose,now:all().map(x=>x.textContent)[0],left:$$('[data-room]').length,file:/<span class="r-w">연장\\(3안\\)로<\\/span>/.test(saved)&&!/data-room/.test(saved.split('<script')[0])}`);
   check('고치는 동안에는 묶음을 풀고, 마치거나 저장하면 다시 묶는다', tie.loose && tie.now === '연장(3안)로' && !tie.left && tie.file, tie);
 
   // 자막을 고치면 다시 합성할 곳으로 표시된다
@@ -811,8 +822,7 @@ try {
   await js(`$('#r-dec').click();await w(100);$$('[name=r-pick]')[0].click();$('.r-cond').value='보조금 확정 여부를 내년 1월까지 확인해 다시 보고할 것';$('.r-who').value='본부장 홍길동';$('[data-a=record]').click();await w(900)`);
   const now = await sheets();
   await js(`$('#r-v-paper').click();await w(300)`);
-  if (await rounds()) console.log('SKIP 꽉 찬 한 쪽 인쇄: 글꼴 다듬기를 끈 Windows라 크롬이 글자 폭을 픽셀로 반올림함');
-  else check('꽉 찬 한 쪽에 결정을 기록해도 화면형·서면형 모두 한 장에 인쇄된다', was === 2 && now === 2 && (await sheets()) === 2 && (await js(`return R.overPrint().length`)) === 0, [was, now, await sheets()]);
+  check('꽉 찬 한 쪽에 결정을 기록해도 화면형·서면형 모두 한 장에 인쇄된다', was === 2 && now === 2 && (await sheets()) === 2 && (await js(`return R.overPrint().length`)) === 0, [was, now, await sheets()]);
   await go();
   await js(`K.setEditing(true)`);
   await retype(CELL, '190');
@@ -895,12 +905,15 @@ try {
     check(`${file} ${name} PDF는 보는 쪽 ${n}장만, 빈 쪽 없이`, pages === n, pages);
     const h = await js(`const u=await R.hwpx('${v}');let s='';for(const c of u)s+=String.fromCharCode(c);return btoa(s)`);
     fs.writeFileSync(at(`${file}-${v}.hwpx`), typeof h === 'string' ? Buffer.from(h, 'base64') : '');
-    const xml = spawnSync('unzip', ['-p', at(`${file}-${v}.hwpx`), 'Contents/section0.xml'], {encoding: 'utf-8', maxBuffer: 1e8}).stdout || '';
+    const inside = spawnSync('unzip', ['-p', at(`${file}-${v}.hwpx`), 'Contents/section0.xml'], {encoding: 'utf-8', maxBuffer: 1e8}).stdout || '';
+    const xml = inside.replaceAll('<hp:nbSpace/>', ' ');
+    const ties = inside.split('<hp:nbSpace/>').map((x) => x.replace(/<[^>]+>/g, ''));
+    check(`${file} ${name} 한글 파일의 묶음 빈칸은 금액과 '원' 사이에만 있다`, ties.length > 1 && ties.every((x, i) => (!i || x[0] === '원') && (i === ties.length - 1 || /\d[\d,.]*[십백천만억조]+$/.test(x))) && !/\d[\d,.]*[십백천만억조]+ 원/.test(ties.join('')), ties.map((x) => x.slice(-8)));
     const text = xml.replace(/<[^>]+>/g, '');
     check(`${file} ${name} 한글 파일에 글과 표가 다 있고 표시가 남지 않는다`, text.length > 500 && !/\*\*|[\ue010-\ue03f]|undefined|NaN/.test(text) && (file === 'one' ? /263명/ : /74,400건/).test(text), text.slice(0, 200) || h);
     const head = spawnSync('unzip', ['-p', at(`${file}-${v}.hwpx`), 'Contents/header.xml'], {encoding: 'utf-8', maxBuffer: 1e8}).stdout || '';
     const kinds = (re) => [...new Set([...head.matchAll(re)].map((x) => x[1]))].join('|');
-    check(`${file} ${name} 한글 파일은 글꼴 하나, 장평 95%이고 본문의 자간은 0이다`, kinds(/<hh:font [^>]*face="([^"]+)"/g) === '함초롬돋움' && kinds(/<hh:ratio ([^>]*)\/>/g) === 'hangul="95" latin="95" hanja="92" japanese="95" other="95" symbol="95" user="95"' && [...new Set(kinds(/<hh:spacing ([^>]*)\/>/g).match(/\d+/g))].sort().join() === (file === 'one' ? '0' : '0,14,30') && !/useFontSpace="0"/.test(head) && !/<hp:nbSpace/.test(xml), [kinds(/<hh:font [^>]*face="([^"]+)"/g), kinds(/<hh:ratio ([^>]*)\/>/g)]);
+    check(`${file} ${name} 한글 파일은 글꼴 하나, 장평 95%이고 본문의 자간은 0이다`, kinds(/<hh:font [^>]*face="([^"]+)"/g) === '함초롬돋움' && kinds(/<hh:ratio ([^>]*)\/>/g) === 'hangul="95" latin="95" hanja="92" japanese="95" other="95" symbol="95" user="95"' && [...new Set(kinds(/<hh:spacing ([^>]*)\/>/g).match(/\d+/g))].sort().join() === (file === 'one' ? '0' : '0,14,30') && !/useFontSpace="0"/.test(head), [kinds(/<hh:font [^>]*face="([^"]+)"/g), kinds(/<hh:ratio ([^>]*)\/>/g)]);
     // 문단마다 글자의 굵기를 화면과 견준다. 글머리 기호와 빈칸, 한글 파일에 없는 목차의 쪽 번호는 뺀다
     const key = (cs) => (/[□○※-]/.test(cs[0]?.[0]) ? cs.slice(1) : cs);
     const heavy = Object.fromEntries([...head.matchAll(/<hh:charPr id="(\d+)"[\s\S]*?<\/hh:charPr>/g)].map((x) => [x[1], x[0].includes('<hh:bold/>') ? '1' : '0']));
@@ -1132,6 +1145,24 @@ T.forEach((a,k)=>{T.slice(k+1).forEach(c=>{if(Math.min(a.r,c.r)-Math.max(a.l,c.l
       // 폭이 0.4% 안에서 갈리는 줄은 넉넉한 쪽으로 세므로 한 쪽까지는 봐준다
     const waste = list.map((x, i) => [i + 1, x.left, list[i + 1]]).filter(([, left, next]) => next && !next.open && next.first < 70 && left > next.first + 16);
       check(`${name}: 셈한 높이가 화면과 맞아 넘치는 쪽도, 더 들어갈 자리를 두고 넘긴 쪽도 없다`, list.length > 8 && !over.length && waste.length < 2 && (v === 'paper' || list.some((x) => x.wrap)), {over, waste, m: list.length ? undefined : m, wrap: list.reduce((n, x) => n + x.wrap, 0)});
+    }
+    // 글꼴 다듬기를 끈 윈도: 크롬이 글자 폭을 픽셀로 반올림해도 글자 사이로 되돌려 줄과 쪽이 그대로다(report.css의 .r-grid)
+    if (!(await rounds())) {
+      const look = () => js(`const over=[],lines=[];for(const v of ['screen','paper']){$('#r-v-'+v).click();await w(300);for(const p of K.pages.filter(p=>p.dataset.dkView===v)){const d=p.querySelector('.r-doc');if(p.querySelector('.r-cover,.r-tocp'))continue;K.go(K.pages.indexOf(p));await w(20);const q=d.getBoundingClientRect(),k=q.width/d.offsetWidth;const end=Math.max(...[...d.children].filter(x=>!x.matches('.r-no,style')&&x.getClientRects().length).map(x=>(x.getBoundingClientRect().bottom-q.top)/k));const left=Math.round(d.clientHeight-parseFloat(getComputedStyle(d).paddingBottom)-end);if(left<-2)over.push([v,left]);for(const x of d.querySelectorAll('[data-dk-text]')){if(x.closest('svg')||x.querySelector('[data-dk-text]'))continue;const t=document.createTreeWalker(x,4),r=document.createRange(),s=[];let y=-1e9,n=0;while(t.nextNode())for(let i=0;i<t.currentNode.length;i++,n++){if(!t.currentNode.data[i].trim())continue;r.setStart(t.currentNode,i);r.setEnd(t.currentNode,i+1);const g=r.getClientRects()[0];if(g&&g.bottom>y+4*k&&g.top>y-6*k){s.push(n);y=g.bottom}}lines.push(x.textContent.slice(0,20)+' '+s)}}}return {on:document.body.classList.contains('r-grid'),over,lines}`);
+      await b.nav(at('tight.html'));
+      const plain = await look();
+      const undo = await preset(b);
+      await b.nav(at('tight.html'));
+      await wear(b);
+      await undo();
+      const back = await look();
+      const kept = await js(`return K.cleanHtml().split('<script')[0]`);
+      await js(`document.body.classList.remove('r-grid')`);
+      const raw = await look();
+      const moved = (x) => x.lines.filter((l, i) => l !== plain.lines[i]);
+      check('글자 폭을 반올림하는 윈도를 흉내 내면 줄이 밀린다(흉내가 맞는지)', !plain.on && plain.lines.length > 200 && moved(raw).length > 5, {on: plain.on, n: plain.lines.length, moved: moved(raw).length, over: raw.over});
+      check('글자 폭을 반올림하는 윈도에서도 줄과 쪽이 그대로다', back.on && !plain.over.length && !back.over.length && !moved(back).length, {on: back.on, over: back.over, moved: moved(back).slice(0, 4)});
+      check('그 윈도에서 저장해도 되돌린 흔적이 파일에 남지 않는다', typeof kept === 'string' && !/r-grid|--r-dpr|--d:/.test(kept.replace(/<style[\s\S]*?<\/style>/g, '')), String(kept).length);
     }
   }
 

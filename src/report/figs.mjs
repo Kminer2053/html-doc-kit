@@ -3,6 +3,7 @@
 //
 // env: rows(표 id) 보고서의 표(고친 값 그대로) · own 조각에 적은 자료 표 · w(글, 크기, 굵기) 글자 폭 · p(표시, 걸리는 시간, 표시가 없을 때 자리 0~1) 0~1
 //      gap(앞 표시, 뒤 표시, 기본 시간) 두 표시 사이 시간 · nth(표시, 몇 번째) 그 표시의 시각(p에 이름 대신 넣는다) · W 폭(없으면 732, 휴대폰은 470) · H 높이 · done 마지막 모습 · still 본문에 넣는 정지 그림 · st {r 바꾼 값, L 바꾼 한도, k 고른 값}
+import {glue} from './keep.mjs';
 import {amounts, batchim, josa} from './text.mjs';
 
 export const WIDE = 732;
@@ -80,7 +81,7 @@ export const range = (s) => {
 function lines(env, text, z, weight, max) {
   const out = [];
   let cur = '';
-  for (const word of esc(text).split(/\s+/)) {
+  for (const word of glue(esc(text), max / z).split(/[^\S\u00a0]+/)) {
     const next = cur ? `${cur} ${word}` : word;
     if (cur && env.w(next, z, weight) > max) {
       out.push(cur);

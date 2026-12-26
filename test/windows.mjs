@@ -94,6 +94,35 @@ try {
     ok('W4 (Resolve-Path …).Path로 정한 마크다운 쓰기는 알리지 않음', r.unknown.size === 0 && r.written.size === 0 && r.wrote, show(r));
     r = ps(`$f = (Get-Item '${P('src', 'a.html')}').FullName; Set-Content -Path $f -Value x`);
     ok('W4 (Get-Item …).FullName으로 정한 HTML 쓰기', has(r.written, P('src', 'a.html')) && r.unknown.size === 0, show(r));
+    // 지금 폴더와 부모 폴더로 정한 경로(윈도 시험에서 파일을 모른다고 알리던 모양들)
+    for (const [cmd, to] of [
+      [`$out = Join-Path (Get-Location) '가.html'; Set-Content -LiteralPath $out -Value $h`, P('가.html')],
+      [`$out = Join-Path (Get-Location).Path '가.html'; Set-Content -LiteralPath $out -Value $h`, P('가.html')],
+      [`$root = Split-Path -Parent (Resolve-Path '원고.md').Path; Set-Content -LiteralPath (Join-Path $root '가.html') -Value $h`, P('가.html')],
+      [`$root = Split-Path (Resolve-Path 'src/원고.md') -Parent; Set-Content "$root/가.html" $h`, P('src', '가.html')],
+      [`$root = (Get-Location).Path; Set-Content "$root/가.html" $h`, P('가.html')],
+      [`Set-Content "$(Get-Location)/가.html" $h`, P('가.html')],
+      [`Set-Content "$($PWD.Path)/가.html" $h`, P('가.html')],
+      [`Set-Content -Path (Join-Path $PWD.Path '가.html') $h`, P('가.html')],
+      [`$out = $PWD.Path + '/가.html'; [IO.File]::WriteAllText($out, $h)`, P('가.html')],
+      [`$out = "$PWD"+'/가.html'; Set-Content $out $h`, P('가.html')],
+      [`Set-Content -Path ($PWD.Path + '/가.html') $h`, P('가.html')],
+      [`$src = Get-Item 'src/원고.md'; $out = Join-Path $src.DirectoryName ($src.BaseName + '.html'); Set-Content $out $h`, P('src', '원고.html')],
+      [`$src = (Resolve-Path 'src/원고.md').Path; [IO.File]::WriteAllText([IO.Path]::ChangeExtension($src, '.html'), $h)`, P('src', '원고.html')],
+      [`$dir = New-Item -ItemType Directory -Force -Path 'dest'; Set-Content (Join-Path $dir.FullName '가.html') $h`, P('dest', '가.html')],
+      [`$name = Split-Path 'src/나.html' -Leaf; Set-Content (Join-Path 'dest' $name) $h`, P('dest', '나.html')],
+      [`Set-Location 'src'; $here = Get-Location; Set-Content (Join-Path $here '가.html') $h`, P('src', '가.html')],
+    ]) {
+      r = ps(cmd);
+      ok(`W4 경로 식: ${cmd.slice(0, 96)}`, has(r.written, to) && r.written.size === 1 && r.unknown.size === 0 && r.wrote, show(r));
+    }
+    r = ps(`[IO.File]::WriteAllText([IO.Path]::Combine($d, '라.html'), $h)`);
+    ok('W4 폴더를 모르는 Path.Combine은 위치 미상', r.written.size === 0 && r.unknown.size === 1, show(r));
+    // 값을 끝내 모르는 식은 조용히 넘기지 않는다
+    for (const cmd of [`$root = Split-Path $MyInvocation.MyCommand.Path; Set-Content (Join-Path $root '다.html') $h`, `Set-Content "$(Get-OutDir)/다.html" $h`, `$out = $base + '/다.html'; Set-Content $out $h`, `Pop-Location; Set-Content (Join-Path (Get-Location) '다.html') $h`]) {
+      r = ps(cmd);
+      ok(`W4 값을 모르는 경로 식: ${cmd.slice(0, 80)}`, r.written.size === 0 && r.unknown.size === 1 && r.wrote, show(r));
+    }
     r = ps(`Set-Location ${P('src')}; New-Item -ItemType File -Name j.html; cd ..; New-Item -Path ${P('dest')} -Name k.html -ItemType File -Force; ni l.html`);
     ok('W4 Set-Location·cd 뒤 New-Item', has(r.written, P('src', 'j.html')) && has(r.written, P('dest', 'k.html')) && has(r.written, P('l.html')), show(r));
     r = ps(`Copy-Item ${P('src', 'a.html')} ${P('dest')}; Copy-Item -Path ${P('src', 'a.html')} -Destination ${P('m.html')}; cp ${P('src', '*.html')} ${P('dest')}\\`);

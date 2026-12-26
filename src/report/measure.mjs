@@ -1,6 +1,7 @@
 // 쪽을 나누려면 글이 몇 줄이 되는지 알아야 한다. 키트 글꼴의 글자 폭 표를 읽어 브라우저 없이 잰다
 import {ttfOf} from '../cli/font.mjs';
 import {emOf, isFar} from './face.mjs';
+import {glue} from './keep.mjs';
 
 const fonts = {};
 function load(weight) {
@@ -75,15 +76,15 @@ export function lineCount(text, px, max, {weight = 400, spacing = 0, slack = 0.0
   const room = max * (1 - slack);
   const words = [];
   let bold = false;
-  for (const part of String(text).replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').split(/(\*\*)/)) {
+  for (const part of glue(text, Math.min(28, max / px)).replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]*>/g, '').split(/(\*\*)/)) {
     if (part === '**') {
       bold = !bold;
       continue;
     }
-    part.split(/(\s+)/).forEach((w) => {
+    part.split(/([^\S\u00a0]+)/).forEach((w) => {
       if (!w) return;
       if (/\n/.test(w)) words.push({br: 1});
-      else if (/^\s+$/.test(w)) words.push({sp: 1});
+      else if (/^[^\S\u00a0]+$/.test(w)) words.push({sp: 1});
       else words.push({w: width(w, px, bold ? 700 : weight) + spacing * [...w].length});
     });
   }

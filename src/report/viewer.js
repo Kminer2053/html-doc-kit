@@ -3,8 +3,8 @@
 import {atMost, C, clamp, draw as paint, fmt, io, knobOf, knobPath, NARROW, out3, svg, verdict, WIDE} from './figs.mjs';
 import {checkSum, josa} from './text.mjs';
 import {align, loudness} from './align.mjs';
-import {wide as emWidth} from './face.mjs';
-import {keep as keepWords} from './keep.mjs';
+import {emOf, wide as emWidth} from './face.mjs';
+import {glue, keep as keepWords} from './keep.mjs';
 import {attItems, defaultOptions, estimate, fresh, itemsOf, pending, reconcile, source, tablesOf, TAIL, timeAt} from './parse.mjs';
 import {decisionSign, decisionText, valuesOf} from './spec.mjs';
 import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
@@ -894,7 +894,36 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     kit.resize();
     draw();
   }
-  const relay = () => (small ? keep(layout) : layout());
+  const relay = () => {
+    grid();
+    return small ? keep(layout) : layout();
+  };
+  // 글꼴 다듬기를 끈 윈도인지: 글자 크기와 폭이 정수 픽셀로 반올림되면 글자 사이로 되돌린다(report.css의 .r-grid). 배율이 바뀌면 다시 본다
+  let dots = 0;
+  // 글에서 숫자처럼 좁은 글자의 몫. 한글과 어긋나는 양이 달라 따로 되돌린다
+  function digits(t) {
+    const all = [...t.textContent.replace(/\s/g, '')];
+    const n = all.filter((c) => Math.abs((emOf(c.codePointAt(0)) ?? 1) - 0.52) < 0.15).length;
+    t.style.setProperty('--d', (n / (all.length || 1)).toFixed(2));
+  }
+  function grid() {
+    if (dots === devicePixelRatio) return;
+    dots = devicePixelRatio;
+    const em = emOf(0xac00);
+    const t = el('span', '', '가'.repeat(64));
+    t.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;letter-spacing:0;font:400 16px ${FONT}`;
+    body.append(t);
+    const off = [14.5, 16, 17.3].map((z) => {
+      t.style.fontSize = `${z}px`;
+      const w = t.getBoundingClientRect().width / 64;
+      return Math.abs(w - Math.round(em * Math.round(z * dots)) / dots) > 0.02 ? NaN : Math.abs(w - em * z);
+    });
+    t.remove();
+    const on = Math.max(...off) > 0.02; // 하나라도 셈과 다르면(NaN) 거짓이다
+    body.classList.toggle('r-grid', on);
+    root.style.setProperty('--r-dpr', dots);
+    if (on) $$('[data-dk-text],.r-tb td,.r-tb th', main).forEach(digits);
+  }
   kit.ext.fit = () => S;
   let quick = 0;
   addEventListener('resize', () => {
@@ -1237,7 +1266,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     t.dataset.room = room.toFixed(2);
     $$('.r-w,.r-x', t).forEach((e) => {
       const s = e.textContent;
-      if (e.matches('.r-x') ? s.length === 1 : !/\s/.test(s) && emWidth(s) <= room) return;
+      if (e.matches('.r-x') ? s.length === 1 : !/[^\S\u00a0]/.test(glue(s, room)) && emWidth(s) <= room) return;
       e.removeAttribute('class');
       e.removeAttribute('style');
     });
@@ -1245,6 +1274,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   const tie = (top) => $$('[data-room]', top).forEach((t) => {
     t.innerHTML = keepWords(t.innerHTML, Number(t.dataset.room));
     t.removeAttribute('data-room');
+    if (body.classList.contains('r-grid')) digits(t);
   });
   let over = [];
   let wait = 0;
@@ -1387,8 +1417,12 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   const json = () => JSON.stringify(snapshot()).replace(/</g, '\\u003c');
   kit.ext.strip = (top) => {
     tie(top);
-    $$('.r-hot,.r-warm,.r-seen,.r-off,.r-over,.r-tight1,.r-tight2,.r-tight3', top).forEach((e) => e.classList.remove('r-hot', 'r-warm', 'r-seen', 'r-off', 'r-over', 'r-tight1', 'r-tight2', 'r-tight3'));
+    ['r-hot', 'r-warm', 'r-seen', 'r-off', 'r-over', 'r-tight1', 'r-tight2', 'r-tight3'].forEach((c) => $$(`.${c}`, top).forEach((e) => e.classList.remove(c)));
     $$('[data-w]', top).forEach((e) => e.removeAttribute('data-w'));
+    $$('[style*="--d:"]', top).forEach((e) => {
+      e.style.removeProperty('--d');
+      if (!e.getAttribute('style')) e.removeAttribute('style');
+    });
     $$('.r-bd', top).forEach((e) => e.setAttribute('aria-expanded', 'false'));
   };
   kit.ext.clean = (copy) => {
@@ -1524,6 +1558,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   pull();
   layout();
   document.fonts.ready.then(() => {
+    grid();
     layout();
     over = overPrint();
     if (over.length) kit.showStatus();

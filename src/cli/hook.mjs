@@ -580,8 +580,26 @@ function readShell(cmd, cwd) {
 // PowerShell 명령을 단순 명령과 낱말로 나눈다. 홑따옴표('' 이스케이프), 겹따옴표(` 이스케이프), 여기 문자열(@' '@)을 처리하고 \는 글자로 둔다
 const PS_SEP = '\u0002'; // 쉼표로 이은 값들의 경계
 const PS_UNRES = '\u0003'; // 괄호 식처럼 값을 알 수 없는 부분
-function psCommands(src) {
+// 여는 괄호에 짝이 맞는 닫는 괄호의 위치. 따옴표 안의 괄호는 세지 않는다
+function parenEnd(src, i) {
+  let depth = 0;
+  for (let j = i; j < src.length; j++) {
+    const c = src[j];
+    if (c === "'") j = src.indexOf("'", j + 1) < 0 ? src.length : src.indexOf("'", j + 1);
+    else if (c === '"') {
+      for (j++; j < src.length && src[j] !== '"'; j++) if (src[j] === '`') j++;
+    } else if (c === '`') j++;
+    else if (c === '(') depth++;
+    else if (c === ')' && --depth === 0) return j;
+  }
+  return src.length;
+}
+// outer: 괄호 식 안의 명령은 따로 꺼내지 않고 바깥 명령만 돌려준다(식의 값을 셈할 때). arg: 메서드의 인자 목록이다
+function psCommands(src, outer = false, arg = false) {
   const cmds = [];
+  const inside = (t) => {
+    if (!outer) cmds.push(...psCommands(t));
+  };
   let cur = [];
   let word = null;
   const flush = () => {
@@ -592,20 +610,6 @@ function psCommands(src) {
     flush();
     if (cur.length) cmds.push(cur);
     cur = [];
-  };
-  // 여는 괄호에 짝이 맞는 닫는 괄호의 위치. 따옴표 안의 괄호는 세지 않는다
-  const close = (i) => {
-    let depth = 0;
-    for (let j = i; j < src.length; j++) {
-      const c = src[j];
-      if (c === "'") j = src.indexOf("'", j + 1) < 0 ? src.length : src.indexOf("'", j + 1);
-      else if (c === '"') {
-        for (j++; j < src.length && src[j] !== '"'; j++) if (src[j] === '`') j++;
-      } else if (c === '`') j++;
-      else if (c === '(') depth++;
-      else if (c === ')' && --depth === 0) return j;
-    }
-    return src.length;
   };
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
@@ -635,7 +639,7 @@ function psCommands(src) {
           s += '"';
           i++;
         } else if (src[i] === '$' && src[i + 1] === '(') {
-          const j = close(i + 1);
+          const j = parenEnd(src, i + 1);
           s += PS_UNRES + src.slice(i, j + 1);
           i = j;
         } else s += src[i];
@@ -652,6 +656,10 @@ function psCommands(src) {
       if (word === null && typeof cur.at(-1) === 'string') word = cur.pop();
       word = (word ?? '') + PS_SEP;
       while (/[ \t]/.test(src[i + 1] || '')) i++;
+    } else if (c === '+' && word !== null && /['"$(]/.test(src[i + 1] || '') && (/^[$\u0003]/.test(word) || /['"]/.test(src[i - 1]))) {
+      // $root+'\\a.html' 처럼 붙여 쓴 더하기
+      flush();
+      cur.push('+');
     } else if (c === '&') {
       // && 는 명령의 끝, & 하나는 호출 연산자
       if (src[i + 1] === '&') (end(), i++);
@@ -672,8 +680,8 @@ function psCommands(src) {
       i = (nl < 0 ? src.length : nl) - 1;
     } else if ((c === '$' || c === '@') && src[i + 1] === '(') {
       // 식의 값은 알 수 없다. 안의 명령은 따로 읽는다
-      const j = close(i + 1);
-      cmds.push(...psCommands(src.slice(i + 2, j)));
+      const j = parenEnd(src, i + 1);
+      inside(src.slice(i + 2, j));
       word = (word ?? '') + PS_UNRES + src.slice(i, j + 1);
       i = j;
     } else if (c === '$' && src[i + 1] === '{') {
@@ -682,18 +690,21 @@ function psCommands(src) {
       i = j < 0 ? src.length : j;
     } else if (c === '@' && src[i + 1] === '{') continue;
     else if (c === '(') {
-      const j = close(i);
+      const j = parenEnd(src, i);
       const inner = src.slice(i + 1, j);
       if (word === null) {
         // (Get-Content a) 같은 묶음. 안의 명령은 따로 읽는다
-        cmds.push(...psCommands(inner));
+        inside(inner);
         word = PS_UNRES + src.slice(i, j + 1);
+      } else if ((arg || cur.length) && /^\[(?:System\.)?IO\.Path\]::\w+$/i.test(word)) {
+        // 인자나 대입값으로 쓴 [IO.Path]::Combine(...) 은 값 하나다
+        word = `${PS_UNRES}(${word}${src.slice(i, j + 1)})`;
       } else {
         // [IO.File]::WriteAllText(...) 같은 메서드 호출. 인자를 이 명령의 낱말로 넣는다
         flush();
         cur.call = true;
         // 마지막이 인자 목록이고, 그 앞은 인자 안 괄호 식의 명령이다
-        const parts = psCommands(inner);
+        const parts = psCommands(inner, outer, true);
         const args = parts.pop() || [];
         cmds.push(...parts);
         cur.push(...args.filter((w) => typeof w === 'string').flatMap((w) => w.split(PS_SEP)).filter(Boolean));
@@ -717,6 +728,15 @@ const PS_PATHS = ['path', 'literalpath', 'pspath', 'lp', 'filepath'];
 // 값을 받지 않는 스위치. 값 매개변수와 앞부분이 겹치는 줄임은 값으로 본다
 const PS_SWITCH = ['force', 'nonewline', 'passthru', 'whatif', 'confirm', 'asbytestream', 'append', 'noclobber', 'recurse', 'container', 'verbose', 'debug'];
 const PS_VALUE = [...PS_PATHS, 'destination', 'name', 'value', 'encoding', 'itemtype', 'type', 'include', 'exclude', 'filter', 'credential', 'stream', 'width', 'inputobject', 'variable', 'delimiter', 'target', 'erroraction'];
+// 경로를 담은 변수나 괄호 식 뒤에 붙는 속성
+const PS_PROPS = '\\.(?:Path|ProviderPath|FullName|DirectoryName|Directory\\.FullName|Parent\\.FullName|BaseName|Name)(?![\\w(])(?!\\.\\w+\\()';
+const PS_PROP = new RegExp(`^${PS_PROPS}`, 'i');
+const PS_VAR = new RegExp(`\\$(?:\\{([^}]+)\\}|((?:env:)?\\w+))(${PS_PROPS})?`, 'gi');
+const propOf = (v, prop) => {
+  const p = (prop || '').toLowerCase();
+  if (/^\.(?:directoryname|directory\.|parent\.)/.test(p)) return path.dirname(v);
+  return p === '.name' ? path.basename(v) : p === '.basename' ? path.basename(v, path.extname(v)) : v;
+};
 const isPsCmdlet = (w) => /^[a-z]+-[a-z]+$/i.test(w);
 // 동사로 보아 파일을 쓰지 않는 cmdlet. 출력 파일 매개변수가 있으면 쓰기일 수 있다
 const PS_READ_VERBS = new Set(['get', 'test', 'find', 'show', 'measure', 'select', 'format', 'resolve', 'compare', 'convertfrom', 'read', 'search', 'wait']);
@@ -745,10 +765,13 @@ export function readPowerShell(cmd, cwd) {
     if (n === 'env:temp' || n === 'env:tmp') return os.tmpdir();
     if (n === 'pwd' && dir) return dir;
   };
+  // 아는 값을 낱말 안에 넣는다. 값에 든 $는 변수가 아니다
+  const put = (v, prop) => (v.startsWith(PS_UNRES) ? v + (prop || '') : propOf(v, prop).replaceAll('$', LITERAL_DOLLAR));
   const expand = (w) => {
-    const known = parenPath(w);
-    if (known !== undefined) return {s: known, unresolved: false};
-    let s = w.replace(/\$(?:\{([^}]+)\}|((?:env:)?\w+))/gi, (all, a, b) => lookup(a ?? b) ?? all);
+    let s = parens(w).replace(PS_VAR, (all, a, b, prop) => {
+      const v = lookup(a ?? b);
+      return v === undefined ? all : put(v, prop);
+    });
     const unresolved = s.includes('$') || s.includes(PS_UNRES);
     s = s.replaceAll(LITERAL_DOLLAR, '$').replaceAll(PS_UNRES, '').replace(/^(?:[\w.]+\\)?FileSystem::/i, '');
     if (!unresolved) s = s.replace(/^~(?=[\\/]|$)/, home);
@@ -796,34 +819,74 @@ export function readPowerShell(cmd, cwd) {
     const pick = (names) => names.map((n) => named[n]).find((v) => typeof v === 'string');
     return {named, pos, pick};
   };
-  // 경로를 돌려주는 명령의 값. Join-Path a b, Resolve-Path a, Get-Item a, [IO.Path]::Combine(a, b). 모르면 undefined
+  const one = (w) => {
+    const v = typeof w === 'string' && !w.includes(PS_SEP) ? expand(w) : null;
+    return v && !v.unresolved && v.s ? v.s : undefined;
+  };
+  // 경로를 돌려주는 명령의 값. Join-Path a b, Split-Path a, Resolve-Path a, Get-Location, [IO.Path]::Combine(a, b). 모르면 undefined
   const pathOf = (a) => {
     const name = (a[0] || '').toLowerCase();
-    const one = (w) => {
-      const v = typeof w === 'string' && !w.includes(PS_SEP) ? expand(w) : null;
-      return v && !v.unresolved && v.s ? v.s : undefined;
-    };
-    const net = /^\[(?:system\.)?io\.path\]::(combine|getfullpath)$/.exec(name);
+    if (/^\[(?:system\.)?(?:io\.directory\]::getcurrentdirectory|environment\]::currentdirectory)$/.test(name) || (a.length === 1 && /^(?:get-location|gl|pwd)$/.test(name))) return dir ?? undefined;
+    const net = /^\[(?:system\.)?io\.path\]::(\w+)$/.exec(name)?.[1];
     if (net) {
-      const parts = a.slice(1).map(one);
-      return parts.length && parts.every((v) => v !== undefined) ? (net[1] === 'combine' ? path.join(...parts) : abs(parts[0]) ?? undefined) : undefined;
+      const v = a.slice(1).map(one);
+      if (!v.length || v.includes(undefined)) return;
+      const bare = path.basename(v[0], path.extname(v[0]));
+      if (net === 'combine') return path.join(...v);
+      if (net === 'getfullpath') return abs(v[0]) ?? undefined;
+      if (net === 'getdirectoryname') return path.dirname(v[0]);
+      if (net === 'getfilename') return path.basename(v[0]);
+      if (net === 'getfilenamewithoutextension') return bare;
+      if (net === 'changeextension' && v.length === 2) return path.join(path.dirname(v[0]), `${bare}.${v[1].replace(/^\./, '')}`);
+      return;
     }
-    const {pos, pick} = params(a);
+    if (name === 'split-path') {
+      const flag = (re) => a.some((w) => re.test(w));
+      const v = one(a.slice(1).find((w) => !w.startsWith('-')));
+      if (v === undefined || hasGlob(v) || flag(/^-(?:q|n|is)/i)) return;
+      return flag(/^-leafb/i) ? path.basename(v, path.extname(v)) : flag(/^-le/i) ? path.basename(v) : flag(/^-e/i) ? path.extname(v) : path.dirname(v);
+    }
+    const {named, pos, pick} = params(name === 'join-path' ? a.filter((w) => !/^-resolve$/i.test(w)) : a);
     if (name === 'join-path') {
-      const parts = [pick(['path']) ?? pos.shift(), pick(['childpath']) ?? pos.shift()].map(one);
+      const parts = [pick(['path']) ?? pos.shift(), pick(['childpath']) ?? pos.shift(), ...pos].map(one);
       return parts.every((v) => v !== undefined) ? path.join(...parts) : undefined;
+    }
+    if (/^(?:new-item|ni|mkdir|md)$/.test(name)) {
+      const v = [pick(PS_PATHS) ?? pos[0] ?? '.', ...(typeof named.name === 'string' ? [named.name] : [])].map(one);
+      return v.includes(undefined) ? undefined : abs(path.join(...v)) ?? undefined;
     }
     if (/^(?:resolve-path|rvpa|convert-path|cvpa|get-item|gi)$/.test(name)) {
       const v = one(pick(PS_PATHS) ?? pos[0]);
       return v === undefined || hasGlob(v) ? undefined : abs(v) ?? undefined;
     }
   };
-  // (Resolve-Path 'a.md').Path 처럼 괄호로 묶어 쓴 경로
-  function parenPath(w) {
-    if (!w.startsWith(PS_UNRES)) return;
-    const m = /^\$?\((.*)\)(?:\.(?:Path|ProviderPath|FullName))?$/is.exec(w.slice(PS_UNRES.length));
-    const inner = m && psCommands(m[1]);
-    if (inner?.length === 1 && inner[0].every((x) => typeof x === 'string')) return pathOf(inner[0]);
+  // 식의 값: 경로를 돌려주는 명령, 변수나 글 하나, 이들을 +로 이은 것. 모르면 undefined
+  const valueOf = (a) => {
+    if (a.length === 1 && /[$\\/.~\u0003]/.test(a[0]) && !a[0].startsWith('[') && !psLike(a[0])) return one(a[0]);
+    if (a.length > 2 && a.length % 2 && a.every((w, i) => (i % 2 === 1) === (w === '+'))) {
+      const v = a.filter((w, i) => i % 2 === 0).map(one);
+      return v.includes(undefined) ? undefined : v.join('');
+    }
+    return pathOf(a);
+  };
+  // 낱말 안의 괄호 식((Resolve-Path 'a.md').Path, "$($PWD.Path)\\a.html")을 아는 값으로 바꾼다. 모르는 식은 그대로 둔다
+  function parens(w) {
+    let s = '';
+    for (let i = 0; i < w.length; i++) {
+      const m = w[i] === PS_UNRES && /^\$?\(/.exec(w.slice(i + 1, i + 3));
+      if (!m) {
+        s += w[i];
+        continue;
+      }
+      const from = i + m[0].length;
+      const to = parenEnd(w, from);
+      const inner = psCommands(w.slice(from + 1, to), true);
+      const v = inner.length === 1 && inner[0].every((x) => typeof x === 'string') ? valueOf(inner[0]) : undefined;
+      const prop = PS_PROP.exec(w.slice(to + 1))?.[0] ?? '';
+      s += v === undefined ? w.slice(i, to + 1) : put(v, prop);
+      i = v === undefined ? to : to + prop.length;
+    }
+    return s;
   }
   const run = (a, call) => {
     // $x = 값 은 변수로 기억한다. 오른쪽이 명령이면 그 명령을 읽는다
@@ -837,9 +900,10 @@ export function readPowerShell(cmd, cwd) {
         const v = expand(rest[0]);
         if (!v.unresolved) vars[name] = v.s;
       } else if (rest.length) {
-        const v = a[1] !== '+=' ? pathOf(rest) : undefined;
+        const v = a[1] !== '+=' ? valueOf(rest) : undefined;
         if (v !== undefined) vars[name] = v;
-        else run(rest, call);
+        // 폴더나 파일을 만들며 그 경로를 담는 명령은 쓰기로도 읽는다
+        if (v === undefined || /^(?:new-item|ni|mkdir|md)$/i.test(rest[0])) run(rest, call);
       }
       return;
     }
@@ -949,6 +1013,8 @@ export function readPowerShell(cmd, cwd) {
     }
     // 외부 프로그램(node, pandoc 등)은 셸 읽기에 맡긴다
     const words = a.map((w) => {
+      const known = w.includes(PS_UNRES) ? one(w) : undefined;
+      if (known !== undefined && !known.includes('$')) return known;
       const v = w.replace(/\$(?:\{([^}]+)\}|((?:env:)?\w+))/gi, (all, x, y) => lookup(x ?? y) ?? all).replaceAll(PS_SEP, ',');
       return v.includes(PS_UNRES) ? '$' + v.replaceAll(PS_UNRES, '') : v;
     });

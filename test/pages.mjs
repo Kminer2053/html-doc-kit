@@ -120,7 +120,8 @@ const side = await b.ev(`(()=>{const [a,c]=[...document.querySelectorAll('.dk-pa
 check('flex로 놓은 쪽의 가로 배치를 지킨다', row.w === 1280 && side === true, JSON.stringify({row, side}));
 const spill = await shown('넘치는쪽', `.page{width:210mm;height:297mm;padding:20mm;${page}}`, `<section class="page"><h1>긴 쪽</h1>${'<p>줄</p>'.repeat(60)}</section>`);
 check('높이를 정한 쪽에서 넘친 내용은 넘쳤다고 알린다', /넘/.test(spill.log), spill.log);
-const grown = await shown('길어지는구획', `section{width:210mm;min-height:297mm;${page}}`, `<section><h1>긴 쪽</h1>${'<p>줄</p>'.repeat(60)}</section><section><h1>둘째</h1></section>`);
+// 줄 높이를 정해 둔다. PC마다 기본 글꼴의 높이가 달라 종이 수가 바뀐다
+const grown = await shown('길어지는구획', `section{width:210mm;min-height:297mm;${page}}p{margin:0;line-height:30px}`, `<section><h1>긴 쪽</h1>${'<p>줄</p>'.repeat(60)}</section><section><h1>둘째</h1></section>`);
 check('최소 높이만 적은 A4 구획은 내용만큼 길어지고 인쇄에 빈 쪽이 없다', !grown.fixed && grown.h > 1200 && grown.bottom <= 0 && grown.sheets === 3, JSON.stringify(grown));
 for (const [name, css] of [['바깥여백', 'body{margin:28px}'], ['한쪽여백', 'body{margin:0 0 0 5%;display:flex;flex-direction:column}']]) {
   const r = await shown(name, `${css}.box{border:2px solid #333;padding:16px}`, '<div class="box"><h1>회의 결과</h1><p>본문</p></div>');

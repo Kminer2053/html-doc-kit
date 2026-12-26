@@ -4,6 +4,7 @@ import {markdownToHwpx} from 'kordoc';
 import JSZip from 'jszip';
 import {decisionSign, decisionText, MARGIN, noTags, ownTitle, padOf, ROMAN, shortDate, signs, tableNote, valuesOf, wordy} from './spec.mjs';
 import {HWP_FACE, HWP_RATIO, wide} from './face.mjs';
+import {glue, glued} from './keep.mjs';
 
 const PARA = /<hp:p (?:(?!<\/?hp:p[ >])[\s\S])*<\/hp:p>/g; // 안에 다른 문단이 없는 문단
 // 뒤에서 찾아 고칠 자리에 남기는 표시. 마지막에 모두 지운다. 앞뒤를 원고에 나올 수 없는 글자로 감싼다.
@@ -194,12 +195,18 @@ const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, 
 const linesOf = (xml, room) => {
   let k = 1;
   let cur = 0;
-  for (const word of free(xml.replace(/<[^>]+>/g, ''), false).trim().split(/\s+/)) {
+  for (const word of glue(free(xml.replace(/<[^>]+>/g, ''), false).trim(), Math.min(28, room)).split(/[^\S\u00a0]+/)) {
     const len = wide(word);
     if (cur && cur + wide(' ') + len > room) (k++, (cur = len));
     else cur += (cur ? wide(' ') : 0) + len;
   }
   return k;
+};
+// 금액과 '원' 사이를 화면에서 묶은 자리마다 묶음 빈칸으로 바꾼다(keep.mjs). 굵기가 바뀌어 조각이 나뉜 곳도 본다
+const TAGS = '(?:</?hp:(?:t|run)(?: [^>]*)?>)*';
+const tieSums = (xml, room) => {
+  const ok = glued(free(xml.replace(/<\/hp:p>/g, '\n').replace(/<[^>]+>/g, ''), false), room);
+  return xml.replace(new RegExp(`(\\d[\\d,.]*[십백천만억조]+${TAGS}) (?=${TAGS}원)`, 'g'), (m, a) => (ok.shift() ? `${a}<hp:nbSpace/>` : m));
 };
 const chain = (...f) => (x) => f.reduce((a, g) => g(a), x);
 const same = (x) => x;
@@ -580,6 +587,7 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
   s = s.replaceAll(M.ah, '');
   if (s.includes(ON)) throw new Error('한글 파일에 정리하지 못한 표시가 남았습니다');
   s = s.replace(/<hp:run charPrIDRef="\d+"><hp:t><\/hp:t><\/hp:run>/g, '');
+  s = s.split(/(<hp:tc [\s\S]*?<\/hp:tc>)/).map((x, i) => tieSums(x, i % 2 ? Math.min(28, (Number(/<hp:cellSz width="(\d+)"/.exec(x)?.[1]) / PX - 12) / V.tb) : 28)).join('');
 
   const out = new JSZip();
   out.file('mimetype', await zip.file('mimetype').async('string'), {compression: 'STORE'});
