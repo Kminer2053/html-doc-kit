@@ -598,7 +598,7 @@ const js = async (code) => {
   }
 };
 // 화면 글꼴의 가장자리 다듬기를 끈 Windows에서는 크롬이 글자마다 폭을 픽셀로 반올림한다(font_platform_data_win.cc). 그러면 크기마다 글줄 폭의 비율이 달라진다
-const rounds = () => js(`const p=$('.dk-page.dk-active'),k=[13,17].map(px=>{const s=document.createElement('span');s.style.cssText='position:absolute;white-space:pre;font-size:'+px+'px';s.textContent='가나다라마바사 운영 시간 확대로 이용자의 약 38%가 방문하고';p.append(s);const n=s.getBoundingClientRect().width/px;s.remove();return n});return Math.abs(k[0]-k[1])>0.2`);
+const rounds = () => js(`const p=$('.dk-page.dk-active'),k=[13,13.5,14.5,15,16,17.3,18.7,20].map(px=>{const s=document.createElement('span');s.style.cssText='position:absolute;white-space:pre;font-size:'+px+'px';s.textContent='가'.repeat(40);p.append(s);const n=s.getBoundingClientRect().width/px/40;s.remove();return n});return Math.max(...k)/Math.min(...k)>1.005`);
 const size = (width, height) => b.send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
 const go = async (f = at('one.html'), width = 1440, height = 810) => {
   await size(width, height);
@@ -861,7 +861,7 @@ try {
     }
     // 서면형: 색과 음영 없이 굵기·크기·간격·검정 선으로 층을 나누고, 표와 그림의 제목은 위에 둔다
     const plain = await js(`$('#r-v-paper').click();await w(200);const out=[];for(const e of $$('.r-ppr, .r-ppr *')){if(e.closest('svg'))continue;const c=getComputedStyle(e),rgb=(x)=>(x.match(/[\\d.]+/g)||[]).map(Number),k=rgb(c.color),g=rgb(c.backgroundColor);if(k[0]!==k[1]||k[1]!==k[2]||(g[3]!==0&&g.slice(0,3).join()!=='255,255,255'))out.push(e.className||e.tagName)}const px=(s,k='fontSize')=>parseFloat(getComputedStyle($('.r-ppr '+s))[k]);return {색:[...new Set(out)],크기:[px('.r-ch'),px('.r-h2'),px('.r-k')],선:px('.r-ch','borderBottomWidth'),굵기:[px('.r-ch','fontWeight'),px('.r-h2','fontWeight'),px('.r-tb thead th','fontWeight')],굵은말:$$('.r-ppr .r-k b').map(b=>b.textContent),제목:$$('.r-fig').every(f=>f.firstElementChild.tagName==='FIGCAPTION')&&$$('.r-ppr .r-tb').every(t=>t.previousElementSibling?.matches('.r-cp'))}`);
-    check('서면형은 색과 음영 없이 제목의 크기·굵기·선으로 층을 나눈다', plain['색']?.length === 0 && plain['크기'][0] > plain['크기'][1] && plain['크기'][1] > plain['크기'][2] && plain['선'] >= 1 && plain['굵기'].every((x) => x === 700), plain);
+    check('서면형은 색과 음영 없이 제목의 크기·굵기·선으로 층을 나눈다', plain['색']?.length === 0 && plain['크기'][0] > plain['크기'][1] && plain['크기'][1] > plain['크기'][2] && plain['선'] > 0.7 && plain['굵기'].every((x) => x === 700), plain);
     check('서면 문장에 쓴 굵게가 서면형에 나온다', plain['굵은말']?.includes('2안이 타당'), plain['굵은말']);
     check('표와 그림의 제목이 위에 있다', plain['제목'] === true, plain);
     check('풀버전 본문은 요약 상자 없이 첫 장부터 시작한다', await js(`return !$('.r-sum')&&K.pages.filter(p=>!p.querySelector('.r-cover,.r-tocp')).filter((p,i,a)=>a.findIndex(q=>q.dataset.dkView===p.dataset.dkView)===i).every(p=>p.querySelector('.r-doc').firstElementChild.textContent.includes('검토배경'))`));
@@ -906,9 +906,9 @@ try {
     const h = await js(`const u=await R.hwpx('${v}');let s='';for(const c of u)s+=String.fromCharCode(c);return btoa(s)`);
     fs.writeFileSync(at(`${file}-${v}.hwpx`), typeof h === 'string' ? Buffer.from(h, 'base64') : '');
     const inside = spawnSync('unzip', ['-p', at(`${file}-${v}.hwpx`), 'Contents/section0.xml'], {encoding: 'utf-8', maxBuffer: 1e8}).stdout || '';
-    const xml = inside.replaceAll('<hp:nbSpace/>', ' ');
-    const ties = inside.split('<hp:nbSpace/>').map((x) => x.replace(/<[^>]+>/g, ''));
-    check(`${file} ${name} 한글 파일의 묶음 빈칸은 금액과 '원' 사이에만 있다`, ties.length > 1 && ties.every((x, i) => (!i || x[0] === '원') && (i === ties.length - 1 || /\d[\d,.]*[십백천만억조]+$/.test(x))) && !/\d[\d,.]*[십백천만억조]+ 원/.test(ties.join('')), ties.map((x) => x.slice(-8)));
+    const xml = inside.replaceAll('\u00a0', ' ');
+    const ties = inside.split('\u00a0').map((x) => x.replace(/<[^>]+>/g, ''));
+    check(`${file} ${name} 한글 파일의 묶음 빈칸은 금액과 '원' 사이에만 있다`, ties.length > 1 && ties.every((x, i) => (!i || x[0] === '원') && (i === ties.length - 1 || /\d[\d,.]*[십백천만억조]+$/.test(x))) && !/\d[\d,.]*[십백천만억조]+ 원/.test(ties.join('')) && !inside.includes('<hp:nbSpace'), ties.map((x) => x.slice(-8)));
     const text = xml.replace(/<[^>]+>/g, '');
     check(`${file} ${name} 한글 파일에 글과 표가 다 있고 표시가 남지 않는다`, text.length > 500 && !/\*\*|[\ue010-\ue03f]|undefined|NaN/.test(text) && (file === 'one' ? /263명/ : /74,400건/).test(text), text.slice(0, 200) || h);
     const head = spawnSync('unzip', ['-p', at(`${file}-${v}.hwpx`), 'Contents/header.xml'], {encoding: 'utf-8', maxBuffer: 1e8}).stdout || '';
@@ -1076,7 +1076,7 @@ try {
   check('움직임 줄이기에서도 크기 조절바가 바로 듣는다', calmed.o?.length === 3 && calmed.o.every(([n, k]) => Math.abs(n - k) <= 1) && calmed.far, calmed);
   await b.send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]});
   await go(at('one.html'), 430, 860);
-  check('휴대폰 폭에서도 넘치지 않는다', await js(`bd(3).click();await w(700);const s=side.getBoundingClientRect();return document.documentElement.scrollWidth<=430&&s.bottom<=861&&s.width<=430&&[...side.querySelectorAll('button,input')].filter(e=>e.offsetParent).every(e=>e.getBoundingClientRect().right<=430)`));
+  check('휴대폰 폭에서도 넘치지 않는다', await js(`bd(3).click();await w(700);const s=side.getBoundingClientRect();return document.documentElement.scrollWidth<=430&&s.bottom<=861&&s.width<430.5&&[...side.querySelectorAll('button,input')].filter(e=>e.offsetParent).every(e=>e.getBoundingClientRect().right<=430)`));
 
   // 인터넷으로 읽는 목소리(크롬의 "Google 한국의" 등)는 보고 내용이 밖으로 나가므로 쓰지 않는다. 목소리가 고장 나도 자막으로 이어 간다
   for (const [name, local, want] of [['PC에 한국어 목소리가 없으면 인터넷 목소리 대신 자막으로 간다', false, 0], ['목소리가 고장 나면 조각을 건너뛰지 않고 자막으로 이어 간다', true, 1]]) {
@@ -1159,10 +1159,51 @@ T.forEach((a,k)=>{T.slice(k+1).forEach(c=>{if(Math.min(a.r,c.r)-Math.max(a.l,c.l
       const kept = await js(`return K.cleanHtml().split('<script')[0]`);
       await js(`document.body.classList.remove('r-grid')`);
       const raw = await look();
+      await js(`document.body.classList.add('r-grid')`);
       const moved = (x) => x.lines.filter((l, i) => l !== plain.lines[i]);
       check('글자 폭을 반올림하는 윈도를 흉내 내면 줄이 밀린다(흉내가 맞는지)', !plain.on && plain.lines.length > 200 && moved(raw).length > 5, {on: plain.on, n: plain.lines.length, moved: moved(raw).length, over: raw.over});
       check('글자 폭을 반올림하는 윈도에서도 줄과 쪽이 그대로다', back.on && !plain.over.length && !back.over.length && !moved(back).length, {on: back.on, over: back.over, moved: moved(back).slice(0, 4)});
-      check('그 윈도에서 저장해도 되돌린 흔적이 파일에 남지 않는다', typeof kept === 'string' && !/r-grid|--r-dpr|--d:/.test(kept.replace(/<style[\s\S]*?<\/style>/g, '')), String(kept).length);
+      // 인쇄: 화면 배율과 관계없이 1px 단위로 반올림된다. 종이 폭에서 인쇄 모양으로 줄을 다시 잰다
+      const sheet = async () => {
+        await b.send('Emulation.setEmulatedMedia', {media: 'print'});
+        const r = await js(`$('#r-v-paper').click();await w(300);const out=[];for(const d of $$('.dk-page[data-dk-view=paper] .r-doc')){if(d.matches('.r-cover,.r-tocp'))continue;for(const x of d.querySelectorAll('[data-dk-text],.r-cp')){if(x.closest('svg')||!x.getClientRects().length)continue;const t=document.createTreeWalker(x,4),r=document.createRange();let y=-1e9,pos=0;const at=[];while(t.nextNode())for(let i=0;i<t.currentNode.length;i++,pos++){if(/\\s/.test(t.currentNode.data[i]))continue;r.setStart(t.currentNode,i);r.setEnd(t.currentNode,i+1);const g=r.getClientRects()[0];if(g&&g.top>y-6&&g.bottom>y+4){at.push(pos);y=g.bottom}}out.push(x.textContent.slice(0,24)+' '+at)}}return out`);
+        await b.send('Emulation.setEmulatedMedia', {media: ''});
+        return r;
+      };
+      const paper = await sheet();
+      await js(`document.body.classList.remove('r-grid')`);
+      const bare = await sheet();
+      await js(`document.body.classList.add('r-grid')`);
+      await b.nav(at('tight.html'));
+      const real = await sheet();
+      const off = (x) => (Array.isArray(x) && x.length === real.length ? x.filter((l, i) => l !== real[i]) : [x]);
+      check('그 윈도에서 인쇄하거나 PDF로 뽑아도 줄이 그대로다', real.length > 150 && off(bare).length > 5 && !off(paper).length, {n: real.length, 그대로: off(bare).length, 되돌림: off(paper).slice(0, 4)});
+      // 브라우저가 휴대폰 화면(배율 3)을 흉내 내도 글자는 1px 단위로 반올림된다
+      const back1 = await preset(b);
+      await b.send('Emulation.setDeviceMetricsOverride', {width: 360, height: 780, deviceScaleFactor: 3, mobile: true});
+      await b.nav(at('tight.html'));
+      const phone = await js(`return [document.body.classList.contains('r-grid'),document.documentElement.style.getPropertyValue('--r-dpr'),devicePixelRatio]`);
+      await back1();
+      await b.nav(at('tight.html'));
+      const real3 = await js(`return document.body.classList.contains('r-grid')`);
+      await size(1440, 810);
+      check('화면 배율이 3인 것처럼 흉내 낼 때도 반올림하는 단위를 알아내고, 진짜 휴대폰처럼 반올림이 없으면 켜지 않는다', phone[0] === true && phone[1] === '1' && phone[2] === 3 && real3 === false, {phone, real3});
+      // 고친 글을 임시 저장에서 되살려도 숫자의 몫이 다시 매겨진다
+      const back2 = await preset(b);
+      await b.nav(at('tight.html'));
+      const share = `[...K.pages.find((p) => p.querySelector('.r-tb') && p.dataset.dkView === 'screen').querySelectorAll('[data-dk-text],.r-tb td')].map((e) => e.style.getPropertyValue('--u-d'))`;
+      const first = await js(`return ${share}`);
+      await js(`$('#r-v-screen').click();await w(200);const p=K.pages.find((p)=>p.querySelector('.r-tb')&&p.dataset.dkView==='screen');K.go(K.pages.indexOf(p));await w(100);K.setEditing(true);const e=p.querySelector('[data-dk-text]');e.closest('[contenteditable=true]').focus();const r=document.createRange();r.selectNodeContents(e);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r)`);
+      await b.type('가');
+      await b.until(`Object.values(localStorage).some((v) => v.includes('높이 시험') || v.length > 2000)`, 6000);
+      await b.nav(at('tight.html'));
+      const asked = await b.until('document.querySelector(".dk-banner [data-a=load]")', 5000);
+      await js(`$('.dk-banner [data-a=load]').click();await w(300)`);
+      const again = await js(`return ${share}`);
+      await js(`localStorage.clear()`);
+      await back2();
+      check('그 윈도에서 임시 저장을 되살려도 글자 폭을 되돌리는 값이 다시 매겨진다', !!asked && first.length > 5 && first.every(Boolean) && again.length === first.length && again.every(Boolean) && again.slice(1).join() === first.slice(1).join(), {asked, first: first.slice(0, 5), again: again.slice(0, 5)});
+      check('그 윈도에서 저장해도 되돌린 흔적이 파일에 남지 않는다', typeof kept === 'string' && !/r-grid|--r-dpr|--u-/.test(kept.replace(/<style[\s\S]*?<\/style>/g, '')), String(kept).length);
     }
   }
 

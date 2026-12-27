@@ -580,17 +580,33 @@ function readShell(cmd, cwd) {
 // PowerShell 명령을 단순 명령과 낱말로 나눈다. 홑따옴표('' 이스케이프), 겹따옴표(` 이스케이프), 여기 문자열(@' '@)을 처리하고 \는 글자로 둔다
 const PS_SEP = '\u0002'; // 쉼표로 이은 값들의 경계
 const PS_UNRES = '\u0003'; // 괄호 식처럼 값을 알 수 없는 부분
-// 여는 괄호에 짝이 맞는 닫는 괄호의 위치. 따옴표 안의 괄호는 세지 않는다
-function parenEnd(src, i) {
+// 따옴표 글, 여기 문자열, 주석, ` 이스케이프가 시작하는 자리면 그 마지막 글자의 위치, 아니면 -1
+function textEnd(src, i) {
+  const c = src[i];
+  const upTo = (s, from) => (src.indexOf(s, from) < 0 ? src.length : src.indexOf(s, from) + s.length) - 1;
+  if (c === '@' && /^['"][ \t]*\r?\n/.test(src.slice(i + 1, i + 40))) return upTo(`\n${src[i + 1]}@`, src.indexOf('\n', i));
+  if (c === "'") return upTo("'", i + 1); // ''는 이어진 글 두 개로 보아도 끝이 같다
+  if (c === '"') {
+    let j = i + 1;
+    for (; j < src.length && src[j] !== '"'; j++) {
+      if (src[j] === '`') j++;
+      else if (src[j] === '$' && src[j + 1] === '(') j = parenEnd(src, j + 1);
+    }
+    return j;
+  }
+  if (c === '`') return i + 1;
+  if (c === '<' && src[i + 1] === '#') return upTo('#>', i + 2);
+  if (c === '#' && /[\s;|(){}]/.test(src[i - 1] ?? ' ')) return upTo('\n', i) - (src.indexOf('\n', i) < 0 ? 0 : 1);
+  return -1;
+}
+// 여는 괄호에 짝이 맞는 닫는 괄호의 위치. 글과 주석 안의 괄호는 세지 않는다
+function parenEnd(src, i, [open, close] = '()') {
   let depth = 0;
   for (let j = i; j < src.length; j++) {
-    const c = src[j];
-    if (c === "'") j = src.indexOf("'", j + 1) < 0 ? src.length : src.indexOf("'", j + 1);
-    else if (c === '"') {
-      for (j++; j < src.length && src[j] !== '"'; j++) if (src[j] === '`') j++;
-    } else if (c === '`') j++;
-    else if (c === '(') depth++;
-    else if (c === ')' && --depth === 0) return j;
+    const t = textEnd(src, j);
+    if (t >= 0) j = t;
+    else if (src[j] === open) depth++;
+    else if (src[j] === close && --depth === 0) return j;
   }
   return src.length;
 }
@@ -737,6 +753,36 @@ const propOf = (v, prop) => {
   if (/^\.(?:directoryname|directory\.|parent\.)/.test(p)) return path.dirname(v);
   return p === '.name' ? path.basename(v) : p === '.basename' ? path.basename(v, path.extname(v)) : v;
 };
+// 함수, 스크립트 블록, 해시 테이블, 되풀이의 시작
+const PS_FUNCTION = /(?:function|filter)\s+(?:(?:script|global|local|private):)?([\w-]+)\s*/iy;
+const PS_BLOCK = /(\$\w+)\s*=\s*\{/iy;
+const PS_HASH = /\$(\w+)\s*=\s*(?:\[\w+\]\s*)?@\{/iy;
+const PS_FOREACH = /foreach\s*\(/iy;
+const PS_EACH = /(?:foreach-object|foreach|%)\s*(?:-process\s*)?\{/iy;
+const PS_ITEMS = 200; // 되풀이를 따라가는 값의 수
+const PS_STEPS = 20000; // 읽는 명령의 수. 겹친 되풀이가 훅을 붙들지 않게 한다
+// 결과가 인자로만 정해지는 명령과, 식을 잇는 연산자, 밖에서 읽은 값
+const PS_TAME = new Set(['join-path', 'split-path', 'resolve-path', 'rvpa', 'convert-path', 'cvpa', 'new-item', 'ni', 'mkdir', 'md', 'get-location', 'gl', 'pwd', 'get-item', 'gi', 'get-date', 'get-random', 'new-guid', 'new-object', 'write-output', 'echo', 'select-object', 'select', 'where-object', 'where', '?', 'sort-object', 'sort']);
+const PS_OPERATOR = /^(?:[-+*/%]|-(?:f|join|as|[ci]?(?:split|replace|eq|ne|like|match)))$/i;
+const PS_FROM_OUTSIDE = /::(?:Read|Open|Get(?:Files|FileSystem|Environment)|Enumerate)|\.(?:Read(?:ToEnd|Line)|Download\w*|Content)\b|(?:^|[\s;|({=&])(?:Get-(?:Content|ChildItem|Clipboard)|gc|cat|type|gci|ls|dir|Read-Host|Import-\w+|ConvertFrom-\w+|Invoke-\w+)\s/i;
+// 해시 테이블 몸통의 키. 'a.md' = … ; b = …
+function keysOf(body) {
+  const keys = [];
+  for (let i = 0, start = true; i < body.length; i++) {
+    const m = start && /^\s*(?:'((?:[^']|'')*)'|"([^"]*)"|([\w.-]+))\s*=/.exec(body.slice(i, i + 400));
+    if (m) {
+      keys.push(m[1]?.replaceAll("''", "'") ?? m[2] ?? m[3]);
+      i += m[0].length - 1;
+      start = false;
+      continue;
+    }
+    const t = textEnd(body, i);
+    if (t >= 0) i = t;
+    else if ('({'.includes(body[i])) i = parenEnd(body, i, body[i] === '(' ? '()' : '{}');
+    start = t < 0 && /[;\n]/.test(body[i] ?? '');
+  }
+  return keys;
+}
 const isPsCmdlet = (w) => /^[a-z]+-[a-z]+$/i.test(w);
 // 동사로 보아 파일을 쓰지 않는 cmdlet. 출력 파일 매개변수가 있으면 쓰기일 수 있다
 const PS_READ_VERBS = new Set(['get', 'test', 'find', 'show', 'measure', 'select', 'format', 'resolve', 'compare', 'convertfrom', 'read', 'search', 'wait']);
@@ -756,7 +802,12 @@ export const looksPowerShell = (cmd) =>
 export function readPowerShell(cmd, cwd) {
   const home = HOME();
   const out = {written: new Set(), removed: new Set(), unknown: new Set(), maybe: new Set(), notes: new Set(), ran: false, wrote: false};
-  const vars = {};
+  let vars = {};
+  let lists = {}; // 값이 여럿인 변수. '이름.keys'는 해시 테이블의 키
+  let tame = {}; // 값은 몰라도 이 명령 안에서 정해졌고 HTML이 아닌 변수
+  const funcs = new Map(); // 함수와 스크립트 블록: 매개변수와 몸통
+  let depth = 0;
+  let steps = 0;
   let dir = cwd;
   const lookup = (name) => {
     const n = name.toLowerCase();
@@ -791,7 +842,7 @@ export function readPowerShell(cmd, cwd) {
     const {s, unresolved} = expand(w);
     if (unresolved && !/\.html?\b/i.test(s) && path.extname(s)) return;
     addFile(w);
-    if (unresolved && !/\.html?\b/i.test(s)) out.unknown.add(s);
+    if (unresolved && !/\.html?\b/i.test(s) && !isTame([w])) out.unknown.add(s);
   };
   // 무엇을 하는지 모르는 명령에 나온 HTML은 확인 필요로만 알린다
   const htmlWords = (a) => {
@@ -888,6 +939,105 @@ export function readPowerShell(cmd, cwd) {
     }
     return s;
   }
+  // 값을 셈하지 못한 식이라도, 이름이 모두 이 명령 안에서 정해졌고 어디에도 HTML이 없으면 HTML을 쓰지 않는다. 파일이나 다른 프로그램에서 읽은 이름은 알 수 없다
+  function isTame(words) {
+    const cmdlet = words.length > 1 ? !/^[$[@\d\u0003]/.test(words[0]) && !PS_OPERATOR.test(words[1]) : isPsCmdlet(String(words[0]));
+    const own = cmdlet && funcs.get(words[0].toLowerCase())?.body;
+    if (own ? /htm/i.test(own) || PS_FROM_OUTSIDE.test(own) : cmdlet && !PS_TAME.has(words[0].toLowerCase())) return false;
+    return words.every((w) => {
+      if (typeof w !== 'string') return true;
+      if (/htm/i.test(w) || PS_FROM_OUTSIDE.test(w)) return false;
+      for (const m of w.matchAll(/\$(?:\{([^}]+)\}|((?:env:)?\w+))/gi)) {
+        const n = (m[1] ?? m[2]).toLowerCase();
+        const v = lookup(n);
+        if (v !== undefined && !v.startsWith(PS_UNRES) ? /htm/i.test(v) : tame[n] !== true && !/^(?:true|false|null)$/.test(n)) return false;
+      }
+      for (let i = w.indexOf(PS_UNRES); i >= 0; i = w.indexOf(PS_UNRES, i + 1)) {
+        const from = w.indexOf('(', i);
+        if (from >= 0 && !psCommands(w.slice(from + 1, parenEnd(w, from)), true).every(isTame)) return false;
+      }
+      return true;
+    });
+  }
+  // 'a', 'b' · @('a', 'b') · $목록 · $해시.Keys · 1..3 의 값들. 하나라도 모르면 undefined
+  function itemsOf(w) {
+    const got = [];
+    for (const x of w.split(PS_SEP).filter(Boolean)) {
+      const name = /^\$(\w+(?:\.keys)?)$/i.exec(x)?.[1].toLowerCase();
+      const range = /^(\d{1,4})\.\.(\d{1,4})$/.exec(x);
+      const known = name && Object.hasOwn(lists, name) ? undefined : one(x);
+      if (name && Object.hasOwn(lists, name)) got.push(...lists[name]);
+      else if (range) for (let n = +range[1]; n <= +range[2] && got.length < PS_ITEMS; n++) got.push(String(n));
+      else if (known !== undefined) got.push(known);
+      else {
+        const from = x[0] === PS_UNRES ? /^@?\(/.exec(x.slice(1))?.[0].length : 0;
+        const inner = from && parenEnd(x, from) === x.length - 1 ? listOf(x.slice(from + 1, -1)) : undefined;
+        if (!inner) return;
+        got.push(...inner);
+      }
+    }
+    return got.slice(0, PS_ITEMS);
+  }
+  function listOf(text) {
+    const cmds = psCommands(text, true);
+    const all = cmds.map((c) => (c.length === 1 && typeof c[0] === 'string' && !c.call ? itemsOf(c[0]) : undefined));
+    return all.length && !all.includes(undefined) && !/\|/.test(text.replace(/'[^']*'|"[^"]*"/g, '')) ? all.flat() : undefined;
+  }
+  // 변수에 값, 값의 목록, 또는 모르는 채로 담는다
+  const set = (name, {v, all, safe}) => {
+    vars[name] = v ?? `${PS_UNRES}$${name}`;
+    tame[name] = safe;
+    if (all) lists[name] = all;
+    else delete lists[name];
+  };
+  // 매개변수 목록 [string]$name, [switch]$force, $body = 'x'
+  const paramsOf = (text) => {
+    const all = [];
+    let from = 0;
+    for (let i = 0; i <= text.length; i++) {
+      const t = i < text.length ? textEnd(text, i) : -1;
+      if (t >= 0) i = t;
+      else if (text[i] === '(') i = parenEnd(text, i);
+      else if (text[i] === '[') i = parenEnd(text, i, '[]');
+      else if (i === text.length || text[i] === ',') {
+        const one = text.slice(from, i);
+        const m = /^(?:\s|#[^\n]*\n|\[(?:[^\][]|\[[^\][]*\])*\])*\$(\w+)\s*(?:=([\s\S]*))?$/.exec(one);
+        if (m) all.push({name: m[1].toLowerCase(), flag: /\[switch\]/i.test(one), init: m[2] === undefined ? undefined : psCommands(m[2], true)[0]?.[0]});
+        from = i + 1;
+      }
+    }
+    return all;
+  };
+  const block = (head, body) => {
+    const m = /^(?:\s|#[^\n]*\n|\[[^\]]*\])*param\s*(?=\()/i.exec(body);
+    const end = m ? parenEnd(body, m[0].length) : -1;
+    return {params: paramsOf(m ? body.slice(m[0].length + 1, end) : head), body: body.slice(end + 1), used: false};
+  };
+  // 함수를 부르면 인자를 매개변수에 담아 몸통을 읽는다. 함수 안의 변수는 밖으로 나가지 않는다
+  const callFunc = (fn, words) => {
+    const given = new Map();
+    const rest = [];
+    for (let i = 0; i < words.length; i++) {
+      const m = /^-([A-Za-z]\w*)(?::([\s\S]*))?$/.exec(words[i]);
+      const p = m && (fn.params.find((x) => x.name === m[1].toLowerCase()) ?? fn.params.find((x) => x.name.startsWith(m[1].toLowerCase())));
+      if (!m) rest.push(words[i]);
+      else if (p && !p.flag) given.set(p.name, m[2] || words[++i]);
+    }
+    const was = [vars, lists, tame];
+    const next = [{...vars}, {...lists}, {...tame}];
+    // 인자는 부르는 쪽의 변수로 셈하므로, 담는 것은 모두 셈한 뒤에 한다
+    const bound = fn.params.map((p) => {
+      const w = given.get(p.name) ?? (p.flag ? undefined : rest.shift()) ?? p.init;
+      return w === undefined ? {safe: !fn.blank} : {v: one(w), all: itemsOf(w), safe: isTame([w])};
+    });
+    [vars, lists, tame] = next;
+    fn.params.forEach((p, i) => set(p.name, bound[i]));
+    fn.used = true;
+    depth++;
+    exec(fn.body);
+    depth--;
+    [vars, lists, tame] = was;
+  };
   const run = (a, call) => {
     // $x = 값 은 변수로 기억한다. 오른쪽이 명령이면 그 명령을 읽는다
     const asg = /^\$(\w+)(=(.*))?$/s.exec(a[0]);
@@ -896,11 +1046,16 @@ export function readPowerShell(cmd, cwd) {
       const rest = asg[2] !== undefined ? [asg[3], ...a.slice(1)].filter((w) => w !== '') : a.slice(2);
       // 값을 알 수 없으면 모르는 변수로 표시해 뒤의 쓰기를 위치 미상으로 돌린다
       vars[name] = PS_UNRES + '$' + asg[1];
-      if (rest.length === 1 && !psLike(rest[0]) && !call && a[1] !== '+=') {
+      const more = a[1] === '+=';
+      const items = !call && rest.length === 1 && !psLike(rest[0]) ? itemsOf(rest[0]) : undefined;
+      tame[name] = (!more || tame[name] !== false) && isTame(rest);
+      if (items && (!more || Object.hasOwn(lists, name))) lists[name] = [...(more ? lists[name] : []), ...items];
+      else delete lists[name];
+      if (rest.length === 1 && !psLike(rest[0]) && !funcs.has(rest[0].toLowerCase()) && !call && !more) {
         const v = expand(rest[0]);
         if (!v.unresolved) vars[name] = v.s;
       } else if (rest.length) {
-        const v = a[1] !== '+=' ? valueOf(rest) : undefined;
+        const v = more ? undefined : valueOf(rest);
         if (v !== undefined) vars[name] = v;
         // 폴더나 파일을 만들며 그 경로를 담는 명령은 쓰기로도 읽는다
         if (v === undefined || /^(?:new-item|ni|mkdir|md)$/i.test(rest[0])) run(rest, call);
@@ -912,6 +1067,8 @@ export function readPowerShell(cmd, cwd) {
     if (k) a = a.slice(k).filter((w, i) => i > 0 || !w.startsWith(PS_UNRES));
     if (!a.length) return;
     const name = a[0].toLowerCase();
+    const fn = funcs.get(name);
+    if (fn && depth < 8) return callFunc(fn, a.slice(1));
     const {named, pos, pick} = params(a);
     if (PS_CD.has(name)) {
       const w = pick(PS_PATHS) ?? pos[0];
@@ -1023,18 +1180,108 @@ export function readPowerShell(cmd, cwd) {
     out.ran ||= r.ran;
     out.wrote ||= r.wrote;
   };
-  for (const words of psCommands(cmd)) {
-    const a = [];
-    for (let i = 0; i < words.length; i++) {
-      if (words[i] === REDIR) {
-        if (typeof words[i + 1] === 'string') {
-          if (!/^\$null$/i.test(words[i + 1])) out.wrote = true;
-          addFile(words[++i]);
-        }
-      } else a.push(words[i]);
+  const read = (src) => {
+    for (const words of psCommands(src)) {
+      if (++steps > PS_STEPS) return;
+      const a = [];
+      for (let i = 0; i < words.length; i++) {
+        if (words[i] === REDIR) {
+          if (typeof words[i + 1] === 'string') {
+            if (!/^\$null$/i.test(words[i + 1])) out.wrote = true;
+            addFile(words[++i]);
+          }
+        } else a.push(words[i]);
+      }
+      if (a.length) run(a, !!words.call);
     }
-    if (a.length) run(a, !!words.call);
+  };
+  // 값마다 몸통을 읽는다. 값을 모르면 모르는 채로 한 번 읽는다
+  const each = (name, list, body) => {
+    const pairs = /^\s*\$(\w+)\.GetEnumerator\(\)\s*$/i.exec(list)?.[1].toLowerCase();
+    const all = pairs ? lists[`${pairs}.keys`] : listOf(list);
+    // 해시 테이블의 짝은 이름만 본다
+    if (pairs) body = body.replace(new RegExp(`\\$(?:${name === '_' ? '_|PSItem' : name})\\.(?:Key|Name)\\b`, 'gi'), () => `$${name}`);
+    const sure = pairs ? tame[pairs] === true : psCommands(list, true).every(isTame);
+    for (const v of all ?? [undefined]) {
+      for (const n of name === '_' ? ['_', 'psitem'] : [name]) set(n, {v, safe: sure});
+      exec(body);
+    }
+  };
+  // 함수, 스크립트 블록, 되풀이는 몸통을 값마다 읽고, 나머지는 차례대로 읽는다
+  function exec(src) {
+    let from = 0; // 아직 읽지 않은 곳
+    let head = 0; // 지금 파이프라인의 처음
+    const match = (re, i) => {
+      re.lastIndex = i;
+      return re.exec(src);
+    };
+    const upTo = (i, next) => {
+      read(src.slice(from, i));
+      from = head = next;
+      return next - 1;
+    };
+    const body = (i) => [src.slice(i + 1, parenEnd(src, i, '{}')), parenEnd(src, i, '{}') + 1];
+    for (let i = 0; i < src.length; i++) {
+      const t = textEnd(src, i);
+      if (t >= 0) {
+        i = t;
+        continue;
+      }
+      const c = src[i];
+      const first = /[\s;|&(){}=]/.test(src[i - 1] ?? ' ');
+      let m;
+      if (first && (m = match(PS_FUNCTION, i))) {
+        let j = i + m[0].length;
+        let list = '';
+        if (src[j] === '(') {
+          list = src.slice(j + 1, parenEnd(src, j));
+          j = match(/\)\s*/y, parenEnd(src, j))?.[0].length + parenEnd(src, j);
+        }
+        if (src[j] !== '{') continue;
+        const [b, next] = body(j);
+        i = upTo(i, next);
+        funcs.set(m[1].toLowerCase(), block(list, b));
+      } else if (first && (m = match(PS_BLOCK, i))) {
+        const [b, next] = body(i + m[0].length - 1);
+        i = upTo(i, next);
+        funcs.set(m[1].toLowerCase(), block('', b));
+      } else if (first && (m = match(PS_HASH, i))) {
+        // 몸통은 그대로 읽고 키만 기억한다
+        const [b, next] = body(i + m[0].length - 1);
+        const keys = keysOf(b);
+        const n = m[1].toLowerCase();
+        i = upTo(i, i) + m[0].length;
+        read(src.slice(from, next));
+        lists[`${n}.keys`] = keys;
+        vars[n] = `${PS_UNRES}$${n}`;
+        tame[n] = !/htm/i.test(keys.join(' ')) && !keys.some((k) => k.includes('$'));
+        from = head = next;
+        i = next - 1;
+      } else if (first && (m = match(PS_FOREACH, i))) {
+        const open = i + m[0].length - 1;
+        const close = parenEnd(src, open);
+        const inside = /^\s*(?:\[[^\]]*\]\s*)?\$(\w+)\s+in\s+([\s\S]*)$/i.exec(src.slice(open + 1, close));
+        const j = close + 1 + (/^\s*/.exec(src.slice(close + 1, close + 200))?.[0].length ?? 0);
+        if (!inside || src[j] !== '{') continue;
+        const [b, next] = body(j);
+        // 목록 안의 명령도 읽는다
+        read(src.slice(from, close + 1));
+        i = next - 1;
+        from = head = next;
+        each(inside[1].toLowerCase(), inside[2], b);
+      } else if (first && (m = match(PS_EACH, i)) && /\|\s*$/.test(src.slice(head, i))) {
+        const list = src.slice(head, i).replace(/\|\s*$/, '');
+        const [b, next] = body(i + m[0].length - 1);
+        i = upTo(i, next);
+        each('_', list, b);
+      } else if (c === '(') i = parenEnd(src, i);
+      else if (c === ';' || c === '{' || c === '}' || (c === '\n' && !/\|\s*$/.test(src.slice(head, i)) && !match(/\s*\|/y, i))) head = i + 1;
+    }
+    read(src.slice(from));
   }
+  exec(cmd);
+  // 부르는 곳을 찾지 못한 함수(별칭으로 부르는 등)는 인자를 모르는 채로 읽는다
+  for (const fn of funcs.values()) if (!fn.used) (fn.blank = true), callFunc(fn, []);
   return out;
 }
 

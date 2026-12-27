@@ -900,11 +900,26 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   };
   // 글꼴 다듬기를 끈 윈도인지: 글자 크기와 폭이 정수 픽셀로 반올림되면 글자 사이로 되돌린다(report.css의 .r-grid). 배율이 바뀌면 다시 본다
   let dots = 0;
-  // 글에서 숫자처럼 좁은 글자의 몫. 한글과 어긋나는 양이 달라 따로 되돌린다
+  const LOOSE = '.r-cp,.r-un,.r-app,.r-g'; // 고칠 수 없는 글이 이어지는 줄
+  // 글에서 숫자의 몫과 쉼표처럼 좁은 기호의 몫. 한글과 어긋나는 양이 달라 따로 되돌린다.
+  // 표에서 낱말 하나가 넉넉히 들어가는 칸은 줄이 바뀔 일이 없으니 그대로 둔다. 되돌리면 1px씩 당겨진 숫자가 붙어 보인다
   function digits(t) {
-    const all = [...t.textContent.replace(/\s/g, '')];
-    const n = all.filter((c) => Math.abs((emOf(c.codePointAt(0)) ?? 1) - 0.52) < 0.15).length;
-    t.style.setProperty('--d', (n / (all.length || 1)).toFixed(2));
+    const own = (x) => (x.nodeType === 3 ? x.data : x !== t && x.matches?.(t.matches(LOOSE) ? 'b,[data-dk-text],.r-w' : '.r-w') ? '' : [...x.childNodes].map(own).join(''));
+    const share = (e, text) => {
+      const all = [...text.replace(/\s/g, '')].map((c) => emOf(c.codePointAt(0)) ?? 1);
+      const part = (from, to) => (all.filter((w) => w >= from && w < to).length / (all.length || 1)).toFixed(3);
+      e.style.setProperty('--u-d', part(0.47, 0.7));
+      e.style.setProperty('--u-s', part(0, 0.47));
+    };
+    // 이미 따로 묶인 어절(.r-w)에는 숫자와 기호가 몰려 있다. 그 어절의 몫을 따로 두면 줄마다 더 맞는다
+    share(t, own(t));
+    $$('.r-w', t).forEach((e) => share(e, e.textContent));
+    const text = t.textContent.trim();
+    const c = t.closest('.r-tb td,.r-tb th');
+    const col = c?.closest('table').querySelectorAll('col')[c.cellIndex];
+    const room = col ? ((parseFloat(col.style.width) / 100) * 642 - 12) / 16 : 0; // 보이지 않는 쪽의 칸은 잴 수 없어 열 폭으로 셈한다
+    if (text && !/\s/.test(text) && emWidth(text) * 1.15 < room) t.style.setProperty('--u-k', 0);
+    else t.style.removeProperty('--u-k');
   }
   function grid() {
     if (dots === devicePixelRatio) return;
@@ -913,17 +928,20 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     const t = el('span', '', '가'.repeat(64));
     t.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;letter-spacing:0;font:400 16px ${FONT}`;
     body.append(t);
-    const off = [14.5, 16, 17.3].map((z) => {
+    const seen = [14.5, 16, 17.3].map((z) => {
       t.style.fontSize = `${z}px`;
-      const w = t.getBoundingClientRect().width / 64;
-      return Math.abs(w - Math.round(em * Math.round(z * dots)) / dots) > 0.02 ? NaN : Math.abs(w - em * z);
+      return [z, t.getBoundingClientRect().width / 64];
     });
     t.remove();
-    const on = Math.max(...off) > 0.02; // 하나라도 셈과 다르면(NaN) 거짓이다
+    // 브라우저가 휴대폰 화면을 흉내 낼 때는 화면 배율이 3이어도 글자는 1px 단위로 반올림된다
+    const unit = [dots, 1].find((u) => seen.every(([z, w]) => Math.abs(w - Math.round(em * Math.round(z * u)) / u) < 0.02));
+    const on = !!unit && seen.some(([z, w]) => Math.abs(w - em * z) > 0.02);
     body.classList.toggle('r-grid', on);
-    root.style.setProperty('--r-dpr', dots);
-    if (on) $$('[data-dk-text],.r-tb td,.r-tb th', main).forEach(digits);
+    if (!on) return;
+    root.style.setProperty('--r-dpr', unit);
+    shares();
   }
+  const shares = () => $$(`[data-dk-text],.r-tb td,.r-tb th,${LOOSE}`, main).forEach(digits);
   kit.ext.fit = () => S;
   let quick = 0;
   addEventListener('resize', () => {
@@ -1419,8 +1437,8 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     tie(top);
     ['r-hot', 'r-warm', 'r-seen', 'r-off', 'r-over', 'r-tight1', 'r-tight2', 'r-tight3'].forEach((c) => $$(`.${c}`, top).forEach((e) => e.classList.remove(c)));
     $$('[data-w]', top).forEach((e) => e.removeAttribute('data-w'));
-    $$('[style*="--d:"]', top).forEach((e) => {
-      e.style.removeProperty('--d');
+    $$('[style*="--u-d:"]', top).forEach((e) => {
+      for (const v of ['d', 's', 'k']) e.style.removeProperty(`--u-${v}`);
       if (!e.getAttribute('style')) e.removeAttribute('style');
     });
     $$('.r-bd', top).forEach((e) => e.setAttribute('aria-expanded', 'false'));
@@ -1432,6 +1450,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   kit.ext.text = () => json();
   kit.ext.draft = () => ({cues: model.cues.map((c) => ({id: c.id, capRaw: c.capRaw, sayRaw: c.sayRaw})), decision: model.decision, was: model.was, recs: [...unsaved].map((id) => [id, voiceMark(id)])});
   kit.ext.restore = (more) => {
+    if (body.classList.contains('r-grid')) shares(); // 되살린 쪽은 글이 새로 들어와 몫이 없다
     if (!more) return;
     (more.cues || []).forEach((d) => {
       const c = cueOf(d.id);

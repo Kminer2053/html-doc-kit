@@ -202,11 +202,12 @@ const linesOf = (xml, room) => {
   }
   return k;
 };
-// 금액과 '원' 사이를 화면에서 묶은 자리마다 묶음 빈칸으로 바꾼다(keep.mjs). 굵기가 바뀌어 조각이 나뉜 곳도 본다
+// 금액과 '원' 사이를 화면에서 묶은 자리마다 떨어지지 않는 빈칸(U+00A0)으로 바꾼다(keep.mjs). 굵기가 바뀌어 조각이 나뉜 곳도 본다.
+// 한컴 뷰어는 <hp:nbSpace/>를 언제나 반각으로 그려 줄이 길어진다. 글자로 넣으면 보통 빈칸과 폭이 같고 떨어지지도 않는다
 const TAGS = '(?:</?hp:(?:t|run)(?: [^>]*)?>)*';
 const tieSums = (xml, room) => {
   const ok = glued(free(xml.replace(/<\/hp:p>/g, '\n').replace(/<[^>]+>/g, ''), false), room);
-  return xml.replace(new RegExp(`(\\d[\\d,.]*[십백천만억조]+${TAGS}) (?=${TAGS}원)`, 'g'), (m, a) => (ok.shift() ? `${a}<hp:nbSpace/>` : m));
+  return xml.replace(new RegExp(`(\\d[\\d,.]*[십백천만억조]+${TAGS}) (?=${TAGS}원)`, 'g'), (m, a) => (ok.shift() ? `${a}\u00a0` : m));
 };
 const chain = (...f) => (x) => f.reduce((a, g) => g(a), x);
 const same = (x) => x;

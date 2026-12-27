@@ -237,11 +237,13 @@ body.dk-js.r-mini #dk-document:not(.dk-measuring) .dk-page-inner{width:var(--dk-
 @media screen and (max-width:1240px){.r-on .dk-controls{gap:5px;padding:8px}.r-on .dk-controls button,.r-on .dk-controls select{padding:6px 8px;font-size:13.5px}.r-on .dk-controls select{min-width:80px;flex-basis:150px}.r-on #dk-status{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
 /* 전환 시간을 짧게(.01ms) 두면 모든 값이 다음 화면에야 바뀐다. 크기를 바꾼 바로 뒤에 재는 코드가 옛 값을 얻어 조절바가 듣지 않으므로 전환을 아예 끈다 */
 @media (prefers-reduced-motion:reduce){.r-on *{transition:none!important}}
-/* 글꼴 다듬기를 끈 윈도에서 크롬과 엣지는 글자 크기를 정수 픽셀로 반올림하고, 글자마다 폭도 정수로 반올림한다(viewer.js의 grid가 알아낸다). 인쇄할 때는 그러지 않는다.
-   화면에서만 한글, 숫자, 빈칸이 어긋난 만큼 글자 사이로 되돌려, 줄과 쪽을 인쇄와 한글 파일에 맞춘다. --d는 그 글에서 숫자의 몫, --px는 화면의 한 픽셀이다 */
-.r-grid{--px:calc(1px/var(--r-dpr,1))}
-.r-grid:not(.r-mini) #dk-document:not(.dk-measuring) .dk-page{--px:calc(1px/var(--dk-scale,1)/var(--r-dpr,1))}
-@media screen{.r-grid :is(.dk-page .r-doc,.r-asprint) :not(.r-cvo,.r-cvo *,.r-tch,.r-tch *,.r-bsp,svg,svg *){--g:calc(@em-ga@*1em - round(@em-ga@*round(1em,var(--px)),var(--px)));--n:calc(@em-0@*1em - round(@em-0@*round(1em,var(--px)),var(--px)));--l:calc(var(--g) + (var(--n) - var(--g))*var(--d,0));letter-spacing:var(--l);word-spacing:calc(calc(@em-sp@*1em - round(@em-sp@*round(1em,var(--px)),var(--px))) - var(--l))}}
+/* 글꼴 다듬기를 끈 윈도에서 크롬과 엣지는 글자 크기를 정수 픽셀로 반올림하고, 글자마다 폭도 정수로 반올림한다(viewer.js의 grid가 알아낸다). 인쇄와 PDF도 화면 배율과 관계없이 1px 단위로 그런다.
+   한글, 숫자, 기호, 빈칸이 어긋난 만큼 글자 사이로 되돌려, 줄과 쪽을 다른 PC와 한글 파일에 맞춘다. --u-px는 반올림하는 단위, --u-d와 --u-s는 그 글에서 숫자와 기호의 몫이다.
+   줄이 바뀔 일이 없는 표 칸은 --u-k:0으로 두어 숫자가 붙지 않게 한다 */
+.r-grid{--u-px:1px}
+@media screen{.r-grid{--u-px:calc(1px/var(--r-dpr,1))}
+.r-grid:not(.r-mini) #dk-document:not(.dk-measuring) .dk-page{--u-px:calc(1px/var(--dk-scale,1)/var(--r-dpr,1))}}
+.r-grid :is(.dk-page .r-doc,.r-asprint) :not(.r-cvo,.r-cvo *,.r-tch,.r-tch *,.r-bsp,svg,svg *){--u-z:round(1em,var(--u-px));--u-g:calc(@em-ga@*1em - round(@em-ga@*var(--u-z),var(--u-px)));--u-n:calc(@em-0@*1em - round(@em-0@*var(--u-z),var(--u-px)));--u-c:calc(@em-comma@*1em - round(@em-comma@*var(--u-z),var(--u-px)));--u-l:calc((var(--u-g) + (var(--u-n) - var(--u-g))*var(--u-d,0) + (var(--u-c) - var(--u-g))*var(--u-s,0))*var(--u-k,1));letter-spacing:var(--u-l);word-spacing:calc(@em-sp@*1em - round(@em-sp@*var(--u-z),var(--u-px)) - var(--u-l))}
 /* 종이에 찍을 때. 재 볼 때(.r-asprint)도 같은 값을 쓴다. 배지는 종이에 나오지 않는다 */
 @printlike{
 .r-scr{min-height:0;height:auto}

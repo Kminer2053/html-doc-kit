@@ -161,6 +161,29 @@ try {
     ok('W4 값을 모르는 변수로 쓰면 위치 미상', r.written.size === 0 && [...r.unknown].some((u) => u === '$o') && [...r.unknown].some((u) => u === '$o3') && [...r.unknown].some((u) => u === '$o4') && r.wrote, show(r));
     r = ps(`$log = Get-LogDir; Set-Content "$log\\run.txt" x`);
     ok('W4 HTML이 아닌 줄 아는 위치 미상 쓰기는 알리지 않음', r.unknown.size === 0 && r.wrote, show(r));
+    // 이름을 함수나 되풀이로 넘기는 명령: 몸통을 값마다 읽는다
+    const save = `function S([string]$name,[string]$b){ [System.IO.File]::WriteAllText((Join-Path '원고' $name), $b) }`;
+    for (const [cmd, to] of [
+      [`${save}\nS '접수.md' 'x'\nS '접수.html' 'x'`, ['원고/접수.html']],
+      [`function Save { param([Parameter(Mandatory=$true)][string]$Path, [string]$Body = 'x')\n $Body | Out-File -FilePath $Path }\nSave 'a.md'\nSave -Body y -Path 'b.html'`, ['b.html']],
+      [`function A($p,$b){ B -File $p -Text $b }\nfunction B { param($File,$Text) Set-Content $File $Text }\nA 'c.html' x`, ['c.html']],
+      [`$save = { param($n) Set-Content $n x }\n& $save 'd.html'`, ['d.html']],
+      [`$names = @('a.md'\n'e.html')\n$names += 'f.html'\nforeach ($n in $names) { if ($n) { Set-Content -Path $n -Value 'x' } }\nSet-Content 'g.html' x`, ['e.html', 'f.html', 'g.html']],
+      [`'a.md','h.html' | ForEach-Object { Set-Content "원고/$_" x }`, ['원고/h.html']],
+      [`$docs = [ordered]@{ 'i.html' = @'\n<p>it's {</p>\n'@\n 'a.md' = 'x' }\nforeach ($k in $docs.Keys) { Set-Content (Join-Path $PWD $k) $docs[$k] }\n$docs.GetEnumerator() | % { sc "두 번째/$($_.Key)" $_.Value }`, ['i.html', '두 번째/i.html']],
+      [`$n = 'j.html'\nfunction W($n){ $z = $n }\nW 'a.md'\nSet-Content $n x`, ['j.html']],
+    ]) {
+      r = ps(cmd);
+      ok(`W4 함수와 되풀이로 쓴 HTML: ${cmd.slice(0, 60).replace(/\s+/g, ' ')}`, r.written.size === to.length && to.every((f) => has(r.written, P(...f.split('/')))) && r.unknown.size === 0 && r.wrote, show(r));
+    }
+    for (const cmd of [`${save}\nS '접수.md' 'x'`, `foreach ($n in 'a.md','b.md') { Set-Content (Join-Path '원고' $n) x }`, `$f = '{0}.md' -f '접수'\nSet-Content $f x`, `function New-Draft($n){ return Join-Path '원고' $n }\nSet-Content (New-Draft '접수.md') x`]) {
+      r = ps(cmd);
+      ok(`W4 이 명령 안에서 정한 이름에 HTML이 없으면 알리지 않음: ${cmd.slice(0, 50)}`, r.unknown.size === 0 && r.written.size === 0 && r.wrote, show(r));
+    }
+    for (const cmd of [`$n = Get-Content names.txt\nSet-Content $n x`, `Set-Content $env:OUT x`, `Get-Content list.txt | ForEach-Object { Set-Content "out/$_" x }`, `function Next { return (Get-Content list.txt) }\nSet-Content (Next 1) x`, `$t = 'k.md'\nSet-Content ($t -replace '\\.md$','.html') x`]) {
+      r = ps(cmd);
+      ok(`W4 밖에서 온 이름이나 HTML로 바꾼 이름은 위치 미상: ${cmd.slice(0, 50)}`, r.unknown.size === 1 && r.written.size === 0 && r.wrote, show(r));
+    }
     r = ps(`pandoc in.md -o "${P('p.html')}"; node build.js`);
     ok('W4 외부 프로그램은 셸 읽기로', has(r.written, P('p.html')) && r.ran, show(r));
     r = ps(`$s = 'x'\n$s | Set-Content -Path $p`);

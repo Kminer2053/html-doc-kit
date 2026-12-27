@@ -22,7 +22,7 @@ function face(text, weight, z) {
 export const preset = (b) => b.send('Page.addScriptToEvaluateOnNewDocument', {
   source: `{const was=Element.prototype.getBoundingClientRect;Element.prototype.getBoundingClientRect=function(){const r=was.call(this);if(this.textContent!=='가'.repeat(64))return r;return new DOMRect(r.x,r.y,64*Math.round(.92*Math.round(parseFloat(this.style.fontSize))),r.height)}}`,
 }).then((r) => () => b.send('Page.removeScriptToEvaluateOnNewDocument', {identifier: r.identifier}));
-// 연 보고서에 입힌다. 쪽은 화면 배율만큼 커진 크기에서, 인쇄 치수를 재는 사본은 제 크기에서 반올림한다
+// 연 보고서에 입힌다. 쪽은 화면 배율만큼 커진 크기에서, 인쇄와 인쇄 치수를 재는 사본은 제 크기에서 반올림한다
 export async function wear(b) {
   const got = await b.ev(`(()=>{const s=new Set();document.querySelectorAll('.dk-page .r-doc *').forEach(e=>{if(e.closest('svg'))return;const z=parseFloat(getComputedStyle(e).fontSize);const n=Math.round(z*1e4)/1e4;e.dataset.fs=n;s.add(n)});return{sizes:[...s],k:parseFloat(getComputedStyle(document.querySelector('.dk-page')).zoom)||1,text:document.querySelector('#dk-document').textContent}})()`);
   const text = [...new Set(got.text)].sort().join('');
@@ -30,7 +30,8 @@ export async function wear(b) {
     for (const z of got.sizes) {
       const name = `R${where.slice(1, 3)}${String(z).replace('.', '_')}`;
       for (const w of [400, 700]) await b.ev(`(async()=>{const f=new FontFace('${name}','url(data:font/ttf;base64,${face(text, w, z * k)})',{weight:'${w}'});await f.load();document.fonts.add(f)})()`);
-      await b.ev(`document.head.insertAdjacentHTML('beforeend','<style data-fs>${where} [data-fs="${z}"]{font-family:${name},DocKitFull!important}</style>')`);
+      const rule = `[data-fs="${z}"]{font-family:${name},DocKitFull!important}`;
+      await b.ev(`document.head.insertAdjacentHTML('beforeend',${JSON.stringify(`<style data-fs>${k === 1 && where === '.r-asprint' ? `.r-asprint ${rule}@media print{.dk-page ${rule}}` : `@media screen{${where} ${rule}}`}</style>`)})`);
     }
   }
   await b.ev(`document.fonts.ready.then(()=>new Promise(r=>setTimeout(r,200)))`);

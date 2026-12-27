@@ -57,7 +57,7 @@ export const varsCss = (m) => Object.entries(SPEC[m]).map(([k, v]) => `--${k}:${
 
 // report.css의 @scr@ 자리를 값으로, @pad-one@ 자리를 여백으로, @em-ga@ 자리를 글자 폭으로 바꾸고, @printlike 묶음을 인쇄용과 재기용(.r-asprint) 두 벌로 편다
 export function reportCss(text) {
-  const css = text.replace(/@(scr|ppr|fullp?|snugp?)@/g, (m, k) => varsCss(k)).replace(/@em-(ga|sp|0)@/g, (m, k) => emOf({ga: 0xac00, sp: 0x20, 0: 0x30}[k]).toFixed(5)).replace(/@pad-(one|full)@/g, (m, k) => `padding:${MARGIN[k].map((v) => `${v}mm`).join(' ')}`).replace(/^\/\*[\s\S]*?\*\/\n?/gm, '');
+  const css = text.replace(/@(scr|ppr|fullp?|snugp?)@/g, (m, k) => varsCss(k)).replace(/@em-(ga|sp|comma|0)@/g, (m, k) => emOf({ga: 0xac00, sp: 0x20, comma: 0x2c, 0: 0x30}[k]).toFixed(5)).replace(/@pad-(one|full)@/g, (m, k) => `padding:${MARGIN[k].map((v) => `${v}mm`).join(' ')}`).replace(/^\/\*[\s\S]*?\*\/\n?/gm, '');
   return css.replace(/@printlike\{([\s\S]*?)\n\}/, (m, body) => {
     const twin = body.trim().split('\n').map((l) => l.replace(/\.r-scr/, '.r-scr.r-asprint')).join('\n');
     return `@media print{${body}\n}\n${twin}`;
