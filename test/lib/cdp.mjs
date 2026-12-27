@@ -13,6 +13,8 @@ export const BG_FLAGS = ['--disable-background-timer-throttling', '--disable-ren
 // 화면 한 번 그리기를 기다린다. requestAnimationFrame이 멈춰도 0.1초 뒤에는 넘어간다
 export const FRAME_EXPR = 'new Promise(r=>{let n=0;const one=(k)=>{let done=false;const go=()=>{if(done)return;done=true;k()};requestAnimationFrame(go);setTimeout(go,100)};one(()=>one(()=>r(true)))})';
 
+// 크롬에는 그런 한계가 없으므로 뷰어가 한계를 재는 때에만 9px라고 답한다
+export const SAFARI = `{const real=getComputedStyle;window.getComputedStyle=(e,...a)=>e.style&&e.style.zoom==='0.1'&&e.tagName==='I'?{fontSize:'90px'}:real.call(window,e,...a)}`;
 export async function open(width = 1920, height = 1166) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-kit-cdp-'));
   // 가짜 녹음의 신호음이 스피커로 나가지 않게 소리를 끈다. 재생과 멈춤은 그대로 시험된다
@@ -78,6 +80,8 @@ export async function open(width = 1920, height = 1166) {
   await send('Page.addScriptToEvaluateOnNewDocument', {
     source: `new MutationObserver(()=>{if(window.__dkKeepFonts===false)return;const k=document.querySelector('.dk-modal button[data-a="keep"]');if(k)k.click()}).observe(document,{childList:true,subtree:true})`,
   });
+  // DOC_KIT_TEST_SAFARI=1이면 모든 시험을 사파리처럼 돌린다. 사파리는 9px보다 작아진 글자를 키우므로 뷰어가 쪽을 통째로 줄여 그린다(kit.js의 setWhole)
+  if (process.env.DOC_KIT_TEST_SAFARI) await send('Page.addScriptToEvaluateOnNewDocument', {source: SAFARI});
   await send('Emulation.setDeviceMetricsOverride', {width, height, deviceScaleFactor: 1, mobile: false});
   // 저장 전 확인 창이 시험을 막지 않게 자동으로 넘긴다
   const nav = async (file, hash = '') => {
