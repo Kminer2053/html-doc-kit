@@ -847,6 +847,18 @@ ok('훅: Cursor', run('check', cu).status === 0 && !cs2.stdout.includes('followu
   ok('Cursor IDE: 원고를 iframe으로만 부른 HTML이면 뷰어를 묻지 않고 만드는 명령을 알림', asked.includes('받은_원고.md') && asked.includes('build') && !asked.includes('한 문장으로 묻고'), asked);
   turn('g6', shell('끝'), 'end');
   ok('Cursor print: 원고를 iframe으로만 부른 HTML만 남기면 끝날 때 원고로 보고서를 만듦', fs.existsSync(path.join(given, '끝/받은.html')) && run('check', path.join(given, '끝/받은.html')).status === 0 && !fs.readFileSync(path.join(given, '끝/결재.html'), 'utf-8').includes('data-doc-kit='), fs.readdirSync(path.join(given, '끝')).join());
+  // 원고 이름을 글이나 링크로만 적은 문서는 원고를 부른 것이 아니다
+  const list = path.join(given, '목록');
+  const listed = (n, body) => {
+    fs.mkdirSync(list, {recursive: true});
+    fs.writeFileSync(path.join(list, '받은_원고.md'), DRAFT);
+    return hand(`목록/${n}`, body);
+  };
+  const said = turn('g7', listed('폴더안내.html', '<h1>폴더 안내</h1><ul><li>받은_원고.md: 아직 고치는 중</li><li><a href="받은_원고.md">' + TITLE + '</a></li></ul>'), 'stop');
+  turn('g8', listed('폴더안내2.html', `<h1>폴더 안내</h1><p>받은_원고.md는 「${TITLE}」의 결재용 원고입니다.</p>`), 'end');
+  ok('원고의 이름이나 제목을 본문과 링크에만 적은 문서에는 원고 이야기도, 시키지 않은 보고서도 없음', !said.includes('보고서 원고') && !fs.existsSync(path.join(list, '받은.html')), said + fs.readdirSync(list).join());
+  turn('g9', listed('불러오기.html', `<h1>결재 문서</h1><div id="a"></div><script>const f='${encodeURI('받은_원고.md')}';fetch(f).then((r)=>r.text()).then((t)=>{a.textContent=t})</script>`), 'end');
+  ok('원고를 스크립트로 불러오는 HTML만 남기면 끝날 때 원고로 보고서를 만듦', fs.existsSync(path.join(list, '받은.html')), fs.readdirSync(list).join());
   const again = turn('g4', hand('소개.html', `<h1>${TITLE}</h1><p>한 문단 소개</p>`), 'stop');
   ok('보고서가 이미 있으면 같은 제목의 다른 문서를 만들어도 조용함', !again.includes('원고'), again);
   // 없는 설명을 부르는 배지처럼 그것만 빼면 되는 잘못은 빼고 만들고, 무엇을 뺐는지 남긴다

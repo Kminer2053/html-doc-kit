@@ -18840,8 +18840,9 @@ function draftBehind(file) {
     if (!drafts.length) return null;
     const pages = names.filter((n) => isHtml(n) && path7.join(dir, n) !== file).map((n) => readHtml(path7.join(dir, n))).filter((t) => t.includes(`id="${REPORT_IDS[0]}"`)).map(flat2);
     const source2 = readHtml(file);
-    const text2 = flat2(source2);
-    const named = (n) => [n, encodeURI(n), encodeURIComponent(n)].some((x3) => source2.includes(x3));
+    const text2 = flat2([...source2.matchAll(/<(title|h1|h2)\b[^>]*>[\s\S]*?<\/\1>/gi)].map((m2) => m2[0]).join("\n"));
+    const calls = [...source2.matchAll(/\s(?:src|data)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi), ...[...source2.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].filter((m2) => /\bfetch\s*\(|XMLHttpRequest|\.src\s*=|\.load\s*\(/.test(m2[1]))].map((m2) => m2[1]).join("\n");
+    const named = (n) => [n, encodeURI(n), encodeURIComponent(n)].some((x3) => calls.includes(x3));
     return drafts.find((f) => {
       const title = flat2((/^#[ \t]+(.+)$/m.exec(fs8.readFileSync(f, "utf-8"))?.[1] || "").replace(/\{[^}]*\}|\*\*/g, ""));
       return (title.length > 5 && text2.includes(title) || named(path7.basename(f))) && !(title && pages.some((t) => t.includes(title)));

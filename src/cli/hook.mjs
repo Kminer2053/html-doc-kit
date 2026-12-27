@@ -1545,7 +1545,7 @@ const reportName = (file, hand) => {
   return `${stem}.html` === hand ? `${stem}_의사결정보고서.html` : `${stem}.html`;
 };
 // 셸 명령이 막힌 에이전트가 보고서 원고를 두고 HTML을 손으로 줄여 쓰거나, 제목만 쓰고 원고를 iframe으로 부르는 일이 있다.
-// 같은 폴더에서 제목이 같거나 그 HTML이 이름을 부르는, 아직 보고서로 만들지 않은 원고를 찾는다
+// 같은 폴더에서 제목이 같거나 그 HTML이 불러오는, 아직 보고서로 만들지 않은 원고를 찾는다. 본문이나 링크에 제목이나 이름만 적은 것은 아니다
 const flat = (t) => t.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, '');
 function draftBehind(file) {
   try {
@@ -1555,8 +1555,9 @@ function draftBehind(file) {
     if (!drafts.length) return null;
     const pages = names.filter((n) => isHtml(n) && path.join(dir, n) !== file).map((n) => readHtml(path.join(dir, n))).filter((t) => t.includes(`id="${REPORT_IDS[0]}"`)).map(flat);
     const source = readHtml(file);
-    const text = flat(source);
-    const named = (n) => [n, encodeURI(n), encodeURIComponent(n)].some((x) => source.includes(x));
+    const text = flat([...source.matchAll(/<(title|h1|h2)\b[^>]*>[\s\S]*?<\/\1>/gi)].map((m) => m[0]).join('\n'));
+    const calls = [...source.matchAll(/\s(?:src|data)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi), ...[...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].filter((m) => /\bfetch\s*\(|XMLHttpRequest|\.src\s*=|\.load\s*\(/.test(m[1]))].map((m) => m[1]).join('\n');
+    const named = (n) => [n, encodeURI(n), encodeURIComponent(n)].some((x) => calls.includes(x));
     return drafts.find((f) => {
       const title = flat((/^#[ \t]+(.+)$/m.exec(fs.readFileSync(f, 'utf-8'))?.[1] || '').replace(/\{[^}]*\}|\*\*/g, ''));
       return ((title.length > 5 && text.includes(title)) || named(path.basename(f))) && !(title && pages.some((t) => t.includes(title)));
