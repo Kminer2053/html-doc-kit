@@ -241,6 +241,15 @@ try {
     const st4 = hook('claude', 'stop', sid);
     ok('W4 훅: Get-Service 같은 읽기 동사만 쓴 턴은 고치지 않음', !kit(svc) && st4.stdout.includes('확인 필요') && st4.stdout.includes('service.html'), st4.stdout.slice(0, 300));
   }
+  // 엣지는 호환성 설정이 든 환경에서 자기를 다시 띄운다. 그래도 브라우저 시험을 한다
+  const edge = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+  if (process.platform === 'win32' && fs.existsSync(edge)) {
+    const md = path.join(HK, 'edge.md');
+    fs.writeFileSync(md, '# 시험 문서\n\n본문\n');
+    const cli = process.env.DOC_KIT_CLI || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skill', 'html-doc-kit', 'scripts', 'doc-kit.mjs');
+    const r = spawnSync(process.execPath, [cli, 'build', md, '-o', path.join(HK, 'edge.html')], {encoding: 'utf-8', windowsHide: true, env: {...process.env, DOC_KIT_CHROME: edge, DOC_KIT_NO_UPDATE: '1', __COMPAT_LAYER: 'RunAsInvoker'}});
+    ok('호환성 설정이 든 환경에서도 엣지로 브라우저 시험을 함', r.status === 0 && r.stdout.includes('완성') && !(r.stdout + r.stderr).includes('미실행'), r.stdout + r.stderr);
+  } else console.log('SKIP 호환성 설정이 든 환경의 엣지: Windows의 엣지에서만');
 } finally {
   fs.rmSync(HK, {recursive: true, force: true});
 }

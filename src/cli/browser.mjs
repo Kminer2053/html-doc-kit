@@ -35,11 +35,16 @@ export function findChrome() {
 }
 
 // 띄워 둔 Chrome과 임시 프로필. 오류로 끝나거나 도중에 멈춰도 남기지 않는다.
-// 강제로 끝나면(SIGKILL, Windows의 종료, 에이전트의 시간 초과) 여기까지 오지 못한다. 그때 Chrome은 launchChrome의 관이 끝내고, 프로필은 sweepProfiles가 치운다
+// 강제로 끝나면(SIGKILL, Windows의 종료, 에이전트의 시간 초과) 여기까지 오지 못한다. 그때 Chrome은 launchChrome의 관이 끝내고, 프로필과 임시 파일은 sweepProfiles가 치운다
 const live = new Map();
+export function chromeArgs(chrome, profile, more = []) {
+  // Edge는 호환성 설정(__COMPAT_LAYER)이 든 환경에서 뜨면 바로 끝나고 자기를 다시 띄운다. 그러면 관이 끊겨 브라우저 시험을 하지 못하므로 다시 띄우지 않게 한다
+  const edge = /(^|[\\/])(msedge(\.exe)?|microsoft edge)$/i.test(chrome) ? ['--edge-skip-compat-layer-relaunch'] : [];
+  return ['--headless=new', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', '--hide-scrollbars', ...edge, ...more, '--remote-debugging-port=0', '--remote-debugging-pipe', 'about:blank'];
+}
 // 화면 없는 Chrome을 띄운다. 쓰지 않는 관(3, 4번)을 함께 이어 둔다. 이쪽이 어떻게 끝나든 관이 끊기면 Chrome이 스스로 끝난다
 export function launchChrome(chrome, profile, more = []) {
-  const proc = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', '--hide-scrollbars', ...more, '--remote-debugging-port=0', '--remote-debugging-pipe', 'about:blank'], {stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe']});
+  const proc = spawn(chrome, chromeArgs(chrome, profile, more), {stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe']});
   proc.unref(); // Chrome이 끝나지 않아도 명령은 끝난다
   for (const s of (proc.stdio || []).slice(3)) {
     s?.on('error', () => {});
@@ -96,7 +101,9 @@ export function guardChrome(proc, profile) {
   return () => live.delete(proc);
 }
 
-// 예전에 지우지 못한 임시 프로필을 치운다. 한 시간 넘게 지났고 Chrome 프로필 모양인 doc-kit-* 폴더만 지운다
+// 하위 폴더까지 파일이 하나도 없는지
+const hollow = (dir) => fs.readdirSync(dir, {withFileTypes: true}).every((e) => e.isDirectory() && hollow(path.join(dir, e.name)));
+// 강제로 끝나 남은 것을 치운다. 한 시간 넘게 지났고, Chrome 프로필 모양인 doc-kit-* 폴더이거나 키트만 쓰는 이름일 때만 지운다
 export function sweepProfiles({dir = os.tmpdir(), now = Date.now()} = {}) {
   let list = [];
   try {
@@ -105,14 +112,19 @@ export function sweepProfiles({dir = os.tmpdir(), now = Date.now()} = {}) {
     return;
   }
   for (const d of list) {
-    if (!d.isDirectory() || !d.name.startsWith('doc-kit-')) continue;
+    // 시험용 사본(문서 내용이 그대로 들어 있다)과, 업데이트·음성을 다루던 폴더
+    const ours = d.isDirectory() ? /^(dk-update|doc-kit-voice)-[A-Za-z0-9]{6}$/.test(d.name) : d.isFile() && /^doc-kit-(try|roundtrip)-\d+-\d{13}\.html$/.test(d.name);
+    if (!ours && !(d.isDirectory() && d.name.startsWith('doc-kit-'))) continue;
     const f = path.join(dir, d.name);
     try {
       if (now - fs.statSync(f).mtimeMs < 3600000) continue;
+      if (ours) {
+        fs.rmSync(f, {recursive: true, force: true});
+        continue;
+      }
       const chromeMade = fs.existsSync(path.join(f, 'Local State')) || fs.existsSync(path.join(f, 'DevToolsActivePort')) || fs.statSync(path.join(f, 'Default'), {throwIfNoEntry: false})?.isDirectory();
-      // Windows에서는 안쪽 파일만 지워지고 빈 폴더가 남기도 한다. mkdtemp 이름 꼴의 빈 폴더도 치운다
-      if (chromeMade) fs.rmSync(f, {recursive: true, force: true});
-      else if (/^doc-kit-[A-Za-z0-9]{6}$/.test(d.name) && !fs.readdirSync(f).length) fs.rmdirSync(f);
+      // Windows에서는 안쪽 파일만 지워지고 폴더가 남기도 한다. mkdtemp 이름 꼴이고 파일이 하나도 없는 폴더도 치운다
+      if (chromeMade || (/^doc-kit-(cdp-)?[A-Za-z0-9]{6}$/.test(d.name) && hollow(f))) fs.rmSync(f, {recursive: true, force: true});
     } catch {}
   }
 }

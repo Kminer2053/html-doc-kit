@@ -10,7 +10,7 @@ npm test        # 전체 시험(수십 분). 모두 통과하면 test/out의 그
 
 `src/`를 고친 뒤에는 꼭 `npm run build`를 다시 실행합니다. 설치되는 것은 빌드된 `skill/html-doc-kit/scripts/doc-kit.mjs` 하나입니다.
 
-시험과 `build`·`ensure`는 화면 없는 Chrome을 임시 프로필로 띄웁니다. 새 시험에서 Chrome을 띄울 때는 `test/lib/cdp.mjs`의 `open()`을 쓰세요. 오류로 끝나거나 Ctrl+C로 멈춰도 Chrome과 프로필을 치웁니다(`src/cli/browser.mjs`의 `guardChrome`, 시험은 `test/close.mjs`). 시간 초과나 `kill -9`처럼 강제로 끝나면 치울 틈이 없지만, 이어 둔 관(`launchChrome`의 `--remote-debugging-pipe`)이 끊겨 Chrome은 스스로 끝납니다. 남은 프로필은 한 시간 뒤 다음 실행이 치웁니다.
+시험과 `build`·`ensure`는 화면 없는 Chrome을 임시 프로필로 띄웁니다. 새 시험에서 Chrome을 띄울 때는 `test/lib/cdp.mjs`의 `open()`을 쓰세요. 오류로 끝나거나 Ctrl+C로 멈춰도 Chrome과 프로필을 치웁니다(`src/cli/browser.mjs`의 `guardChrome`, 시험은 `test/close.mjs`). 시간 초과나 `kill -9`처럼 강제로 끝나면 치울 틈이 없지만, 이어 둔 관(`launchChrome`의 `--remote-debugging-pipe`)이 끊겨 Chrome은 스스로 끝납니다. 남은 프로필과 시험용 사본은 한 시간 뒤 다음 실행이 치웁니다(`sweepProfiles`). Edge는 호환성 설정이 든 환경에서 자기를 다시 띄우므로 그러지 않게 하는 옵션을 붙입니다(`chromeArgs`).
 
 ## 글꼴(1.8.0)
 

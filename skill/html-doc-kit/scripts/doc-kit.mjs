@@ -13526,8 +13526,12 @@ function findChrome() {
   return list2.find((p) => p && fs2.existsSync(p)) || null;
 }
 var live = /* @__PURE__ */ new Map();
+function chromeArgs(chrome, profile, more = []) {
+  const edge = /(^|[\\/])(msedge(\.exe)?|microsoft edge)$/i.test(chrome) ? ["--edge-skip-compat-layer-relaunch"] : [];
+  return ["--headless=new", `--user-data-dir=${profile}`, "--no-first-run", "--disable-gpu", "--hide-scrollbars", ...edge, ...more, "--remote-debugging-port=0", "--remote-debugging-pipe", "about:blank"];
+}
 function launchChrome(chrome, profile, more = []) {
-  const proc = spawn(chrome, ["--headless=new", `--user-data-dir=${profile}`, "--no-first-run", "--disable-gpu", "--hide-scrollbars", ...more, "--remote-debugging-port=0", "--remote-debugging-pipe", "about:blank"], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+  const proc = spawn(chrome, chromeArgs(chrome, profile, more), { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
   proc.unref();
   for (const s of (proc.stdio || []).slice(3)) {
     s?.on("error", () => {
@@ -13583,6 +13587,7 @@ function guardChrome(proc, profile) {
   live.set(proc, profile);
   return () => live.delete(proc);
 }
+var hollow = (dir) => fs2.readdirSync(dir, { withFileTypes: true }).every((e) => e.isDirectory() && hollow(path.join(dir, e.name)));
 function sweepProfiles({ dir = os.tmpdir(), now = Date.now() } = {}) {
   let list2 = [];
   try {
@@ -13591,13 +13596,17 @@ function sweepProfiles({ dir = os.tmpdir(), now = Date.now() } = {}) {
     return;
   }
   for (const d2 of list2) {
-    if (!d2.isDirectory() || !d2.name.startsWith("doc-kit-")) continue;
+    const ours = d2.isDirectory() ? /^(dk-update|doc-kit-voice)-[A-Za-z0-9]{6}$/.test(d2.name) : d2.isFile() && /^doc-kit-(try|roundtrip)-\d+-\d{13}\.html$/.test(d2.name);
+    if (!ours && !(d2.isDirectory() && d2.name.startsWith("doc-kit-"))) continue;
     const f = path.join(dir, d2.name);
     try {
       if (now - fs2.statSync(f).mtimeMs < 36e5) continue;
+      if (ours) {
+        fs2.rmSync(f, { recursive: true, force: true });
+        continue;
+      }
       const chromeMade = fs2.existsSync(path.join(f, "Local State")) || fs2.existsSync(path.join(f, "DevToolsActivePort")) || fs2.statSync(path.join(f, "Default"), { throwIfNoEntry: false })?.isDirectory();
-      if (chromeMade) fs2.rmSync(f, { recursive: true, force: true });
-      else if (/^doc-kit-[A-Za-z0-9]{6}$/.test(d2.name) && !fs2.readdirSync(f).length) fs2.rmdirSync(f);
+      if (chromeMade || /^doc-kit-(cdp-)?[A-Za-z0-9]{6}$/.test(d2.name) && hollow(f)) fs2.rmSync(f, { recursive: true, force: true });
     } catch {
     }
   }

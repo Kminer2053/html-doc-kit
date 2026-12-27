@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {SAFE_NODE, codexTrusted, doctor, install, nodeNote, nodeToken, parseRegPath, pathNode, persistentPath, probeNode, stableNode, uninstall} from '../src/cli/install.mjs';
-import {sweepProfiles} from '../src/cli/browser.mjs';
+import {chromeArgs, sweepProfiles} from '../src/cli/browser.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dk-wintest-'));
@@ -188,7 +188,29 @@ try {
   const notDir = path.join(tmp, 'doc-kit-roundtrip-1.html');
   fs.writeFileSync(notDir, 'x');
   fs.utimesSync(notDir, hourAgo, hourAgo);
+  // 강제로 끝나면 남는 것: 파일은 지워지고 하위 폴더만 남은 프로필, 시험용 사본, 업데이트·음성 폴더
+  const nest = (name, file) => {
+    const d = path.join(tmp, name);
+    fs.mkdirSync(path.join(d, 'Crashpad', 'reports'), {recursive: true});
+    if (file) fs.writeFileSync(path.join(d, 'Crashpad', 'reports', 'mine.txt'), 'x');
+    fs.utimesSync(d, hourAgo, hourAgo);
+    return d;
+  };
+  const one = (name, stale = true) => {
+    const f = path.join(tmp, name);
+    fs.writeFileSync(f, 'x');
+    if (stale) fs.utimesSync(f, hourAgo, hourAgo);
+    return f;
+  };
+  const gone = [nest('doc-kit-iiiiii'), nest('doc-kit-cdp-jjjjjj'), one('doc-kit-try-4242-1798349415906.html'), one('doc-kit-roundtrip-7-1798349415906.html'), mk('dk-update-kkkkkk', 'pack.tgz'), mk('doc-kit-voice-llllll', 'a.wav')];
+  const kept = [nest('doc-kit-mmmmmm', true), one('doc-kit-try-4243-1798349415906.html', false), one('doc-kit-try-메모.html'), one('doc-kit-try-4242-1798349415906.md'), mk('dk-update-nnnnnn', 'pack.tgz', false), mk('dk-update-내 자료', 'a.txt')];
   sweepProfiles({dir: tmp});
+  const names = (l, want) => l.filter((f) => fs.existsSync(f) !== want).map((f) => path.basename(f));
+  ok('정리: 강제로 끝나 남은 껍데기 프로필·시험용 사본·업데이트·음성 폴더도 지움', !names(gone, false).length, names(gone, false));
+  ok('정리: 파일이 든 폴더, 한 시간이 안 된 것, 이름이 다른 것은 둠', !names(kept, true).length, names(kept, true));
+  const flag = '--edge-skip-compat-layer-relaunch';
+  const uses = (exe) => chromeArgs(exe, 'p').includes(flag);
+  ok('Edge는 자기를 다시 띄우지 않게 띄우고, 다른 브라우저에는 그 옵션을 주지 않음', ['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'].every(uses) && !['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', '/usr/bin/chromium', '/tmp/msedge/chrome'].some(uses));
   ok('정리: 한 시간 넘은 Chrome 프로필 모양 doc-kit-* 폴더만 지움', ![a, b, c].some((d) => fs.existsSync(d)) && [fresh, plain, other, notDir].every((d) => fs.existsSync(d)));
   sweepProfiles({dir: path.join(root, 'no-such-dir')});
   ok('정리: 임시 폴더가 없어도 오류 없음', true);
