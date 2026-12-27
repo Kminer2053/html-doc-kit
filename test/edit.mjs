@@ -183,8 +183,8 @@ await go('off.html');
 s = await st();
 check('휴대폰에서는 단추를 알림', !s.on && s.tip === "'편집'을 누르면 글자를 고칠 수 있습니다" && /'편집'을 누르면/.test(s.foot), s);
 check('알림이 화면 안에 들어옴', await b.ev(`(()=>{const r=document.querySelector('.dk-tip').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.height<60})()`));
-// 윈도와 안드로이드의 글꼴은 맥보다 넓다(같은 글이 325px와 382px). 폭 360에서 두 할 여유를 두고 잰다
-const foot = JSON.parse(await b.ev(`(()=>{const f=document.querySelector('.dk-foot');const r=document.createRange();r.selectNodeContents(f);return JSON.stringify([r.getBoundingClientRect().width*1.2,360-32])})()`));
+// 윈도와 안드로이드의 글꼴은 맥보다 넓다(같은 글이 325px와 382px). 맥에서는 두 할 넓게 쳐서 잰다
+const foot = JSON.parse(await b.ev(`(()=>{const f=document.querySelector('.dk-foot');const r=document.createRange();r.selectNodeContents(f);return JSON.stringify([r.getBoundingClientRect().width*${process.platform === 'darwin' ? 1.2 : 1},360-32])})()`));
 check('좁은 휴대폰에서도 맨 아래 안내 글이 잘리지 않음', foot[0] > 0 && foot[0] <= foot[1], foot);
 check("휴대폰 막대의 처음 화면에 '편집'과 '저장'이 보임", await b.ev(`['dk-edit','dk-save'].every((i)=>{const r=document.getElementById(i).getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})`));
 await b.ev(`document.querySelector('.dk-page.dk-active p').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));1`);

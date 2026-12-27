@@ -1747,6 +1747,12 @@
     resize();
     if (reading) pages[index].scrollIntoView({block: 'start'});
   }
+  // 본문에서 옆으로 밀면 앞 기록이 있을 때 브라우저가 문서를 떠난다(고치던 중에도). 화면 끝에서 민 것만 브라우저의 뒤로 가기로 둔다
+  const atEdge = (t) => t.clientX < 24 || t.clientX > innerWidth - 24;
+  if (COARSE) {
+    document.body.classList.add('dk-stay');
+    document.addEventListener('touchstart', (e) => document.body.classList.toggle('dk-stay', !atEdge(e.touches[0])), {passive: true, capture: true});
+  }
   if (COARSE && !view) {
     const lowScreen = matchMedia('(orientation:landscape) and (min-width:480px) and (max-height:480px)');
     lowScreen.addEventListener('change', () => setLow(lowScreen.matches));
@@ -1768,16 +1774,8 @@
     viewport.addEventListener('touchstart', (e) => {
       const t = e.touches[0];
       const zoomed = window.visualViewport && visualViewport.scale > 1.05;
-      from = e.touches.length > 1 || editing || reading || modalOpen || zoomed || t.clientX < 24 || t.clientX > innerWidth - 24 || e.target.closest('input,select,textarea,audio,video') || slides(e.target) ? null : {x: t.clientX, y: t.clientY, at: Date.now()};
+      from = e.touches.length > 1 || editing || reading || modalOpen || zoomed || atEdge(t) || e.target.closest('input,select,textarea,audio,video') || slides(e.target) ? null : {x: t.clientX, y: t.clientY, at: Date.now()};
     }, {passive: true});
-    // 쪽을 넘기는 손짓은 브라우저에 넘기지 않는다. 넘기면 앞 기록이 있을 때 이전 쪽 대신 문서를 떠난다
-    viewport.addEventListener('touchmove', (e) => {
-      if (!from || !e.cancelable) return;
-      const t = e.touches[0];
-      if (!from.mine && (Math.abs(t.clientX - from.x) <= Math.abs(t.clientY - from.y) || !getSelection().isCollapsed)) return;
-      from.mine = true;
-      e.preventDefault();
-    }, {passive: false});
     viewport.addEventListener('touchend', (e) => {
       if (!from) return;
       const dx = e.changedTouches[0].clientX - from.x;

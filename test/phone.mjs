@@ -53,6 +53,15 @@ const make = async (W, H, touch) => {
     await b.send('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: []});
     await sleep(350);
   };
+  // 아래로 down만큼 움직인 뒤 손을 떼지 않고 옆으로 x2까지 민다
+  b.bend = async (x, y, down, x2) => {
+    const at = (type, x, y) => b.send('Input.dispatchTouchEvent', {type, touchPoints: type === 'touchEnd' ? [] : [{x, y}]});
+    await at('touchStart', x, y);
+    for (let i = 1; i <= 3; i++) await at('touchMove', x, y + (down * i) / 3);
+    for (let i = 1; i <= 5; i++) await at('touchMove', x + ((x2 - x) * i) / 5, y + down);
+    await at('touchEnd');
+    await sleep(350);
+  };
   if (touch) {
     await b.send('Emulation.setTouchEmulationEnabled', {enabled: true});
     await b.send('Emulation.setEmulatedMedia', {features: [{name: 'pointer', value: 'coarse'}, {name: 'hover', value: 'none'}]});
@@ -125,26 +134,28 @@ const make = async (W, H, touch) => {
   await sleep(3700);
   s = await b.st();
   check('막대가 저절로 숨음', !s.bar && !s.foot, s);
-  // 넘기는 손짓을 브라우저도 받으면 앞 기록이 있을 때 문서를 떠난다(윈도와 안드로이드의 크롬·엣지). 맥 크롬에는 그 동작이 없어 키트가 맡았는지를 본다
-  await b.ev(`window.kept=[];addEventListener('touchmove',(e)=>kept.push(e.defaultPrevented),{passive:true});1`);
-  const kept = async () => JSON.parse(await b.ev(`(()=>{const k=JSON.stringify(kept);kept=[];return k})()`));
+  // 옆으로 미는 손짓을 브라우저가 받으면 앞 기록이 있을 때 문서를 떠난다. 윈도의 크롬·엣지는 정말로 떠나 아래에서 걸리고, 그 동작이 없는 맥에서는 막아 두었는지를 본다
+  const STAY = `[document.documentElement,document.body].every((e)=>getComputedStyle(e).overscrollBehaviorX==='none')`;
+  check('손짓을 하기 전부터 문서를 떠나지 않게 해 둠', await b.ev(STAY));
   await b.touch(500, 160, 250, 165);
   check('왼쪽으로 밀면 다음 쪽', (await b.st()).index === 1);
-  let k = await kept();
-  check('왼쪽으로 미는 손짓은 키트가 맡음', k.length > 0 && k.every(Boolean), k);
   await b.touch(250, 160, 500, 165);
   check('오른쪽으로 밀면 이전 쪽', (await b.st()).index === 0);
-  k = await kept();
-  check('오른쪽으로 미는 손짓은 키트가 맡아 브라우저가 뒤로 가지 않음', k.length > 0 && k.every(Boolean), k);
   await b.touch(400, 100, 420, 250);
-  k = await kept();
-  check('위아래로 미는 손짓은 브라우저에 맡김', !k.some(Boolean), k);
   await b.touch(735, 160, 500, 160);
   check('위아래로 밀거나 화면 끝에서 밀면 넘기지 않음', (await b.st()).index === 0);
   await b.ev('dkKit.go(1)');
   await b.touch(5, 160, 250, 160);
-  k = await kept();
-  check('화면 왼쪽 끝에서 미는 것은 브라우저의 뒤로 가기로 둠', (await b.st()).index === 1 && !k.some(Boolean), k);
+  const gone = !(await b.ev('!!window.dkKit'));
+  check('화면 왼쪽 끝에서 미는 것은 브라우저의 뒤로 가기로 둠', gone || ((await b.st()).index === 1 && !(await b.ev(STAY))), gone ? '뒤로 감' : '');
+  if (gone) await b.go(deck);
+  await b.ev('dkKit.go(1)');
+  await b.bend(250, 100, 24, 500);
+  check('아래로 조금 움직인 뒤 오른쪽으로 밀어도 문서에 남음', (await b.ev('!!window.dkKit')) && (await b.ev(STAY)));
+  await b.ev('dkKit.toggleRead()');
+  await b.touch(250, 160, 500, 165);
+  check('이어 읽기에서 오른쪽으로 밀어도 문서에 남음', (await b.ev('!!window.dkKit')) && (await b.ev(STAY)));
+  await b.ev('dkKit.toggleRead()');
   await b.ev('dkKit.go(0)');
   if ((await b.st()).bar) await b.touch(370, 160);
   await b.touch(370, 160);
@@ -161,7 +172,8 @@ const make = async (W, H, touch) => {
   await sleep(4200);
   check('편집하는 동안에는 막대가 숨지 않음', (await b.st()).bar);
   await b.touch(500, 160, 250, 165);
-  check('편집하는 동안에는 밀어도 넘기지 않음', (await b.st()).index === 0);
+  await b.touch(250, 160, 500, 165);
+  check('편집하는 동안에는 밀어도 넘기지 않고 문서에 남음', (await b.st()).index === 0 && (await b.ev(STAY)));
   await b.ev(`dkKit.setEditing(false)`);
   await b.size(393, 700);
   s = await b.st();
@@ -180,6 +192,8 @@ const make = async (W, H, touch) => {
   check('옆으로 밀어 보는 넓은 표에서는 쪽을 넘기지 않음', (await b.st()).index === 0);
   await b.go(report);
   s = await b.st();
+  await b.touch(250, 160, 500, 165);
+  check('의사결정 보고서도 오른쪽으로 밀 때 문서에 남음', (await b.ev('!!window.dkKit')) && (await b.ev(STAY)));
   check('의사결정 보고서는 제 배치를 씀', !s.low && !(await b.ev(`document.body.classList.contains('dk-low')`)), s);
   await b.close();
 
