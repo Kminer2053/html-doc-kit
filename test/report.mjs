@@ -964,6 +964,12 @@ try {
     const xml = part('section0');
     const head = part('header');
     const of = (tag, id) => new RegExp(`<hh:${tag} id="${id}"[\\s\\S]*?</hh:${tag}>`).exec(head)?.[0] || '';
+    // 화면에서 벌린 글(글자 크기의 5% 넘게. 그 아래는 폭 반올림을 되돌린 것이다)은 한글 파일의 자간도 1%p 안에서 같다
+    const wide = await js(`return [...document.querySelectorAll('.dk-page[data-dk-view=${v}] .r-doc *')].filter(e=>!e.closest('svg,button')&&[...e.childNodes].some(n=>n.nodeType===3&&n.data.trim())).map(e=>{const c=getComputedStyle(e);return [e.textContent.trim(),(parseFloat(c.letterSpacing)||0)/parseFloat(c.fontSize)*100]}).filter(x=>x[1]>5)`);
+    const spaced = Object.fromEntries([...head.matchAll(/<hh:charPr id="(\d+)"[\s\S]*?<hh:spacing hangul="(-?\d+)"/g)].map((x) => [x[1], +x[2]]));
+    const runs = [...xml.matchAll(/<hp:run charPrIDRef="(\d+)"[^>]*><hp:t>([^<]*)<\/hp:t>/g)].map((x) => [x[2].trim(), spaced[x[1]]]).filter((x) => x[0] && x[1]);
+    const flat = (t) => t.replace(/\s/g, '');
+    check(`${v} 한글 파일 표지의 기관·부서와 목차 제목은 화면만큼 벌어지고, 나머지 글은 벌어지지 않는다`, wide.length === 3 && runs.length === 3 && wide.every(([t, g]) => runs.some((x) => flat(x[0]) === flat(t) && Math.abs(x[1] - g) <= 1)), [wide, runs]);
     // 글이 든 문단의 문단 모양과 글자 모양
     const at2 = (words) => {
       const p = [...xml.matchAll(/<hp:p [^>]*paraPrIDRef="(\d+)"[^>]*>((?:(?!<hp:p |<\/hp:p>)[\s\S])*)<\/hp:p>/g)].filter((x) => x[2].replace(/<[^>]+>/g, '').includes(words)).at(-1);

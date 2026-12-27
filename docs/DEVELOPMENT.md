@@ -5,12 +5,12 @@
 ```bash
 npm install
 npm run build   # src → skill/html-doc-kit/scripts/doc-kit.mjs
-npm test        # 전체 시험(수십 분)
+npm test        # 전체 시험(수십 분). 모두 통과하면 test/out의 그림과 사본을 지운다(남기려면 DOC_KIT_KEEP_TMP=1)
 ```
 
 `src/`를 고친 뒤에는 꼭 `npm run build`를 다시 실행합니다. 설치되는 것은 빌드된 `skill/html-doc-kit/scripts/doc-kit.mjs` 하나입니다.
 
-시험과 `build`·`ensure`는 화면 없는 Chrome을 임시 프로필로 띄웁니다. 새 시험에서 Chrome을 띄울 때는 `test/lib/cdp.mjs`의 `open()`을 쓰세요. 오류로 끝나거나 Ctrl+C로 멈춰도 Chrome과 프로필을 치웁니다(`src/cli/browser.mjs`의 `guardChrome`, 시험은 `test/close.mjs`). `kill -9`로 멈추면 치우지 못합니다.
+시험과 `build`·`ensure`는 화면 없는 Chrome을 임시 프로필로 띄웁니다. 새 시험에서 Chrome을 띄울 때는 `test/lib/cdp.mjs`의 `open()`을 쓰세요. 오류로 끝나거나 Ctrl+C로 멈춰도 Chrome과 프로필을 치웁니다(`src/cli/browser.mjs`의 `guardChrome`, 시험은 `test/close.mjs`). 시간 초과나 `kill -9`처럼 강제로 끝나면 치울 틈이 없지만, 이어 둔 관(`launchChrome`의 `--remote-debugging-pipe`)이 끊겨 Chrome은 스스로 끝납니다. 남은 프로필은 한 시간 뒤 다음 실행이 치웁니다.
 
 ## 글꼴(1.8.0)
 
@@ -58,7 +58,7 @@ HTML은 담긴 키트 글꼴(Noto Sans KR 바탕), 한글 파일은 한글에 �
 |---|---|
 | 글자마다 폭이 다르고, 키트 글꼴은 굵게 하면 245자의 폭이 또 달라짐 | `fit.mjs`가 담는 글꼴의 글자 폭(`hmtx`)을 `face.mjs`의 값으로 고쳐 씀. 모양은 새 폭 가운데에 두고, 넘치면 좁힘 |
 | 여러 글자가 한 글리프를 함께 쓰거나, 글꼴의 대체 기능(GSUB)이 다른 글리프로 바꿈 | `fit.mjs`가 글리프를 나누고, 옛한글 말고는 대체 기능을 끔 |
-| 한글의 자간은 줄 끝 글자에도 붙음 | 본문은 자간을 0으로 두고(표지의 기관·부서와 목차 제목만 화면처럼 벌림) 장평 95%(한자 92%)로 폭을 맞춤(`HWP_RATIO`) |
+| 한글의 자간은 줄 끝 글자에도 붙음 | 본문은 자간을 0으로 두고(표지의 기관·부서와 목차 제목만 화면처럼 벌림. 부서는 기관의 간격(px)을 물려받아 비율이 더 큼) 장평 95%(한자 92%)로 폭을 맞춤(`HWP_RATIO`) |
 | 브라우저는 `확대(안)으로`, `70%로`의 기호 옆에서 줄을 바꾸고 한글은 빈칸에서만 바꿈. 사파리는 `3,415`의 쉼표 뒤에서도 바꿈 | `keep.mjs`가 그런 어절을 `r-w`로 묶음 |
 | `40백만 원`이 금액과 `원` 사이에서 두 줄로 갈림 | `keep.mjs`가 한 어절로 봄. 화면은 `r-w`로 묶고, 쪽을 셀 때는 붙은 빈칸(`glue`), 한글 파일은 U+00A0 글자를 씀(한컴 뷰어는 `<hp:nbSpace/>`를 언제나 반각으로 그려 줄이 길어짐). 칸보다 길면 묶지 않음 |
 | 한자·가나·그리스·키릴 문자는 키트 글꼴에 없어 PC마다 다른 글꼴로 보임 | `keep.mjs`가 폭을 정한 칸(`r-x`)에 넣음 |

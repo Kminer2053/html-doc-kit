@@ -173,7 +173,7 @@ const gap = (prev, next) => (p) => p.replace(/(<hc:prev value=")-?\d+/, `$1${pre
 const flat = (n) => (p) => p.replace(/<hc:intent value="(-?\d+)"/g, '<hc:intent value="0"').replace(/<hc:left value="(-?\d+)"/g, `<hc:left value="${n}"`);
 const stick = (p) => p.replace('keepWithNext="0"', 'keepWithNext="1"');
 const ink = (color) => (c) => c.replace(/textColor="[^"]*"/, `textColor="${color}"`);
-const LOOSE = [14, 30]; // 화면이 자간을 벌린 두 곳(표지의 기관, '목 차'). 나머지는 모두 0으로 둔다
+const LOOSE = [14, 15, 18, 30]; // 화면이 자간을 벌린 세 곳(표지의 기관, 부서, '목 차'). 나머지는 모두 0으로 둔다
 const loose = (n) => (c) => c.replace(/<hh:spacing [^>]*\/>/, (x) => x.replace(/="-?\d+"/g, `="${n}"`));
 const size = (n) => (c) => c.replace(/height="\d+"/, `height="${Math.round(n)}"`);
 const tall = (n) => (p) => p.replace(/(<hh:lineSpacing [^>]*?value=")\d+/g, `$1${Math.round(n * 100)}`); // 줄 간격(글자 크기의 배수)
@@ -488,7 +488,8 @@ export async function make(m, view = 'screen', pics = {}, look = {}) {
     put(M.blank, 0, 4 / 3, thin, sub ? 190.9 : 192.7);
     put(M.day, 98.3 + 5.5 + (paper ? 35.5 : 7.6), 22, thin);
     put(M.org, 903.5 - last + org / 4 - (143.6 + box + 98.3 + 27.5), org, chain(bold, loose(14)));
-    put(M.org2, (org + dept) / 4, dept, chain(bold, loose(14)));
+    // 화면의 부서 줄은 기관 줄의 간격(px)을 물려받는다. 글자가 작으니 비율로는 더 벌어진다(화면형 18%, 서면형 15%)
+    put(M.org2, (org + dept) / 4, dept, chain(bold, loose(Math.round((14 * org) / dept))));
     const name = tops(s).find((p) => p.includes(esc(m.title)) && !p.includes(M.sub));
     const place = gap(paper ? 0 : Math.round((142.3 + 7.6) * PX), 0);
     s = s.replace(name, () => name.replace(/paraPrIDRef="(\d+)"/, (_, id) => `paraPrIDRef="${S.para(id, paper ? chain(place, tall(1.4)) : chain(place, tall(1)))}"`).replace(/charPrIDRef="(\d+)"/, (_, id) => `charPrIDRef="${paper ? id : S.char(id, size(100))}"`)
