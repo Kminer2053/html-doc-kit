@@ -70,6 +70,7 @@ const make = async (W, H, touch) => {
     await plain.go(f);
     await nine.go(f);
     const a = await plain.look();
+    await nine.ev('dkKit.setEditing(true)');
     const on = await nine.look();
     await nine.ev('dkKit.setEditing(false)');
     const off = await nine.look();
@@ -82,6 +83,7 @@ const make = async (W, H, touch) => {
   }
   // 고치면 쪽 높이가 따라 늘고, 저장본에는 흔적이 남지 않는다
   await nine.go(doc);
+  await nine.ev('dkKit.setEditing(true)');
   const was = await nine.look();
   await nine.ev(`(()=>{const p=document.querySelector('.dk-page.dk-active p');p.focus();getSelection().selectAllChildren(p);getSelection().collapseToEnd();document.execCommand('insertText',false,' 덧붙인 글입니다.'.repeat(60))})()`);
   await sleep(400);
@@ -110,6 +112,8 @@ const make = async (W, H, touch) => {
 {
   const b = await make(393, 700, true);
   await b.go(deck);
+  check('편집을 끈 채 열림', !(await b.st()).editing);
+  await b.ev('dkKit.setEditing(true)');
   let s = await b.st();
   check('세워 보면 막대가 그대로 있고 편집도 그대로', !s.low && s.bar && s.editing, s);
   await b.size(740, 320);
@@ -172,7 +176,7 @@ const make = async (W, H, touch) => {
   const pc = await make(740, 320, false);
   await pc.go(deck);
   s = await pc.st();
-  check('PC의 낮은 창은 그대로', !s.low && s.bar && s.editing, s);
+  check('PC의 낮은 창은 그대로', !s.low && s.bar, s);
   await pc.close();
 }
 

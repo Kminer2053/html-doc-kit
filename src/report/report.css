@@ -121,6 +121,7 @@ body.dk-js.r-on{background:#E4E8EC}
 .r-recs{display:grid;grid-template-columns:1fr auto auto;gap:5px 6px;align-items:center;padding:4px 10px 8px;font-size:14px}
 .r-on .r-recs button{padding:4px 9px;font-size:13.5px}
 .r-toast{position:fixed;left:50%;bottom:40px;transform:translate(-50%,20px);background:#22384C;color:#fff!important;border-radius:6px;padding:12px 18px;font-size:15px!important;opacity:0;pointer-events:none;transition:.25s;z-index:1000;max-width:min(620px,90vw)}
+.r-on .dk-tip{color:#fff!important;background:#22384C;border-color:#22384C}
 .r-toast.r-in1{opacity:1;transform:translate(-50%,0)}
 /* 설명 화면 */
 @media screen{body.r-on #dk-workspace{gap:0;padding:10px 0;top:var(--r-bar,58px);bottom:0}

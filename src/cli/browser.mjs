@@ -455,7 +455,7 @@ export async function browserCheck(file, {timeout = 45000} = {}) {
       await b.ev(`dkKit.go(0);1`);
     }
     // 글자 칸이 없는 문서(그림만 있음)는 메모 칸으로 시험한다
-    if (rep) await b.ev(`dkKit.setEditing(true);1`); // 보고서는 읽는 상태로 열린다
+    await b.ev(`dkKit.setEditing&&dkKit.setEditing(true);1`); // 1.9.0부터 편집을 끈 채 열린다
     await b.ev(`(()=>{const h=[...document.querySelectorAll('.dk-page.dk-active [data-dk-host]')].find(x=>x.getClientRects().length);if(h){h.focus();const r=document.createRange();r.selectNodeContents(h);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r);return 1}document.querySelector('#dk-notes').click();document.querySelector('#dk-note-text').focus();return 2})()`);
     await b.send('Input.insertText', {text: '시'});
     await sleep(60);

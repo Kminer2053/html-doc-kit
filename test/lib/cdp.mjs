@@ -15,7 +15,8 @@ export const FRAME_EXPR = 'new Promise(r=>{let n=0;const one=(k)=>{let done=fals
 
 // 크롬에는 그런 한계가 없으므로 뷰어가 한계를 재는 때에만 9px라고 답한다
 export const SAFARI = `{const real=getComputedStyle;window.getComputedStyle=(e,...a)=>e.style&&e.style.zoom==='0.1'&&e.tagName==='I'?{fontSize:'90px'}:real.call(window,e,...a)}`;
-export async function open(width = 1920, height = 1166) {
+// edit: 파일을 열 때마다 편집을 켠다. 1.9.0부터 문서가 편집을 끈 채 열리므로, 고치는 시험은 이렇게 연다
+export async function open(width = 1920, height = 1166, {edit = false} = {}) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-kit-cdp-'));
   // 가짜 녹음의 신호음이 스피커로 나가지 않게 소리를 끈다. 재생과 멈춤은 그대로 시험된다
   const proc = launchChrome(CHROME, profile, ['--mute-audio', ...BG_FLAGS]);
@@ -92,6 +93,7 @@ export async function open(width = 1920, height = 1166) {
       await sleep(50);
     }
     await ev('document.fonts.ready.then(()=>true)');
+    if (edit) await ev('window.dkKit&&dkKit.setEditing&&dkKit.setEditing(true);1');
     await sleep(250);
   };
   const shot = async (out, clip) => {

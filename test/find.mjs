@@ -25,7 +25,7 @@ const build = (name, md, ...args) => {
 // 세 쪽 장표: 1쪽에 1번, 2쪽에 굵게로 쪼개진 낱말 1번, 3쪽에 2번(대문자 섞임)
 const deck = build('deck', '---\ntype: slide\n---\n# 첫 쪽\n\n물류 통합을 시작합니다.\n\n---\n# 둘째 쪽\n\n**물류** 통합 결과입니다.\n\n---\n# 셋째 쪽\n\n물류 통합 다음 단계. Logistics 물류 통합.\n\nNotes:\n메모의 물류 통합은 찾지 않는다\n');
 const ctrl = 2;
-const b = await open(1400, 900);
+const b = await open(1400, 900, {edit: true});
 const ev = b.ev;
 // 고친 뒤 다른 문서로 갈 때 뜨는 '나가시겠습니까' 창을 넘긴다
 const autoDialog = setInterval(async () => {

@@ -25,7 +25,7 @@ const build = (name, md, ...args) => {
   return to;
 };
 const long = Array.from({length: 400}, (_, i) => `문단 ${i + 1}: 아주 긴 문서의 내용입니다. 글자를 쳐도 느려지면 안 됩니다.\n`).join('\n');
-const b = await open(1440, 900);
+const b = await open(1440, 900, {edit: true});
 const auto = setInterval(async () => {
   const hit = b.events.findLast((e) => e.method === 'Page.javascriptDialogOpening' && !e.done);
   if (hit) {
@@ -433,7 +433,7 @@ while (!ready42 && Date.now() - t42 < 9000) {
 }
 const took42 = Date.now() - t42;
 ok('42 응답 없는 그림이 있어도 약 5초 안에 준비', ready42 && took42 < 7500, took42 + 'ms');
-ok('42 준비 뒤 편집 가능', await b.ev(`dkKit.state().editing`));
+ok('42 준비 뒤 편집 가능', await b.ev(`dkKit.setEditing(true);dkKit.state().editing&&!!document.querySelector('[contenteditable=true]')`));
 await b.send('Page.stopLoading').catch(() => {});
 await b.nav('about:blank');
 // 응답 없는 글꼴 서버도 같다

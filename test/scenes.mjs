@@ -220,7 +220,7 @@ try {
   cli(['build', write('doc.md', '# 첫째\n\n첫 글입니다.\n\n<!-- page -->\n\n# 둘째\n\n둘째 글입니다.\n'), '-o', 'doc.html', '--no-browser']);
   fs.copyFileSync(at('doc.html'), at('doc 사본.html'));
   await go('doc 사본.html');
-  await js(`const e=$('.dk-active p');e.focus();getSelection().selectAllChildren(e);document.execCommand('insertText',false,'사본에서 쓴 글');await w(1500)`);
+  await js(`K.setEditing(true);const e=$('.dk-active p');e.focus();getSelection().selectAllChildren(e);document.execCommand('insertText',false,'사본에서 쓴 글');await w(1500)`);
   await go('doc.html');
   const ask = `$('.dk-modal')?.innerText||''`;
   check('사본에서 쓰다 만 글을 말없이 섞지 않고, 어디서 쓴 글인지 밝히고 묻는다', await js(`return /doc 사본\\.html/.test(${ask})&&/가져올까요/.test(${ask})&&!/사본에서 쓴 글/.test($('#dk-document').innerText)`), await js(`return ${ask}`));
@@ -232,7 +232,7 @@ try {
 
   // 저장이 내려받기로 되는 브라우저(사파리 등): 받은 파일을 열면 이미 든 글을 저장하지 않은 글이라고 묻지 않는다
   cli(['build', write('down.md', '# 첫째\n\n첫 글입니다.\n'), '-o', 'down.html', '--no-browser']);
-  const typeIn = (t) => js(`const e=$('.dk-active p');e.focus();getSelection().selectAllChildren(e);getSelection().collapseToEnd();return document.execCommand('insertText',false,'${t}')`);
+  const typeIn = (t) => js(`K.setEditing(true);const e=$('.dk-active p');e.focus();getSelection().selectAllChildren(e);getSelection().collapseToEnd();return document.execCommand('insertText',false,'${t}')`);
   const saveTo = async (n) => fs.writeFileSync(at(n), await js(`window.showSaveFilePicker=undefined;let got=null;const make=URL.createObjectURL;URL.createObjectURL=(x)=>{got=x;return make.call(URL,x)};$('#dk-save').click();await w(400);URL.createObjectURL=make;return got.text()`));
   const asked = `$('.dk-modal')?.innerText||''`;
   await b.send('Browser.setDownloadBehavior', {behavior: 'deny'});
@@ -267,7 +267,7 @@ try {
   fs.writeFileSync(at('p.png'), png);
   cli(['build', write('pic.md', '# 그림\n\n![설명](p.png)\n'), '-o', 'pic.html', '--no-browser']);
   await go('pic.html');
-  const kept = await js(`const i=$('.dk-active img'),was=i.src;i.click();await w(150);const inp=$$('input[type=file]').find(x=>/image/.test(x.accept));if(!inp)return 'no input';const cut=Uint8Array.from(atob('${png.subarray(0, 48).toString('base64')}'),c=>c.charCodeAt(0));const dt=new DataTransfer();dt.items.add(new File([cut],'x.png',{type:'image/png'}));inp.files=dt.files;inp.dispatchEvent(new Event('change',{bubbles:true}));await w(700);return [$('.dk-active img').src===was,document.body.innerText.includes('열 수 없습니다')]`);
+  const kept = await js(`K.setEditing(true);const i=$('.dk-active img'),was=i.src;i.click();await w(150);const inp=$$('input[type=file]').find(x=>/image/.test(x.accept));if(!inp)return 'no input';const cut=Uint8Array.from(atob('${png.subarray(0, 48).toString('base64')}'),c=>c.charCodeAt(0));const dt=new DataTransfer();dt.items.add(new File([cut],'x.png',{type:'image/png'}));inp.files=dt.files;inp.dispatchEvent(new Event('change',{bubbles:true}));await w(700);return [$('.dk-active img').src===was,document.body.innerText.includes('열 수 없습니다')]`);
   check('깨진 그림으로 바꾸면 있던 그림을 두고 알린다', Array.isArray(kept) && kept.every(Boolean), kept);
 
   // 작은 휴대폰(320×568, 눕힌 568×320): 자막이 단추에 가리지 않고, 진행 표시가 단추와 겹치지 않고, 막대가 한 줄이고, 단추가 손가락으로 누를 만하다

@@ -106,7 +106,7 @@ https://github.com/user-attachments/assets/296cbfc6-51db-434e-8e7b-6471c58b9ccd
 | 구분 | 기능 |
 |---|---|
 | **뷰어** | 쪽 이동(단추, ← →, Space, PageUp/Down, Home, End) · 쪽 목록 · 찾기(⌘F/Ctrl+F, 모든 쪽에서 찾아 칠하고 Enter로 다음 곳으로) · 돌아가기(문서 안 링크로 옮긴 뒤 단추·Backspace·브라우저 뒤로가기로 원래 쪽·자리에) · 연속 읽기(R) · 발표 메모(N) · 전체화면(F) · 경과 시간 · 창에 맞춘 배율 · 인쇄·PDF 저장 단추(편집 표시 없이 쪽별로, ⌘P도 같음) |
-| **편집기** | 모든 글자와 표 칸 고치기 · 편집 켜고 끄기(E) · 서식 막대(굵게, 크기, 색, 지우기) · 발표 메모 고치기 · 그림 바꾸기와 끌어서 옮기기 · 넘침 경고 |
+| **편집기** | 글자를 두 번 누르면 그 자리에서 고치기(휴대폰은 `편집` 단추) · 모든 글자와 표 칸 고치기 · 편집 켜고 끄기(E) · 서식 막대(굵게, 크기, 색, 지우기) · 발표 메모 고치기 · 그림 바꾸기와 끌어서 옮기기 · 넘침 경고 |
 | **저장** | Chrome·Edge는 처음 고른 파일에 이어서 덮어쓰고, 파일이 밖에서 바뀌었으면 먼저 묻습니다. 그 밖의 브라우저는 내려받기로 저장합니다. 저장하지 않고 닫으면 고친 본문과 메모를 임시 저장에서 되살립니다. 새로 친 글자가 담긴 글꼴에 없으면 저장 전에 묻고, 고르면 그 글자가 든 글꼴 조각만 받아 담습니다 |
 | **쪽 형태** | `slide`, `a4`, `a4-landscape`, `auto` |
 | **의사결정 보고서** | 결정을 받는 공공기관 보고서일 때만 켜집니다. 화면형·서면형 전환, 배지(각안 비교, 바꿔 보기, 설명, 근거, 붙임), 자동 보고, 결정 기록, PDF·한글 파일 저장 |
@@ -227,7 +227,8 @@ node skill/html-doc-kit/scripts/doc-kit.mjs install --agents antigravity
 `doc-kit`은 `node skill/html-doc-kit/scripts/doc-kit.mjs`입니다(설치 뒤에는 `~/.doc-kit/bin/doc-kit.mjs`).
 
 ```text
-build <본문.md|본문.html> -o <결과.html> [--type slide|a4|a4-landscape|auto] [--title 제목] [--font system|full]
+build <본문.md|본문.html> -o <결과.html> [--type slide|a4|a4-landscape|auto] [--title 제목] [--font system|full] [--edit on|off]
+      --edit on                      편집을 켠 채로 열리게 합니다(기본은 끔). 완성 파일은 ensure 파일.html --edit on
 ensure <파일.html> [-o 결과.html]    어떤 HTML이든 완성 파일로 만듭니다(이미 완성이면 그대로). 마크다운은 같은 이름의 .html로 냅니다
 check <파일.html>                    완성 여부 판정. 0 완성, 1 미완성, 2 입력 문제
 extract <파일.html> [-o 본문.html]   완성 파일에서 본문만 꺼냅니다(기본 위치 .doc-kit/)
@@ -299,6 +300,8 @@ node skill/html-doc-kit/scripts/doc-kit.mjs check 결과.html   # -> 종료 코�
 ---
 
 ## FAQ
+
+**열었는데 글자가 고쳐지지 않습니다.** 읽다가 잘못 건드리지 않게 편집을 끈 채로 열립니다. 글자를 두 번 누르거나 `편집`을 누르세요. 켠 채로 열리는 문서가 필요하면 만들 때 "편집 켠 채로 열리게 해 줘"라고 하세요(명령으로는 `--edit on`, 마크다운 앞머리로는 `edit: on`).
 
 **웹앱이나 웹사이트의 HTML도 바꾸나요?** 아닙니다. 웹 프레임워크·빌드 설정이 있는 프로젝트와 앱 폴더는 건드리지 않고 이유만 알립니다.
 

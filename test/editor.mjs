@@ -23,7 +23,7 @@ const check = (name, ok, extra = '') => {
   console.log((ok ? 'PASS ' : 'FAIL ') + name + (extra !== '' ? '  → ' + extra : ''));
 };
 
-const b = await open(1600, 1000);
+const b = await open(1600, 1000, {edit: true});
 const autoDialog = setInterval(async () => {
   const hit = b.events.findLast((e) => e.method === 'Page.javascriptDialogOpening' && !e.done);
   if (hit) {
@@ -54,6 +54,7 @@ const reload = async () => {
   for (let i = 0; i < 200 && !b.events.slice(n).some((e) => e.method === 'Page.loadEventFired'); i++) await sleep(50);
   await sleep(500);
   await ready();
+  await b.ev('dkKit.setEditing(true);1'); // 문서는 편집을 끈 채 열린다
 };
 const drop = async () => {
   await b.ev(`document.querySelector('.dk-banner [data-a=drop]')?.click();1`);
@@ -90,7 +91,7 @@ const scenario = async (name, hash, fn) => {
 
 // ───────────── t2: 입력·서식·저장 ─────────────
 await scenario('입력·메모·제목·저장·다시 열기', '#15', async () => {
-  check('시작 시 편집 켜짐', await b.ev(`document.body.classList.contains('dk-editing')&&document.querySelectorAll('[contenteditable=true]').length>500`), String(await b.ev(`document.querySelectorAll('[contenteditable=true]').length`)));
+  check('편집을 켜면 모든 칸이 열림', await b.ev(`document.body.classList.contains('dk-editing')&&document.querySelectorAll('[contenteditable=true]').length>500`), String(await b.ev(`document.querySelectorAll('[contenteditable=true]').length`)));
 
   // 1. 클릭해서 글자 치기
   const p = findHost('연간 실적');
@@ -177,7 +178,7 @@ await scenario('입력·메모·제목·저장·다시 열기', '#15', async () 
   await drop();
   check('다시 열면 고친 글자 유지', await b.ev(`${findHost('둘째 줄')}!=null&&${findHost('뷁쀍테스')}!=null`));
   check('다시 열면 제목·메모 유지', await b.ev(`document.querySelector('#dk-picker').options[14].textContent.endsWith('(수정)')&&dkKit.state().book.pages[14].notes.endsWith('메모추가문장')`));
-  check('다시 열어도 편집 켜짐', await b.ev(`document.body.classList.contains('dk-editing')&&document.querySelectorAll('[contenteditable=true]').length>500`));
+  check('다시 열어 편집을 켜도 모든 칸이 열림', await b.ev(`document.body.classList.contains('dk-editing')&&document.querySelectorAll('[contenteditable=true]').length>500`));
   const again = await b.evText(`dkKit.cleanHtml()`);
   check('다시 저장해도 파일이 그대로(찌꺼기 안 쌓임)', again === saved, again.length + ' vs ' + saved.length);
   if (again !== saved) {

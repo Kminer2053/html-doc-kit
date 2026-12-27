@@ -38,7 +38,7 @@ check('둘째 쪽 각주 목록은 2번부터', /<ol start="2">/.test(html));
 check('둘째 쪽 각주 표시 번호가 2, 3', /data-footnote-ref=""[^>]*>2<\/a>/.test(html) && /data-footnote-ref=""[^>]*>3<\/a>/.test(html));
 check('각주 되돌아가기 설명이 한국어', !/Back to reference/.test(html) && /aria-label="본문으로 돌아가기"/.test(html));
 
-const b = await open(1400, 900);
+const b = await open(1400, 900, {edit: true});
 const ev = b.ev;
 // 고친 뒤 다른 문서로 갈 때 뜨는 '나가시겠습니까' 창을 넘긴다
 const autoDialog = setInterval(async () => {
@@ -66,7 +66,7 @@ const inView = (sel) => ev(`(()=>{const e=document.querySelector('${sel}');const
 
 await b.nav(file);
 await ready();
-check('편집이 켜진 채 시작', await ev('dkKit.state().editing'));
+check('시험 조건: 편집 켜짐', await ev('dkKit.state().editing'));
 await ev(`document.querySelector('#dk-viewport').scrollTop=0`);
 await realClick('추진-결과');
 check('편집 중 한 번 누르면 같은 쪽 아래 제목으로 감', (await idx()) === 0 && (await inView('#추진-결과')) && (await top()) > 1000, `${await idx()} ${await top()}`);

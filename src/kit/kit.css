@@ -82,8 +82,13 @@ body.dk-editing [data-dk-empty=inline]{display:inline-block;vertical-align:top}
 ::highlight(dk-find-now){background-color:#ff922b;color:#000}
 .dk-back{position:fixed;left:16px;bottom:40px;z-index:950;max-width:min(560px,calc(100vw - 32px));padding:9px 16px;font-size:14px;font-weight:700;color:#fff;background:#096c95;border:1px solid #80d9e1;border-radius:999px;box-shadow:0 3px 12px #0006;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dk-back:hover,.dk-back:focus-visible{background:#0b82b3;outline:2px solid #80d9e1;outline-offset:1px}
+/* 처음 열 때 잠깐 나오는 알림. 누르기는 그대로 뒤로 간다 */
+.dk-tip{position:fixed;left:50%;bottom:44px;z-index:940;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);padding:11px 18px;font-size:15px;color:#fff;background:#142c43;border:1px solid #80d9e1;border-radius:999px;box-shadow:0 3px 12px #0006;pointer-events:none;transition:opacity .35s}
+.dk-tip.dk-gone{opacity:0}
 .dk-modal{position:fixed;inset:0;z-index:1001;display:flex;align-items:flex-start;justify-content:center;padding-top:90px;background:#0006}
 .dk-banner{display:flex;gap:10px;align-items:center;padding:12px 16px;background:#142c43;border:1px solid #ffd283;border-radius:6px;box-shadow:0 3px 12px #0006}
+/* 좁은 화면에서는 막대를 옆으로 밀어야 하므로 고치기와 저장을 앞에 둔다. 보고서는 제 배치를 쓴다 */
+@media(max-width:640px){body:not(.r-on) :is(#dk-prev,#dk-next,#dk-position,#dk-picker){order:-2}body:not(.r-on) :is(#dk-edit,#dk-save){order:-1}body:not(.r-on) #dk-position{min-width:44px}}
 @media(max-width:1024px){.dk-controls{font-size:11px;gap:5px;padding:6px}.dk-ui button{padding:6px}.dk-speaker{width:305px;font-size:14px}}
 /* 눕힌 휴대폰(kit.js의 setLow): 막대와 안내 줄을 숨기고 쪽을 화면에 꽉 채운다. 화면을 누르면 위에 겹쳐 나온다 */
 @media screen{

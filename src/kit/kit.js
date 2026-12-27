@@ -31,7 +31,9 @@
   const KEY = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl+'; // 도움말에는 이 기기의 단축키만 적는다
   const HINT_ON = '글자를 눌러 바로 고칩니다 · 그림은 끌어서 옮깁니다 · Esc 글자에서 나오기 · ' + KEY + 'S 저장 · ' + KEY + 'F 찾기 · ' + KEY + 'P 인쇄 · 글자 밖에서 ← → 이동 · N 메모 · R 연속 읽기 · F 전체화면 · E 편집 끄기';
   const HINT_LOW = '화면을 누르면 단추가 나옵니다 · 옆으로 밀면 쪽이 넘어갑니다';
-  const HINT_OFF = '← → 이동 · Space 다음 · ' + KEY + 'F 찾기 · R 연속 읽기 · N 메모 · F 전체화면 · E 편집 켜기';
+  // 손가락으로 쓰는 기기. 두 번 누르기는 화면 확대와 겹쳐 쓰지 않는다
+  const COARSE = matchMedia('(pointer:coarse)').matches;
+  const HINT_OFF = COARSE ? "'편집'을 누르면 글자를 고칠 수 있습니다 · 휴대폰을 눕히면 더 크게 보입니다" : '글자를 두 번 누르면 고칠 수 있습니다 · ← → 이동 · Space 다음 · ' + KEY + 'F 찾기 · R 연속 읽기 · N 메모 · F 전체화면 · E 편집 켜기';
 
   const book = JSON.parse($('#dk-book').textContent || '{}');
   book.pages = book.pages || [];
@@ -98,7 +100,7 @@
     '<button id="dk-prev" aria-label="이전 쪽">←</button><button id="dk-next" aria-label="다음 쪽">→</button><span id="dk-position" aria-live="polite"></span>' +
     '<select id="dk-picker" aria-label="쪽 선택"></select><button id="dk-find" aria-pressed="false" title="찾기 (⌘F 또는 Ctrl+F)">찾기</button><button id="dk-read" aria-pressed="false">읽기 R</button><button id="dk-notes" aria-pressed="false">메모 N</button>' +
     '<button id="dk-full">전체화면 F</button><time id="dk-elapsed">00:00</time><button id="dk-start">시작</button><button id="dk-reset">초기화</button>' +
-    '<button id="dk-edit" aria-pressed="true" title="편집 켜고 끄기">편집 켜짐 E</button><button id="dk-save" title="저장 (⌘S 또는 Ctrl+S)">저장</button><button id="dk-print" title="인쇄 (⌘P 또는 Ctrl+P)">인쇄</button><button id="dk-pdf" title="PDF로 저장">PDF</button><span id="dk-status" aria-live="polite"></span>';
+    '<button id="dk-edit" aria-pressed="false" title="글자 고치기 (E)">편집 E</button><button id="dk-save" title="저장 (⌘S 또는 Ctrl+S)">저장</button><button id="dk-print" title="인쇄 (⌘P 또는 Ctrl+P)">인쇄</button><button id="dk-pdf" title="PDF로 저장">PDF</button><span id="dk-status" aria-live="polite"></span>';
   document.body.prepend(bar);
   const foot = document.createElement('div');
   foot.className = 'dk-ui dk-foot';
@@ -551,7 +553,7 @@
     editing = on;
     document.body.classList.toggle('dk-editing', on);
     editBtn.setAttribute('aria-pressed', on);
-    editBtn.textContent = on ? '편집 켜짐 E' : '편집 꺼짐 E';
+    editBtn.textContent = on ? '편집 켜짐 E' : '편집 E';
     foot.textContent = on ? HINT_ON : low ? HINT_LOW : HINT_OFF;
     $$('[data-dk-host]').forEach((e) => {
       if (on) e.contentEditable = 'true';
@@ -1037,15 +1039,53 @@
       return;
     }
     const pic = editing && e.target.closest ? movableOf(e.target) : null;
-    if (!pic) {
-      imgBar.hidden = true;
-      pickedImage = null;
-      return;
-    }
+    if (pic) return pickImage(pic);
+    imgBar.hidden = true;
+    pickedImage = null;
+  });
+  function pickImage(pic) {
     pickedImage = pic;
     $('[data-a=swap]', imgBar).hidden = !pic.matches('img');
     $('[data-a=orig]', imgBar).hidden = !canRestore(pic);
     placeBar(imgBar, pic.getBoundingClientRect());
+  }
+
+  // ── 두 번 눌러 고치기 ──
+  // 편집이 꺼져 있을 때 글자를 두 번 누르면 편집을 켜고 누른 자리에 커서를 둔다. 그림은 고르기 막대를 띄운다.
+  // 한 번 눌러 움직이는 것(링크, 접힌 글, 단추, 입력칸)과 자동 설명을 멈추려고 누른 것은 건드리지 않는다
+  function caretAt(x, y, h) {
+    let node = null;
+    let at = 0;
+    if (document.caretPositionFromPoint) {
+      const p = document.caretPositionFromPoint(x, y);
+      if (p) [node, at] = [p.offsetNode, p.offset];
+    } else if (document.caretRangeFromPoint) {
+      const p = document.caretRangeFromPoint(x, y);
+      if (p) [node, at] = [p.startContainer, p.startOffset];
+    }
+    const r = document.createRange();
+    if (node && h.contains(node) && !(node.nodeType === 1 ? node : node.parentElement).closest('[data-dk-deco]')) r.setStart(node, at);
+    else {
+      r.selectNodeContents(h);
+      r.collapse(false);
+    }
+    r.collapse(true);
+    return r;
+  }
+  document.addEventListener('dblclick', (e) => {
+    if (editing || COARSE || modalOpen || !e.target.closest || e.target.closest('a[href],summary,button,label,audio,video,' + FIELD)) return;
+    if (ext.busy && ext.busy()) return;
+    const pic = movableOf(e.target);
+    const deco = e.target.closest('[data-dk-deco]');
+    const h = pic ? null : hostOf(deco ? deco.parentElement : e.target);
+    if (!pic && !h) return;
+    setEditing(true);
+    getSelection().removeAllRanges();
+    if (pic) return pickImage(pic);
+    h.focus({preventScroll: true});
+    const r = caretAt(e.clientX, e.clientY, h);
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
   });
   const imgInput = $('input', imgBar);
   // 받다가 끊긴 그림도 브라우저는 앞부분만 그려 보여 준다. 파일이 끝까지 있는지 형식마다 끝 표시로 본다
@@ -1597,6 +1637,24 @@
     });
   }
 
+  // 편집을 끈 채 열리므로 고칠 수 있는 문서라는 것을 처음 한 번 잠깐 알린다. 누르기를 가로막지 않는다
+  function tellEdit() {
+    if (editing || modalOpen) return;
+    const KEY_TIP = 'dk-tip:' + docId;
+    try {
+      if (localStorage.getItem(KEY_TIP)) return;
+      localStorage.setItem(KEY_TIP, '1');
+    } catch (e) {}
+    const tip = document.createElement('div');
+    tip.className = 'dk-ui dk-tip';
+    tip.setAttribute('role', 'status');
+    document.body.append(tip);
+    const where = editBtn.getClientRects().length ? "'편집'을" : "'더 보기'의 '편집'을"; // 보고서를 휴대폰으로 볼 때
+    tip.textContent = COARSE ? where + ' 누르면 글자를 고칠 수 있습니다' : '글자를 두 번 누르면 고칠 수 있습니다';
+    setTimeout(() => tip.classList.add('dk-gone'), 5000);
+    setTimeout(() => tip.remove(), 5400);
+  }
+
   // ── 시작 ──
   // 만들 때 숨겨진 쪽(자체 슬라이드 CSS)을 드러낸다
   $$('.dk-source-page', doc).forEach((s) => {
@@ -1660,11 +1718,11 @@
     pages.filter((p) => !pageHeight(p)).forEach((p) => watch.observe(innerOf(p)));
   }
   resize();
-  setEditing(true);
+  // 끈 채로 연다. 만들 때 켠 채로 열리게 고른 문서(앞머리 edit: on, --edit on)만 켠다
+  setEditing(book.edit === 'on');
   // ── 휴대폰: 눕히면 꽉 차게, 밀면 넘어가게 ──
   // 눕힌 휴대폰은 화면이 낮아 조작 막대와 안내 줄이 자리를 차지하면 장표가 절반으로 줄어든다. 둘을 숨기고 쪽을 화면에 꽉 채운다.
   // 화면을 누르면 막대가 위에 겹쳐 나왔다가 저절로 숨는다. 편집을 켜면 막대를 붙박아 둔다. 보고서(보기가 있는 문서)는 제 배치를 쓴다
-  const COARSE = matchMedia('(pointer:coarse)').matches;
   let barTimer = 0;
   let wasEditing = false;
   function hideTop() {
@@ -1761,6 +1819,7 @@
     checkOverflow();
     scrollToAnchor(firstHit);
     offerDraft();
+    tellEdit();
     document.documentElement.dataset.dkReady = '1';
   });
   window.dkKit = {

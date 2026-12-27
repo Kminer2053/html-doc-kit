@@ -88,7 +88,7 @@ export function carry(src, old, warn, same = false) {
     doc.decision = {...doc.decision, pick: d.pick, cond: d.cond, date: d.date, who: d.who};
     const known = !doc.decision.options.length || doc.decision.options.includes(d.pick) || !old.report.doc.decision.options.includes(d.pick);
     warn(`파일에 남아 있던 결정 기록을 이어 두었습니다: ${d.pick}${known ? '' : '. 고를 안의 이름이 바뀌었으니 결정 기록도 맞는지 확인하세요'}`);
-    return {...pack(doc, audio), kit: src.kit};
+    return {...pack(doc, audio), kit: src.kit, edit: src.edit};
   }
   return src;
 }

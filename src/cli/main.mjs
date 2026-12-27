@@ -10,7 +10,8 @@ import {VERSION} from './core.mjs';
 
 const USAGE = `html-doc-kit ${VERSION}: HTML 문서에 뷰어와 편집기를 넣습니다
 
-  build <본문.md|본문.html> -o <결과.html> [--type slide|a4|a4-landscape|auto] [--title 제목] [--font system|full]
+  build <본문.md|본문.html> -o <결과.html> [--type slide|a4|a4-landscape|auto] [--title 제목] [--font system|full] [--edit on|off]
+                                       편집은 끈 채로 열립니다. 켠 채로 열리게 하려면 --edit on(완성 파일은 ensure 파일.html --edit on)
   ensure <파일.html> [-o 결과.html]    어떤 HTML이든 완성 파일로 만듭니다(이미 완성이면 그대로). 마크다운은 같은 이름의 .html로 냅니다
   check <파일.html>                    완성 여부 판정. 0 완성, 1 미완성, 2 입력 문제
   extract <파일.html> [-o 본문.html]   완성 파일에서 본문만 꺼냅니다(기본 위치 .doc-kit/)
@@ -30,6 +31,7 @@ const TAKES = {
   '--type': ['type', ['slide', 'a4', 'a4-landscape', 'auto'], '--type a4'],
   '--title': ['title', null, '--title "추진계획"'],
   '--font': ['font', ['system', 'full'], '--font system'],
+  '--edit': ['edit', ['on', 'off'], '--edit on'],
   '--minutes': ['minutes', null, '--minutes 15'],
   '--home': ['home', null, '--home 폴더'],
   '--agents': ['agents', null, '--agents claude,codex'],

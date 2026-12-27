@@ -9,7 +9,7 @@ import {addClass, attr, bodyOf, byId, classes, delAttr, find, findAll, findOuter
 import {fixViewportUnits, scopeCss} from './css.mjs';
 import {BASE_CSS, FONT_LITE_CSS, KIT_CSS, KIT_JS, VERSION} from './assets.gen.mjs';
 import {fontCss} from './font.mjs';
-import {still} from './still.mjs';
+import {isStill, still} from './still.mjs';
 import {isReportSource, nearlyReport, readReport, REPORT_IDS, reportFromMarkdown, reportParts, reportText} from '../report/build.mjs';
 
 export const SIZES = {
@@ -480,7 +480,7 @@ export function pagesFromHtml(source, baseDir, opts, warn) {
     }
   }
   // extract가 마크다운 출신 문서에 남기는 표식. 덧붙인 스타일이 있어도 기본 모양을 지킨다
-  return {pages: out, css, docTitle, ...(metaOf(head, 'doc-style') === 'plain' ? {plain: true} : {}), ...fontChoice(opts.font || metaOf(head, 'doc-font'))};
+  return {pages: out, css, docTitle, ...(metaOf(head, 'doc-style') === 'plain' ? {plain: true} : {}), ...fontChoice(opts.font || metaOf(head, 'doc-font')), ...editChoice(opts.edit || metaOf(head, 'doc-edit'), warn)};
 }
 
 // 마크다운: 앞머리(--- title/type ---), 쪽 구분(--- 줄), 쪽 끝의 "Notes:" 이후는 메모
@@ -488,9 +488,9 @@ export function pagesFromMarkdown(source, baseDir, opts, warn) {
   let text = source.replace(/\r\n?/g, '\n');
   const meta = {};
   const fm = /^---\n([\s\S]*?)\n---\n/.exec(text);
-  if (fm && /^\w[\w-]*:/m.test(fm[1])) {
+  if (fm && /^(?:\w[\w-]*|편집):/m.test(fm[1])) {
     fm[1].split('\n').forEach((l) => {
-      const m = /^(\w[\w-]*):\s*(.*)$/.exec(l);
+      const m = /^([\w가-힣][\w가-힣-]*):\s*(.*)$/.exec(l);
       if (m) meta[m[1]] = m[2].trim();
     });
     text = text.slice(fm[0].length);
@@ -516,7 +516,7 @@ export function pagesFromMarkdown(source, baseDir, opts, warn) {
   trees.forEach((t, i) => (parts[i].html = inner(bodyOf(t))));
   // 마크다운은 기본 모양을 바탕으로 쓴다. 본문에 넣은 <style>은 그 위에 덧붙이는 조정으로 본다
   // 글꼴: 쪽 길이가 자유로운 auto 문서는 싣지 않는다(PC 글꼴로 줄이 바뀌어도 넘치지 않는다). 쪽이 정해진 장표·A4는 한글 전체를 싣는다
-  return {pages: parts, css: cssAll, docTitle: opts.title || meta.title || '', plain: true, ...fontChoice(opts.font || meta.font || (kind === 'auto' ? 'system' : 'full'))};
+  return {pages: parts, css: cssAll, docTitle: opts.title || meta.title || '', plain: true, ...fontChoice(opts.font || meta.font || (kind === 'auto' ? 'system' : 'full')), ...editChoice(opts.edit || meta.edit || meta['편집'], warn)};
 }
 
 // 쪽마다 따로 렌더한 마크다운을 한 문서로 잇는다.
@@ -582,6 +582,15 @@ function joinPages(trees) {
 export function fontChoice(v) {
   const f = String(v || '').trim().toLowerCase();
   return f === 'system' || f === 'full' ? {font: f} : {};
+}
+
+// 편집을 켠 채로 열지(--edit, 앞머리 edit:나 편집:, <meta name="doc-edit">). 고르지 않으면 끈 채로 연다. 켠 것만 파일(dk-book)에 적는다
+export function editChoice(v, warn) {
+  const s = String(v || '').trim().toLowerCase();
+  if (!s) return {};
+  if (/^(on|true|yes|켬|켜기|켜짐|켠\s*채(로)?)$/.test(s)) return {edit: 'on'};
+  if (!/^(off|false|no|끔|끄기|꺼짐|끈\s*채(로)?)$/.test(s) && warn) warn(`편집 값 "${v}"을 알 수 없어 편집을 끈 채로 열리게 했습니다. 켬 또는 끔으로 적으세요`);
+  return {edit: 'off'};
 }
 
 const pageSize = (p) => {
@@ -658,13 +667,24 @@ function restoreAssets(text, file) {
   });
 }
 export function readSourceText(source, baseDir, isMd, opts, warn) {
-  if (isMd && isReportSource(source)) return reportFromMarkdown(source, opts, warn);
+  if (isMd && isReportSource(source)) return reportEdit(reportFromMarkdown(source, opts, warn), opts, warn);
   // 보고서 원고의 앞머리가 어긋나면 일반 문서로 만들지 않고 까닭을 알린다
   const near = isMd && nearlyReport(source);
   if (near) throw new Error(near);
   if (isMd) return {...pagesFromMarkdown(source, baseDir, opts, warn), kit: null};
   if (byId(parse(source), 'dk-document')) return readKit(source, baseDir, opts, warn); // 본문 글자에 든 id= 는 키트가 아니다
   return {...pagesFromHtml(source, baseDir, opts, warn), kit: null};
+}
+
+// 보고서는 앞머리가 자료에 그대로 남으므로 거기에 적어 둔다. 꺼낸 원고에도 보인다
+function reportEdit(src, opts, warn) {
+  const {meta} = src.report.doc;
+  if (opts.edit) {
+    delete meta.edit;
+    delete meta['편집'];
+    if (editChoice(opts.edit).edit === 'on') meta['편집'] = '켬';
+  }
+  return {...src, edit: 'off', ...editChoice(meta['편집'] || meta.edit, warn)};
 }
 
 // 키트 파일에서 내용을 꺼낸다. 코드가 빠졌거나 잘렸거나 쪽을 덧붙인 파일도 받는다
@@ -674,7 +694,7 @@ export function readKit(source, baseDir, opts, warn) {
   const root = htmlOf(tree);
   if (byId(tree, 'dk-report-data') || byId(tree, 'dk-report-code') || find(tree, (n) => isEl(n) && hasAttr(n, 'data-dk-view'))) {
     const r = readReport(tree, warn);
-    if (r) return {...r, kit: {version: root ? attr(root, 'data-doc-kit') : null, id: root ? attr(root, 'data-doc-id') : null, rev: Number(root ? attr(root, 'data-doc-rev') : 0) || 0, base: ''}};
+    if (r) return {...reportEdit(r, opts, warn), kit: {version: root ? attr(root, 'data-doc-kit') : null, id: root ? attr(root, 'data-doc-id') : null, rev: Number(root ? attr(root, 'data-doc-rev') : 0) || 0, base: ''}};
     warn('보고서 자료가 없거나 깨져 설명 화면 없이 보통 문서로 만들었습니다. 원고가 있으면 build로 다시 만드세요');
   }
   const bookEl = byId(tree, 'dk-book');
@@ -696,6 +716,7 @@ export function readKit(source, baseDir, opts, warn) {
     findAll(tree, (c) => attr(c, 'id') === id).forEach(remove);
   });
   findAll(tree, (c) => !!attr(c, 'data-dk-audio')).forEach(remove);
+  findAll(tree, (c) => c.tagName === 'noscript' && isStill(c.childNodes.map((x) => x.value || '').join(''))).forEach(remove); // 키트가 넣은 것은 알리지 않고 뗀다
   if (styleEl) remove(styleEl);
   // head에 직접 넣은 <style>도 문서 스타일이다. 버리지 않고 옮긴다
   if (headOf(tree)) css += '\n' + sanitize(headOf(tree), baseDir, warn);
@@ -748,6 +769,7 @@ export function readKit(source, baseDir, opts, warn) {
     docTitle: book.title || '',
     ...(docEl && hasAttr(docEl, 'data-dk-plain') ? {plain: true} : {}),
     ...fontChoice(opts.font || (headMeta === 'system' ? 'system' : '')),
+    ...editChoice(opts.edit || book.edit),
     kit: {version: root ? attr(root, 'data-doc-kit') : null, id: root ? attr(root, 'data-doc-id') : null, rev: Number(root ? attr(root, 'data-doc-rev') : 0) || 0, base, extraBook: book.minutes ? {minutes: book.minutes} : undefined},
   };
 }
@@ -763,7 +785,7 @@ export function render(src, opts = {}) {
     docId: src.kit?.id || newId(),
     rev: (src.kit?.rev || 0) + 1,
     base: '',
-    extraBook: {...(src.kit?.extraBook || {}), ...(opts.minutes ? {minutes: opts.minutes} : {})},
+    extraBook: {...(src.kit?.extraBook || {}), ...(opts.minutes ? {minutes: opts.minutes} : {}), ...(src.edit === 'on' ? {edit: 'on'} : {})},
     plain: opts.dropCss ? true : src.plain,
     font: src.font,
     report: src.report,
@@ -787,7 +809,7 @@ export function extractBody(source, warn, baseDir = '.') {
     const notes = p.notes ? `\n<aside data-notes-block="">${esc(p.notes)}</aside>` : '';
     return `<section ${a.join(' ')}>\n${p.html}${notes}\n</section>`;
   });
-  const plainMeta = (src.plain ? '\n<meta name="doc-style" content="plain">' : '') + (src.font === 'system' ? '\n<meta name="doc-font" content="system">' : '');
+  const plainMeta = (src.plain ? '\n<meta name="doc-style" content="plain">' : '') + (src.font === 'system' ? '\n<meta name="doc-font" content="system">' : '') + (src.edit === 'on' ? '\n<meta name="doc-edit" content="on">' : '');
   const text = `<!-- html-doc-kit 본문 파일. 고친 뒤 apply로 되돌립니다. dk-asset:번호는 그림 자리이니 그대로 두세요 -->\n<title>${esc(src.docTitle)}</title>${plainMeta}\n<style>${src.css}</style>\n${bits.join('\n')}\n`;
   const assets = [];
   const seen = new Map();

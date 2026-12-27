@@ -235,6 +235,8 @@ export async function ensure(file, opts = {}) {
   const fill = !report.errors.length && (report.missing || []).length > 0;
   if (fill) notices.push(`글꼴에 없던 글자 ${report.missing.length}자를 채웠습니다: ${report.missing.slice(0, 10).join('')}${report.missing.length > 10 ? '…' : ''}`);
   if (fill) opts = {...opts, force: true};
+  // 이미 완성된 파일도 --edit으로 여는 상태를 바꿀 수 있다
+  if (!report.errors.length && opts.edit && opts.edit !== (readSourceText(source, dirOf(file), false, {}, () => {}).edit || 'off')) opts = {...opts, force: true};
   let c6 = null;
   if (!report.errors.length && !opts.force && !opts.noBrowser) c6 = await browserCheck(file);
   if (!report.errors.length && !opts.force && (opts.noBrowser || c6.status !== 'fail' || c6.blame === 'env')) {
@@ -313,6 +315,7 @@ export async function apply(bodyFile, file, opts = {}) {
     if (!src.docTitle) src.docTitle = old.docTitle;
     // 본문 파일에 글꼴 표식이 없으면 원래 파일의 형태(가벼운 형태 등)를 잇는다
     if (!src.font && old.font) src.font = old.font;
+    if (!src.edit && old.edit) src.edit = old.edit;
     // 문서 제목이 첫 쪽 제목에서 온 경우에는 첫 쪽 제목을 고치면 함께 바뀐다
     const before = old.pages[0] ? pageTitleOf(old.pages[0]) : '';
     const after = src.pages[0] ? pageTitleOf(src.pages[0]) : '';

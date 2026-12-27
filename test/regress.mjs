@@ -66,7 +66,7 @@ fs.writeFileSync(BIG_PNG, noisePng(900)); // 약 2.4MB, 문자열로는 3MB 이�
 const BAD_PNG = path.join(out, 'bad.png');
 fs.writeFileSync(BAD_PNG, '이것은 그림이 아닙니다');
 
-const b = await open(1600, 1000);
+const b = await open(1600, 1000, {edit: true});
 const autoDialog = setInterval(async () => {
   const hit = b.events.findLast((e) => e.method === 'Page.javascriptDialogOpening' && !e.done);
   if (hit) {
@@ -97,6 +97,7 @@ const reload = async () => {
   for (let i = 0; i < 200 && !b.events.slice(n).some((e) => e.method === 'Page.loadEventFired'); i++) await sleep(50);
   await sleep(500);
   await ready();
+  await b.ev('dkKit.setEditing(true);1'); // 문서는 편집을 끈 채 열린다
 };
 const drop = async () => {
   await b.ev(`document.querySelector('.dk-banner [data-a=drop]')?.click();1`);

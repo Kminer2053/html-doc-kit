@@ -52,7 +52,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   let S = 1;
   let stack = false; // 좁은 화면: 설명 화면이 위, 보고서가 아래
   let small = false; // 손에 든 화면(휴대폰·태블릿)이나 크게 확대한 화면: 쪽을 이어서 읽는다
-  let editing = false;
+  let editing = body.classList.contains('dk-editing'); // 켠 채로 열리게 고른 보고서
   const UA = navigator.userAgent;
   const HERE = /iPhone|iPod|Android.*Mobile/.test(UA) ? '휴대폰' : /iPad|Android/.test(UA) || (/Mac/.test(UA) && navigator.maxTouchPoints > 1) ? '태블릿' : 'PC';
   const view = () => kit.state().view;
@@ -805,7 +805,12 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     })[b.dataset.a]?.();
   });
   // 보고서를 누르거나 스크롤하면 그 자리에서 멈춘다
-  vp.addEventListener('pointerdown', (e) => P.on && !e.target.closest('.r-bd') && pause());
+  let hushed = -1e9; // 자동 설명을 눌러서 멈춘 때
+  vp.addEventListener('pointerdown', (e) => {
+    if (!P.on || e.target.closest('.r-bd')) return;
+    if (P.mode === 'auto') hushed = performance.now();
+    pause();
+  });
   ['wheel', 'touchmove'].forEach((k) => vp.addEventListener(k, () => P.on && pause(), {passive: true}));
   document.addEventListener('visibilitychange', () => document.hidden && pause());
   // 키보드: 설명 화면이 열려 있으면 화살표와 스페이스는 설명을 넘기고 멈추는 데 쓴다
@@ -1370,6 +1375,13 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     if (act === 'see') showOff();
     return act === 'go';
   };
+  // 두 번 눌러 고치기. 본문은 kit.js가 맡고, 자막은 여기서 켠다. 자동 설명을 멈추려고 두 번 누른 것은 멈추기만 한다
+  kit.ext.busy = () => performance.now() - hushed < 700;
+  side.addEventListener('dblclick', (e) => {
+    if (editing || P.on || capT === capV || !capT.contains(e.target) || matchMedia('(pointer:coarse)').matches) return;
+    kit.setEditing(true);
+    setTimeout(() => capT.focus()); // 편집이 켜진 것을 아래 감시가 알아챈 뒤
+  });
   new MutationObserver(() => {
     const on = body.classList.contains('dk-editing');
     if (on === editing) return;
@@ -1572,7 +1584,6 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
   window.addEventListener('beforeprint', () => pause());
 
   // ── 시작 ──
-  kit.setEditing(false);
   decName();
   voiceName();
   pull();
