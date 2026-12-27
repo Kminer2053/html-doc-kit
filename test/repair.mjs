@@ -948,7 +948,7 @@ ok('묻기: 이미 물은 파일은 다시 묻지 않음', !stc.stdout.includes(
   ok('묻기: 만든 파일과 쓰는 법을 먼저 적고 끝에 묻게 함', /만든 파일과 쓰는 법을 먼저/.test(game.out) && !/이번 응답을 끝내세요/.test(game.out), game.out);
   const {spareIn} = await import('../src/cli/hook.mjs');
   const away = path.parse(os.homedir()).root === path.parse(os.tmpdir()).root ? os.homedir() : path.parse(os.homedir()).root;
-  const tmpFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'doc-kit-spare-')), 't.html');
+  const tmpFile = path.join(tmpDir('doc-kit-spare-'), 't.html');
   ok('시험 사본: 작업 폴더 밖 임시 폴더의 파일만 사본으로 봄', spareIn(away)(tmpFile) && !spareIn(path.dirname(tmpFile))(tmpFile) && !spareIn(away)(path.join(away, 'a.html')), [away, tmpFile].join(' '));
 
   // 1.8.1: 고정 크기 쪽(A4)에서 내용이 넘치면 끝날 때 한 번 모델에게 돌려보내 쪽을 나누게 한다

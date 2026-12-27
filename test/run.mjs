@@ -1,5 +1,6 @@
 // npm test: 번들을 만들고 모든 시험을 차례로 돌린다. 합쳐서 수십 분 걸린다
 import {spawnSync} from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -40,6 +41,15 @@ else if (!py) {
 } else {
   const pix = spawnSync(py, ['test/pixdiff.py', 'test/out/golden'], {stdio: 'inherit', cwd});
   if (pix.status) failed++;
+}
+// 모두 통과하면 그림과 사본(수백 MB)을 지운다. editor와 regress를 따로 돌릴 때 쓰는 golden/kit.html만 남긴다. 실패했으면 까닭을 볼 수 있게 둔다
+if (!failed && !process.env.DOC_KIT_KEEP_TMP) {
+  const out = path.join(here, 'out');
+  const wipe = (dir, spare) => {
+    for (const n of fs.existsSync(dir) ? fs.readdirSync(dir) : []) if (n !== spare) fs.rmSync(path.join(dir, n), {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
+  };
+  wipe(out, 'golden');
+  wipe(path.join(out, 'golden'), 'kit.html');
 }
 console.log(failed ? `\n실패한 시험 ${failed}개` : `\n모든 시험 통과${goldenSkipped ? '(원본 장표가 없어 golden, editor, regress, 픽셀 비교는 건너뜀)' : ''}`);
 process.exit(failed ? 1 : 0);

@@ -1,10 +1,9 @@
 // 시험용: Chrome 헤드리스를 띄워 CDP로 조작한다
-import {spawn} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {findChrome, guardChrome, killChrome} from '../../src/cli/browser.mjs';
+import {findChrome, guardChrome, killChrome, launchChrome} from '../../src/cli/browser.mjs';
 
 // DOC_KIT_CHROME을 먼저 보고, 없으면 운영체제별 기본 위치에서 찾는다
 const CHROME = findChrome() || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -17,8 +16,7 @@ export const FRAME_EXPR = 'new Promise(r=>{let n=0;const one=(k)=>{let done=fals
 export async function open(width = 1920, height = 1166) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-kit-cdp-'));
   // 가짜 녹음의 신호음이 스피커로 나가지 않게 소리를 끈다. 재생과 멈춤은 그대로 시험된다
-  const args = ['--headless=new', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', '--hide-scrollbars', '--mute-audio', ...BG_FLAGS, '--remote-debugging-port=0', 'about:blank'];
-  const proc = spawn(CHROME, args, {stdio: 'ignore'});
+  const proc = launchChrome(CHROME, profile, ['--mute-audio', ...BG_FLAGS]);
   const release = guardChrome(proc, profile); // 시험이 오류로 끝나거나 닫지 않아도 남지 않는다
   let port = null;
   for (let i = 0; i < 200 && !port; i++) {
@@ -137,6 +135,6 @@ export async function open(width = 1920, height = 1166) {
       await sleep(every);
     }
   };
-  return {send, ev, evText, nav, shot, key, type, click, close, events, settle, until, args};
+  return {send, ev, evText, nav, shot, key, type, click, close, events, settle, until, args: proc.spawnargs};
 }
 export const CAPTURE_CSS = `.controls,.app-footer,.speaker{display:none!important}html,body{margin:0;background:#fff;overflow:hidden}#workspace{display:block!important;height:auto!important;padding:0!important}#viewport{display:block!important;overflow:visible!important}#canvas{zoom:1!important}.slide{box-shadow:none!important}`;

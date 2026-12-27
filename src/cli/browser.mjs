@@ -35,8 +35,18 @@ export function findChrome() {
 }
 
 // 띄워 둔 Chrome과 임시 프로필. 오류로 끝나거나 도중에 멈춰도 남기지 않는다.
-// SIGKILL로 멈추면 막을 수 없고, 그때 남은 프로필은 sweepProfiles가 치운다
+// 강제로 끝나면(SIGKILL, Windows의 종료, 에이전트의 시간 초과) 여기까지 오지 못한다. 그때 Chrome은 launchChrome의 관이 끝내고, 프로필은 sweepProfiles가 치운다
 const live = new Map();
+// 화면 없는 Chrome을 띄운다. 쓰지 않는 관(3, 4번)을 함께 이어 둔다. 이쪽이 어떻게 끝나든 관이 끊기면 Chrome이 스스로 끝난다
+export function launchChrome(chrome, profile, more = []) {
+  const proc = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', '--hide-scrollbars', ...more, '--remote-debugging-port=0', '--remote-debugging-pipe', 'about:blank'], {stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe']});
+  proc.unref(); // Chrome이 끝나지 않아도 명령은 끝난다
+  for (const s of (proc.stdio || []).slice(3)) {
+    s?.on('error', () => {});
+    s?.unref?.();
+  }
+  return proc;
+}
 export function killChrome(proc) {
   // Windows에서는 kill이 본 프로세스만 끝낸다. 자식까지 함께 끝낸다
   if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], {stdio: 'ignore', windowsHide: true});
@@ -111,8 +121,7 @@ async function openChrome(chrome) {
   sweepProfiles();
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-kit-'));
   // 배율 100%이고 글꼴 다듬기를 끈 Windows의 크롬은 글자 폭을 픽셀로 반올림해 줄이 일찍 바뀐다. 인쇄에는 없는 일이므로 두 배 화면으로 재어, 멀쩡한 쪽을 넘쳤다고 하지 않는다
-  const proc = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', '--window-size=1440,900', '--force-device-scale-factor=2', 'about:blank'], {stdio: 'ignore'});
-  proc.unref(); // Chrome이 끝나지 않아도 명령은 끝난다
+  const proc = launchChrome(chrome, profile, ['--window-size=1440,900', '--force-device-scale-factor=2']);
   const release = guardChrome(proc, profile);
   let failed = null;
   proc.on('error', (e) => {
