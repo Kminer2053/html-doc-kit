@@ -18839,10 +18839,12 @@ function draftBehind(file) {
     const drafts = names.filter(isMd).map((n) => path7.join(dir, n)).filter((f) => isDraft(f) && !inputOf(f));
     if (!drafts.length) return null;
     const pages = names.filter((n) => isHtml(n) && path7.join(dir, n) !== file).map((n) => readHtml(path7.join(dir, n))).filter((t) => t.includes(`id="${REPORT_IDS[0]}"`)).map(flat2);
-    const text2 = flat2(readHtml(file));
+    const source2 = readHtml(file);
+    const text2 = flat2(source2);
+    const named = (n) => [n, encodeURI(n), encodeURIComponent(n)].some((x3) => source2.includes(x3));
     return drafts.find((f) => {
       const title = flat2((/^#[ \t]+(.+)$/m.exec(fs8.readFileSync(f, "utf-8"))?.[1] || "").replace(/\{[^}]*\}|\*\*/g, ""));
-      return title.length > 5 && text2.includes(title) && !pages.some((t) => t.includes(title));
+      return (title.length > 5 && text2.includes(title) || named(path7.basename(f))) && !(title && pages.some((t) => t.includes(title)));
     }) || null;
   } catch {
     return null;
@@ -19138,11 +19140,12 @@ async function runStop(state, cwd, opts = {}) {
     try {
       let r = await handleFile(f, cwd, state.intent, { make: opts.make });
       if (r.kind === "ask" && ((state.asked || []).includes(r.file) || spare(r.file))) r = { file: f, kind: "skip", note: null };
+      const draft = (r.kind === "wrapped" || r.kind === "ask") && draftBehind(r.file);
+      if (draft && r.kind === "ask") r = { file: f, kind: "skip", note: null };
       results.push(r);
-      const draft = r.kind === "wrapped" && draftBehind(r.file);
       const report2 = draft && opts.make ? await makeReport(draft, r.file) : null;
       if (report2) results.push(report2);
-      else if (draft) results.push({ file: draft, kind: "skip", note: `${r.file}\uC740 \uBCF4\uD1B5 \uBB38\uC11C\uC785\uB2C8\uB2E4. \uC81C\uBAA9\uC774 \uAC19\uC740 \uC758\uC0AC\uACB0\uC815 \uBCF4\uACE0\uC11C \uC6D0\uACE0 ${draft}\uAC00 \uC544\uC9C1 \uBCF4\uACE0\uC11C\uB85C \uB9CC\uB4E4\uC5B4\uC9C0\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uB9CC\uB4E4\uB824\uBA74 node "${selfCli()}" build "${draft}" -o "${reportName(draft, r.file)}"` });
+      else if (draft) results.push({ file: draft, kind: "skip", note: `${r.file}\uC740 \uC758\uC0AC\uACB0\uC815 \uBCF4\uACE0\uC11C\uAC00 \uC544\uB2D9\uB2C8\uB2E4. \uC606\uC5D0 \uC788\uB294 \uBCF4\uACE0\uC11C \uC6D0\uACE0 ${draft}\uAC00 \uC544\uC9C1 \uBCF4\uACE0\uC11C\uB85C \uB9CC\uB4E4\uC5B4\uC9C0\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uB9CC\uB4E4\uB824\uBA74 node "${selfCli()}" build "${draft}" -o "${reportName(draft, r.file)}"` });
       for (const p of [f, r.file, report2?.file]) {
         const st2 = statOf(p);
         if (st2) handled[p] = st2.mtimeMs;

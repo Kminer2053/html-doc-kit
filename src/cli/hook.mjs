@@ -1544,7 +1544,8 @@ const reportName = (file, hand) => {
   const stem = path.join(path.dirname(file), path.basename(file, path.extname(file)).replace(/[_ .-]*원고$/, '') || '보고서');
   return `${stem}.html` === hand ? `${stem}_의사결정보고서.html` : `${stem}.html`;
 };
-// 셸 명령이 막힌 에이전트가 보고서 원고를 두고 HTML을 손으로 줄여 쓰는 일이 있다. 같은 폴더에서 제목이 같고 아직 보고서로 만들지 않은 원고를 찾는다
+// 셸 명령이 막힌 에이전트가 보고서 원고를 두고 HTML을 손으로 줄여 쓰거나, 제목만 쓰고 원고를 iframe으로 부르는 일이 있다.
+// 같은 폴더에서 제목이 같거나 그 HTML이 이름을 부르는, 아직 보고서로 만들지 않은 원고를 찾는다
 const flat = (t) => t.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, '');
 function draftBehind(file) {
   try {
@@ -1553,10 +1554,12 @@ function draftBehind(file) {
     const drafts = names.filter(isMd).map((n) => path.join(dir, n)).filter((f) => isDraft(f) && !inputOf(f));
     if (!drafts.length) return null;
     const pages = names.filter((n) => isHtml(n) && path.join(dir, n) !== file).map((n) => readHtml(path.join(dir, n))).filter((t) => t.includes(`id="${REPORT_IDS[0]}"`)).map(flat);
-    const text = flat(readHtml(file));
+    const source = readHtml(file);
+    const text = flat(source);
+    const named = (n) => [n, encodeURI(n), encodeURIComponent(n)].some((x) => source.includes(x));
     return drafts.find((f) => {
       const title = flat((/^#[ \t]+(.+)$/m.exec(fs.readFileSync(f, 'utf-8'))?.[1] || '').replace(/\{[^}]*\}|\*\*/g, ''));
-      return title.length > 5 && text.includes(title) && !pages.some((t) => t.includes(title));
+      return ((title.length > 5 && text.includes(title)) || named(path.basename(f))) && !(title && pages.some((t) => t.includes(title)));
     }) || null;
   } catch {
     return null;
@@ -1902,11 +1905,12 @@ export async function runStop(state, cwd, opts = {}) {
       let r = await handleFile(f, cwd, state.intent, {make: opts.make});
       // 이 세션에서 이미 물은 파일은 다시 묻지 않는다(사용자가 원하지 않았을 수 있다)
       if (r.kind === 'ask' && ((state.asked || []).includes(r.file) || spare(r.file))) r = {file: f, kind: 'skip', note: null};
+      const draft = (r.kind === 'wrapped' || r.kind === 'ask') && draftBehind(r.file);
+      if (draft && r.kind === 'ask') r = {file: f, kind: 'skip', note: null}; // 원고를 담지 못한 껍데기라 뷰어를 넣을지 묻지 않고 보고서 이야기만 한다
       results.push(r);
-      const draft = r.kind === 'wrapped' && draftBehind(r.file);
       const report = draft && opts.make ? await makeReport(draft, r.file) : null;
       if (report) results.push(report);
-      else if (draft) results.push({file: draft, kind: 'skip', note: `${r.file}은 보통 문서입니다. 제목이 같은 의사결정 보고서 원고 ${draft}가 아직 보고서로 만들어지지 않았습니다. 만들려면 node "${selfCli()}" build "${draft}" -o "${reportName(draft, r.file)}"`});
+      else if (draft) results.push({file: draft, kind: 'skip', note: `${r.file}은 의사결정 보고서가 아닙니다. 옆에 있는 보고서 원고 ${draft}가 아직 보고서로 만들어지지 않았습니다. 만들려면 node "${selfCli()}" build "${draft}" -o "${reportName(draft, r.file)}"`});
       for (const p of [f, r.file, report?.file]) {
         const st = statOf(p);
         if (st) handled[p] = st.mtimeMs;

@@ -837,6 +837,16 @@ ok('훅: Cursor', run('check', cu).status === 0 && !cs2.stdout.includes('followu
   turn('g3', mine, 'end');
   const full = path.join(given, '받은_의사결정보고서.html');
   ok('Cursor print: 준 원고를 두고 손으로 쓴 HTML만 남기면 끝날 때 원고로 보고서를 만듦', fs.existsSync(full) && fs.readFileSync(full, 'utf-8').includes('id="dk-report-data"') && run('check', full).status === 0 && fs.readFileSync(mine, 'utf-8').includes('줄인 글') && fs.readFileSync(gdraft, 'utf-8') === DRAFT, fs.readdirSync(given).join());
+  // 제목만 쓰고 원고를 iframe으로 부른 껍데기. 뷰어를 넣을지 묻지 않고, 원고로 보고서를 만들거나 만드는 명령을 알린다
+  const shell = (dir) => {
+    fs.mkdirSync(path.join(given, dir));
+    fs.writeFileSync(path.join(given, dir, '받은_원고.md'), DRAFT);
+    return hand(`${dir}/결재.html`, `<h1>결재 문서</h1><iframe src="${encodeURI('받은_원고.md')}"></iframe>`);
+  };
+  const asked = turn('g5', shell('창'), 'stop');
+  ok('Cursor IDE: 원고를 iframe으로만 부른 HTML이면 뷰어를 묻지 않고 만드는 명령을 알림', asked.includes('받은_원고.md') && asked.includes('build') && !asked.includes('한 문장으로 묻고'), asked);
+  turn('g6', shell('끝'), 'end');
+  ok('Cursor print: 원고를 iframe으로만 부른 HTML만 남기면 끝날 때 원고로 보고서를 만듦', fs.existsSync(path.join(given, '끝/받은.html')) && run('check', path.join(given, '끝/받은.html')).status === 0 && !fs.readFileSync(path.join(given, '끝/결재.html'), 'utf-8').includes('data-doc-kit='), fs.readdirSync(path.join(given, '끝')).join());
   const again = turn('g4', hand('소개.html', `<h1>${TITLE}</h1><p>한 문단 소개</p>`), 'stop');
   ok('보고서가 이미 있으면 같은 제목의 다른 문서를 만들어도 조용함', !again.includes('원고'), again);
   // 없는 설명을 부르는 배지처럼 그것만 빼면 되는 잘못은 빼고 만들고, 무엇을 뺐는지 남긴다
