@@ -148,6 +148,7 @@ check('보고서에서도 알림 글자가 흰색', (await b.ev(`getComputedStyl
 await twice(...(await spot('.dk-page.dk-active .r-o [data-dk-text]', 0.3)));
 s = await st();
 check('보고서 글을 두 번 눌러 고침', s.on && (await b.ev(`!!document.activeElement.closest('.r-o,[data-dk-host]')&&getSelection().isCollapsed`)), s);
+check('편집을 켜면 알림이 바로 사라짐', !s.tip, s.tip);
 await b.type('★');
 check('보고서에 친 글이 들어감', (await b.ev(`document.querySelector('.dk-page.dk-active .r-o').textContent.includes('★')`)) && (await st()).dirty);
 await go('report.html');
@@ -182,13 +183,20 @@ await go('off.html');
 s = await st();
 check('휴대폰에서는 단추를 알림', !s.on && s.tip === "'편집'을 누르면 글자를 고칠 수 있습니다" && /'편집'을 누르면/.test(s.foot), s);
 check('알림이 화면 안에 들어옴', await b.ev(`(()=>{const r=document.querySelector('.dk-tip').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.height<60})()`));
+// 윈도와 안드로이드의 글꼴은 맥보다 넓다(같은 글이 325px와 382px). 폭 360에서 두 할 여유를 두고 잰다
+const foot = JSON.parse(await b.ev(`(()=>{const f=document.querySelector('.dk-foot');const r=document.createRange();r.selectNodeContents(f);return JSON.stringify([r.getBoundingClientRect().width*1.2,360-32])})()`));
+check('좁은 휴대폰에서도 맨 아래 안내 글이 잘리지 않음', foot[0] > 0 && foot[0] <= foot[1], foot);
 check("휴대폰 막대의 처음 화면에 '편집'과 '저장'이 보임", await b.ev(`['dk-edit','dk-save'].every((i)=>{const r=document.getElementById(i).getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})`));
 await b.ev(`document.querySelector('.dk-page.dk-active p').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));1`);
 check('휴대폰에서는 두 번 눌러도 편집이 켜지지 않음', !(await st()).on);
 await b.ev(`document.querySelector('#dk-edit').click();1`);
 check('휴대폰에서 단추로 켬', (await st()).on);
+await b.send('Emulation.setDeviceMetricsOverride', {width: 360, height: 700, deviceScaleFactor: 2, mobile: true});
 await go('report.html');
 check("휴대폰 보고서는 '더 보기'의 단추를 알림", /'더 보기'의 '편집'을/.test((await st()).tip), await st());
+const lines = JSON.parse(await b.ev(`(()=>{const t=document.querySelector('.dk-tip').firstChild;const top=(a,z)=>{const r=document.createRange();r.setStart(t,a);r.setEnd(t,z);return [...new Set([...r.getClientRects()].map((c)=>Math.round(c.top)))]};return JSON.stringify([top(0,t.data.length).length,[...t.data.matchAll(/[^ ]+/g)].filter((m)=>top(m.index,m.index+m[0].length).length>1).map((m)=>m[0])])})()`));
+check('두 줄이 되어도 알림이 낱말 가운데서 끊기지 않음', lines[0] === 2 && !lines[1].length, lines);
 await b.close();
+
 console.log(bad ? `\n실패 ${bad}개` : '\n모두 통과');
 process.exitCode = bad ? 1 : 0;

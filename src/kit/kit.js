@@ -33,7 +33,7 @@
   const HINT_LOW = '화면을 누르면 단추가 나옵니다 · 옆으로 밀면 쪽이 넘어갑니다';
   // 손가락으로 쓰는 기기. 두 번 누르기는 화면 확대와 겹쳐 쓰지 않는다
   const COARSE = matchMedia('(pointer:coarse)').matches;
-  const HINT_OFF = COARSE ? "'편집'을 누르면 글자를 고칠 수 있습니다 · 휴대폰을 눕히면 더 크게 보입니다" : '글자를 두 번 누르면 고칠 수 있습니다 · ← → 이동 · Space 다음 · ' + KEY + 'F 찾기 · R 연속 읽기 · N 메모 · F 전체화면 · E 편집 켜기';
+  const HINT_OFF = COARSE ? "'편집'을 누르면 글자를 고칩니다 · 눕히면 더 크게 보입니다" : '글자를 두 번 누르면 고칠 수 있습니다 · ← → 이동 · Space 다음 · ' + KEY + 'F 찾기 · R 연속 읽기 · N 메모 · F 전체화면 · E 편집 켜기';
 
   const book = JSON.parse($('#dk-book').textContent || '{}');
   book.pages = book.pages || [];
@@ -559,6 +559,7 @@
       if (on) e.contentEditable = 'true';
       else e.removeAttribute('contenteditable');
     });
+    if (on && $('.dk-tip')) $('.dk-tip').remove(); // 이미 고치고 있으면 고치는 법을 알릴 까닭이 없다
     if (!on) {
       if (document.activeElement && hostOf(document.activeElement)) document.activeElement.blur();
       hideBars();
@@ -1769,6 +1770,14 @@
       const zoomed = window.visualViewport && visualViewport.scale > 1.05;
       from = e.touches.length > 1 || editing || reading || modalOpen || zoomed || t.clientX < 24 || t.clientX > innerWidth - 24 || e.target.closest('input,select,textarea,audio,video') || slides(e.target) ? null : {x: t.clientX, y: t.clientY, at: Date.now()};
     }, {passive: true});
+    // 쪽을 넘기는 손짓은 브라우저에 넘기지 않는다. 넘기면 앞 기록이 있을 때 이전 쪽 대신 문서를 떠난다
+    viewport.addEventListener('touchmove', (e) => {
+      if (!from || !e.cancelable) return;
+      const t = e.touches[0];
+      if (!from.mine && (Math.abs(t.clientX - from.x) <= Math.abs(t.clientY - from.y) || !getSelection().isCollapsed)) return;
+      from.mine = true;
+      e.preventDefault();
+    }, {passive: false});
     viewport.addEventListener('touchend', (e) => {
       if (!from) return;
       const dx = e.changedTouches[0].clientX - from.x;

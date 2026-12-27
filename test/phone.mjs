@@ -125,16 +125,26 @@ const make = async (W, H, touch) => {
   await sleep(3700);
   s = await b.st();
   check('막대가 저절로 숨음', !s.bar && !s.foot, s);
+  // 넘기는 손짓을 브라우저도 받으면 앞 기록이 있을 때 문서를 떠난다(윈도와 안드로이드의 크롬·엣지). 맥 크롬에는 그 동작이 없어 키트가 맡았는지를 본다
+  await b.ev(`window.kept=[];addEventListener('touchmove',(e)=>kept.push(e.defaultPrevented),{passive:true});1`);
+  const kept = async () => JSON.parse(await b.ev(`(()=>{const k=JSON.stringify(kept);kept=[];return k})()`));
   await b.touch(500, 160, 250, 165);
   check('왼쪽으로 밀면 다음 쪽', (await b.st()).index === 1);
+  let k = await kept();
+  check('왼쪽으로 미는 손짓은 키트가 맡음', k.length > 0 && k.every(Boolean), k);
   await b.touch(250, 160, 500, 165);
   check('오른쪽으로 밀면 이전 쪽', (await b.st()).index === 0);
+  k = await kept();
+  check('오른쪽으로 미는 손짓은 키트가 맡아 브라우저가 뒤로 가지 않음', k.length > 0 && k.every(Boolean), k);
   await b.touch(400, 100, 420, 250);
+  k = await kept();
+  check('위아래로 미는 손짓은 브라우저에 맡김', !k.some(Boolean), k);
   await b.touch(735, 160, 500, 160);
   check('위아래로 밀거나 화면 끝에서 밀면 넘기지 않음', (await b.st()).index === 0);
   await b.ev('dkKit.go(1)');
   await b.touch(5, 160, 250, 160);
-  check('화면 왼쪽 끝에서 미는 것은 브라우저의 뒤로 가기로 둠', (await b.st()).index === 1);
+  k = await kept();
+  check('화면 왼쪽 끝에서 미는 것은 브라우저의 뒤로 가기로 둠', (await b.st()).index === 1 && !k.some(Boolean), k);
   await b.ev('dkKit.go(0)');
   if ((await b.st()).bar) await b.touch(370, 160);
   await b.touch(370, 160);
