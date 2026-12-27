@@ -857,6 +857,9 @@ ok('훅: Cursor', run('check', cu).status === 0 && !cs2.stdout.includes('followu
   const said = turn('g7', listed('폴더안내.html', '<h1>폴더 안내</h1><ul><li>받은_원고.md: 아직 고치는 중</li><li><a href="받은_원고.md">' + TITLE + '</a></li></ul>'), 'stop');
   turn('g8', listed('폴더안내2.html', `<h1>폴더 안내</h1><p>받은_원고.md는 「${TITLE}」의 결재용 원고입니다.</p>`), 'end');
   ok('원고의 이름이나 제목을 본문과 링크에만 적은 문서에는 원고 이야기도, 시키지 않은 보고서도 없음', !said.includes('보고서 원고') && !fs.existsSync(path.join(list, '받은.html')), said + fs.readdirSync(list).join());
+  const agenda = turn('g10', listed('회의록.html', `<h1>주간 회의록</h1><h2>1. ${TITLE}</h2><p>다음 주에 다시 논의한다.</p>`), 'stop');
+  turn('g11', listed('회의록2.html', `<h1>주간 회의록</h1><h2>1. ${TITLE}</h2><p>다음 주에 다시 논의한다.</p>`), 'end');
+  ok('안건 제목이 원고 제목과 같은 회의록에는 원고 이야기도, 시키지 않은 보고서도 없음', !agenda.includes('보고서 원고') && !fs.existsSync(path.join(list, '받은.html')), agenda + fs.readdirSync(list).join());
   turn('g9', listed('불러오기.html', `<h1>결재 문서</h1><div id="a"></div><script>const f='${encodeURI('받은_원고.md')}';fetch(f).then((r)=>r.text()).then((t)=>{a.textContent=t})</script>`), 'end');
   ok('원고를 스크립트로 불러오는 HTML만 남기면 끝날 때 원고로 보고서를 만듦', fs.existsSync(path.join(list, '받은.html')), fs.readdirSync(list).join());
   const again = turn('g4', hand('소개.html', `<h1>${TITLE}</h1><p>한 문단 소개</p>`), 'stop');
