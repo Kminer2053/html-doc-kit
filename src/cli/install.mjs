@@ -244,7 +244,7 @@ const hasGravity = (home) => ['config', 'antigravity', 'antigravity-cli', 'antig
 // sessionStart·afterFileEdit·afterShellExecution·sessionEnd는 온다. 그래서 세션 시작·끝에도 같은 처리를 건다
 const CURSOR_HOOKS = [['beforeSubmitPrompt', 'prompt'], ['afterFileEdit', 'post'], ['afterShellExecution', 'post'], ['stop', 'stop'], ['sessionStart', 'start'], ['sessionEnd', 'end']];
 // Cursor 지침에만 덧붙인다. Cursor CLI는 승인 목록 밖의 셸 명령을 거절해 build를 못 하는 일이 있다
-const CURSOR_EXTRA = `- HTML 코드를 대화창에 출력하지 말고 작업 폴더의 파일로 쓴다. 문서 요청인데 셸 명령이 거절돼 build를 못 하면 묻지 말고 완성 HTML 파일을 직접 쓴다. 작업이 끝날 때 훅이 뷰어·편집기를 넣는다. 의사결정 보고서만은 HTML을 쓰지 말고 원고(.md)를 작업 폴더에 둔다. 끝날 때 훅이 같은 이름의 .html로 만든다고 사용자에게 알린다.`;
+const CURSOR_EXTRA = `- HTML 코드를 대화창에 출력하지 말고 작업 폴더의 파일로 쓴다. 문서 요청인데 셸 명령이 거절돼 build를 못 하면 묻지 말고 완성 HTML 파일을 직접 쓴다. 작업이 끝날 때 훅이 뷰어·편집기를 넣는다. 의사결정 보고서만은 HTML을 쓰지 말고 원고(.md)를 작업 폴더에 둔다. 받은 원고가 이미 있으면 줄이거나 옮겨 쓰지 말고 그 파일 맨 끝에 빈 줄 하나만 더해 저장한다. 끝날 때 훅이 같은 이름의 .html로 만든다고 사용자에게 알린다.`;
 const hookFile = (p, a) => ({claude: p.claudeSettings, codex: p.codexHooks, cursor: p.cursorHooks, antigravity: p.gravityHooks})[a];
 const instructionFile = (p, a) => ({claude: p.claudeMd, codex: p.codexMd, cursor: p.cursorRule, antigravity: p.gravityMd})[a];
 const skillDir = (p, a) => ({claude: p.claudeSkill, antigravity: p.gravitySkill})[a] || p.agentsSkill;

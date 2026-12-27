@@ -811,6 +811,34 @@ ok('훅: Cursor', run('check', cu).status === 0 && !cs2.stdout.includes('followu
   hook('cursor', 'post', {...rid, hook_event_name: 'afterFileEdit', file_path: draft, edits: []});
   hook('cursor', 'end', {...rid, hook_event_name: 'sessionEnd', reason: 'completed'});
   ok('Cursor print: 남은 보고서 원고를 끝날 때 만듦', fs.existsSync(path.join(proj, '검토.html')) && run('check', path.join(proj, '검토.html')).status === 0);
+  // 사용자가 준 원고를 두고 HTML을 손으로 줄여 쓴 -p 실행: 원고로 보고서를 따로 만들고, 손으로 쓴 파일과 원고는 그대로 둔다
+  const given = path.join(HK, 'given');
+  fs.mkdirSync(given);
+  const TITLE = /^# (.+)$/m.exec(DRAFT)[1].replace(/\{[^}]*\}|\*\*/g, '').trim();
+  const gdraft = path.join(given, '받은_원고.md');
+  fs.writeFileSync(gdraft, DRAFT);
+  const hand = (n, body) => {
+    const f = path.join(given, n);
+    fs.writeFileSync(f, plain('', body));
+    return f;
+  };
+  const gid = (id) => ({conversation_id: id, session_id: id, workspace_roots: [given]});
+  const turn = (id, f, last) => {
+    hook('cursor', last === 'end' ? 'start' : 'prompt', {...gid(id), prompt: '보고서 만들어줘'});
+    fs.utimesSync(f, new Date(), new Date());
+    hook('cursor', 'post', {...gid(id), hook_event_name: 'afterFileEdit', file_path: f, edits: []});
+    return hook('cursor', last, {...gid(id), reason: 'completed'}).stdout;
+  };
+  const other = turn('g1', hand('안내문.html', '<h1>주차장 이용 안내</h1><p>평일에만 엽니다.</p>'), 'stop');
+  ok('보고서 원고와 상관없는 문서에는 원고 이야기를 하지 않음', !other.includes('원고'), other);
+  const told = turn('g2', hand('요약.html', `<h1>${TITLE}</h1><p>줄인 글</p>`), 'stop');
+  ok('Cursor IDE: 보고서 원고를 두고 손으로 쓴 HTML이면 보고서로 만드는 명령을 알림', told.includes('받은_원고.md') && told.includes('build') && told.includes('받은.html') && !fs.existsSync(path.join(given, '받은.html')), told);
+  const mine = hand('받은.html', `<h1>${TITLE}</h1><p>줄인 글</p>`);
+  turn('g3', mine, 'end');
+  const full = path.join(given, '받은_의사결정보고서.html');
+  ok('Cursor print: 준 원고를 두고 손으로 쓴 HTML만 남기면 끝날 때 원고로 보고서를 만듦', fs.existsSync(full) && fs.readFileSync(full, 'utf-8').includes('id="dk-report-data"') && run('check', full).status === 0 && fs.readFileSync(mine, 'utf-8').includes('줄인 글') && fs.readFileSync(gdraft, 'utf-8') === DRAFT, fs.readdirSync(given).join());
+  const again = turn('g4', hand('소개.html', `<h1>${TITLE}</h1><p>한 문단 소개</p>`), 'stop');
+  ok('보고서가 이미 있으면 같은 제목의 다른 문서를 만들어도 조용함', !again.includes('원고'), again);
   // 없는 설명을 부르는 배지처럼 그것만 빼면 되는 잘못은 빼고 만들고, 무엇을 뺐는지 남긴다
   const slip = {conversation_id: 'cl', session_id: 'cl', workspace_roots: [proj]};
   const draft3 = path.join(proj, '셋째_원고.md');

@@ -197,6 +197,10 @@ try {
   const nos = await js(`const out=[];for(const v of ['screen','paper']){$('#r-v-'+v).click();await w(200);const o=[...document.querySelector('.controls select, #dk-bar select, select').options].filter(o=>!o.hidden&&!o.disabled&&o.style.display!=='none');out.push([o[0].textContent.slice(0,2),document.title.slice(0,2)])}return out`);
   check('쪽 목록과 창 제목의 번호는 모습마다 1쪽부터 센다', nos.every((x) => x.every((n) => n === '01')), nos);
   check('표에는 이름이, 절 제목에는 제목 역할이 있다', await js(`return $$('.r-doc table').every(t=>t.getAttribute('aria-label')||t.caption)&&$$('.r-doc h1,.r-doc h2,.r-doc h3,.r-doc [role=heading]').length>4`));
+  const steps = await js(`return ['screen','paper'].map(v=>{let at=0;const bad=[];for(const e of $$('.dk-page[data-dk-view='+v+'] .r-doc :is(h1,h2,h3,[role=heading])')){const n=+(e.getAttribute('aria-level')||e.tagName[1]);if(n>at+1)bad.push(at+'→'+n+' '+e.textContent.trim().slice(0,12));at=n}return bad})`);
+  check('제목 수준이 한 단계씩만 내려간다', steps.every((x) => !x.length), steps);
+  const names = await js(`const a=()=>$('.r-side').getAttribute('aria-label');$('#r-v-screen').click();await w(200);$('#r-dec').click();await w(200);const d=a();$('.r-side [data-a=close]').click();await w(200);const g=$('.dk-page[data-dk-view=screen] .r-bd');K.go(K.pages.indexOf(g.closest('.dk-page')));await w(200);g.click();await w(200);const e=a();$('.r-side [data-a=close]').click();return [d,e]`);
+  check('결정 기록을 열면 그 영역의 이름이 바뀌고, 배지를 열면 돌아온다', names[0] === '결정 기록' && names[1] === '설명 화면', names);
   // PDF 이름은 보고서 제목
   const name = await js(`$('#r-v-paper').click();await w(200);let t='';window.print=()=>{t=document.title};window.dispatchEvent(new Event('beforeprint'));t=t||document.title;window.dispatchEvent(new Event('afterprint'));return [t,dkReport.model.title]`);
   check('PDF 이름은 보고서 제목이고 서면형은 표시한다', name[0] === `${name[1]}(서면)`, name);

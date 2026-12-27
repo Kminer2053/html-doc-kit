@@ -164,7 +164,7 @@ export function layout(doc) {
       },
       band: (c, i) => [{html: paper ? `<h2 class="r-ch" id="w-${c.id}">${ROMAN[i] || i + 1}. <span data-dk-text="" data-p="${c.id}" data-k="*">${say(c.title)}</span></h2>` : `<h2 class="r-band" id="${c.id}" data-a="${c.id}"><i>${ROMAN[i] || i + 1}</i><span data-dk-text="" data-p="${c.id}" data-k="*">${say(c.title)}</span>${badge(c)}</h2>`, h: paper ? lines(c.title, S.band, S.w - 40, {weight: 700}) * S.band * 1.4 + S.ct + (full ? 11 : 12) : S.band * 1.5 + (full ? 38 : 28), top: paper ? S.ct : full ? 30 : 0, end: paper || full ? 6 : 0, head: 1, keep: 1, chapter: c.title, id: c.id}],
       // 서면형은 장 제목 바로 아래 절의 위 간격을 줄인다(.r-ch+.r-h2)
-      sec: (s, i, gs = paper && full && !i ? S.gs * 0.6 : S.gs) => (s.title ? [{html: `<h3 class="r-h2"${paper ? ` id="w-${s.id}"` : ` id="${s.id}" data-a="${s.id}"`}>${paper ? `${i + 1}. ` : ''}<span data-dk-text="" data-p="${s.id}" data-k="*">${say(s.title)}</span>${paper ? '' : badge(s)}</h3>`, h: lines(s.title, S.h2, S.w - 30, {weight: 700}) * S.h2 * 1.45 + gs + 2, top: gs, end: 2, head: 1, keep: 1, id: s.id}] : []),
+      sec: (s, i, top, gs = paper && full && !i ? S.gs * 0.6 : S.gs) => (s.title ? [{html: `<h3 class="r-h2"${top ? ' aria-level="2"' : ''}${paper ? ` id="w-${s.id}"` : ` id="${s.id}" data-a="${s.id}"`}>${paper ? `${i + 1}. ` : ''}<span data-dk-text="" data-p="${s.id}" data-k="*">${say(s.title)}</span>${paper ? '' : badge(s)}</h3>`, h: lines(s.title, S.h2, S.w - 30, {weight: 700}) * S.h2 * 1.45 + gs + 2, top: gs, end: 2, head: 1, keep: 1, id: s.id}] : []),
       item(x, sign, depth) {
         const lv = x.lv;
         const pad = padOf(paper, lv, depth, sign);
@@ -289,7 +289,7 @@ ${doc.atts.map((a, i) => row('r-t1 r-t3', `붙임${many ? ` ${i + 1}` : ''}. `, 
       if (c.title) main.push(...K.band(c, ci));
       let k = 0;
       c.sections.forEach((s) => {
-        const head = K.sec(s, k);
+        const head = K.sec(s, k, !c.title); // 장 제목이 없는 1쪽 보고서에서는 절이 보고서 제목 바로 아래다
         if (head.length) k++;
         const part = [...head, ...K.items(s.items, s.title ? 1 : 0)];
         // 짧은 절은 쪽 사이에서 가르지 않는다. 항목 하나만 다음 쪽에 떨어지지 않게

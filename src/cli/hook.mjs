@@ -9,7 +9,7 @@ import {unseen} from './browser.mjs';
 import {inspect, isOff} from './check.mjs';
 import {attr, isEl, isScriptAttr, parse, readHtml, walk} from './html.mjs';
 import {extractBody} from './core.mjs';
-import {isReportSource} from '../report/build.mjs';
+import {isReportSource, REPORT_IDS} from '../report/build.mjs';
 import {build, ensure, inputOf} from './ops.mjs';
 
 const HOME = () => process.env.DOC_KIT_HOME || os.homedir();
@@ -1539,8 +1539,32 @@ function bodyDiffers(bodyFile, target) {
   }
 }
 
-async function makeReport(file) {
-  const to = path.join(path.dirname(file), `${path.basename(file, path.extname(file)).replace(/[_ .-]*원고$/, '') || '보고서'}.html`);
+// 원고로 만들 보고서의 이름. hand: 같은 자리에 손으로 쓴 HTML이 있으면 덮어쓰지 않고 다른 이름을 쓴다
+const reportName = (file, hand) => {
+  const stem = path.join(path.dirname(file), path.basename(file, path.extname(file)).replace(/[_ .-]*원고$/, '') || '보고서');
+  return `${stem}.html` === hand ? `${stem}_의사결정보고서.html` : `${stem}.html`;
+};
+// 셸 명령이 막힌 에이전트가 보고서 원고를 두고 HTML을 손으로 줄여 쓰는 일이 있다. 같은 폴더에서 제목이 같고 아직 보고서로 만들지 않은 원고를 찾는다
+const flat = (t) => t.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&').replace(/\s+/g, '');
+function draftBehind(file) {
+  try {
+    const dir = path.dirname(file);
+    const names = fs.readdirSync(dir).slice(0, 500);
+    const drafts = names.filter(isMd).map((n) => path.join(dir, n)).filter((f) => isDraft(f) && !inputOf(f));
+    if (!drafts.length) return null;
+    const pages = names.filter((n) => isHtml(n) && path.join(dir, n) !== file).map((n) => readHtml(path.join(dir, n))).filter((t) => t.includes(`id="${REPORT_IDS[0]}"`)).map(flat);
+    const text = flat(readHtml(file));
+    return drafts.find((f) => {
+      const title = flat((/^#[ \t]+(.+)$/m.exec(fs.readFileSync(f, 'utf-8'))?.[1] || '').replace(/\{[^}]*\}|\*\*/g, ''));
+      return title.length > 5 && text.includes(title) && !pages.some((t) => t.includes(title));
+    }) || null;
+  } catch {
+    return null;
+  }
+}
+
+async function makeReport(file, hand) {
+  const to = reportName(file, hand);
   if (fs.existsSync(to)) return {file, kind: 'skip', note: `${file}로 보고서를 만들지 않았습니다. ${to}가 이미 있습니다`};
   try {
     const result = await build(file, to, {loose: true});
@@ -1879,7 +1903,11 @@ export async function runStop(state, cwd, opts = {}) {
       // 이 세션에서 이미 물은 파일은 다시 묻지 않는다(사용자가 원하지 않았을 수 있다)
       if (r.kind === 'ask' && ((state.asked || []).includes(r.file) || spare(r.file))) r = {file: f, kind: 'skip', note: null};
       results.push(r);
-      for (const p of [f, r.file]) {
+      const draft = r.kind === 'wrapped' && draftBehind(r.file);
+      const report = draft && opts.make ? await makeReport(draft, r.file) : null;
+      if (report) results.push(report);
+      else if (draft) results.push({file: draft, kind: 'skip', note: `${r.file}은 보통 문서입니다. 제목이 같은 의사결정 보고서 원고 ${draft}가 아직 보고서로 만들어지지 않았습니다. 만들려면 node "${selfCli()}" build "${draft}" -o "${reportName(draft, r.file)}"`});
+      for (const p of [f, r.file, report?.file]) {
         const st = statOf(p);
         if (st) handled[p] = st.mtimeMs;
       }

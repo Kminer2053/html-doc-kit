@@ -149,7 +149,7 @@ try {
       if (r.c6.status === 'skip' && r.status === 'complete') console.log(`브라우저 시험 미실행: ${r.c6.reason}`);
       console.log(r.status === 'complete' ? `완성: ${r.file} (${r.views ? `화면 ${r.views.screen}쪽, 서면 ${r.views.paper}쪽${r.views.att ? `. 붙임 ${r.views.att}쪽 포함` : ''}` : `${r.pages}쪽`})` : r.status === 'excluded' ? `제외됨: ${r.file}` : `미완성: ${r.file}. ${r.errors.every((e) => e.startsWith('C7')) ? 'extract로 원고를 꺼내 고친 뒤 apply로 되돌리세요' : 'ensure를 실행하세요'}`);
       // 보고서의 쓰는 법은 모델이 끝에 자주 빠뜨린다. 마지막에 보는 자리에서 알려 준다
-      if (r.status === 'complete' && r.views) console.log('사용자에게 알릴 것: 배지를 누르면 설명이 나오고 "자동 보고"는 처음부터 이어 설명합니다. "서면"은 인쇄용 문장으로 바꾸고, "내보내기"에서 PDF와 한글 파일로 저장합니다. 고칠 때는 "편집"을 켜고, 결정은 "결정 기록"에 남깁니다.');
+      if (r.status === 'complete' && r.views) console.log('사용자에게 알릴 것: 배지를 누르면 설명이 나오고 "자동 보고"는 처음부터 이어 설명합니다. "서면"은 인쇄용 문장으로 바꾸고, "내보내기"에서 PDF와 한글 파일로 저장합니다. 배지로 여는 설명과 근거(계산식, 출처)는 인쇄본, PDF, 한글 파일에 나오지 않습니다. 고칠 때는 "편집"을 켜고, 결정은 "결정 기록"에 남깁니다.');
     }
     if (!o.json && r.status === 'complete' && unseen(r.c6)) console.log(UNSEEN);
     process.exitCode = r.status === 'incomplete' ? 1 : 0;

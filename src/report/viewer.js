@@ -648,6 +648,7 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     Object.assign(P, {mode, list, i: 0, t: 0, tail: 0, rest: false, badge});
     still(false);
     if (title) $('.r-ti', side).textContent = title;
+    side.setAttribute('aria-label', mode === 'dec' ? title : '설명 화면');
     side.hidden = false;
     side.dataset.mode = mode;
     moreOpen(false);
