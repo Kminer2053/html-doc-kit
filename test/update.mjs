@@ -6,6 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {tarBin} from '../src/cli/update.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_CLI = path.join(root, 'skill', 'html-doc-kit', 'scripts', 'doc-kit.mjs');
@@ -38,13 +39,13 @@ try {
   const nb = path.join(stage, 'html-doc-kit', 'scripts', 'doc-kit.mjs');
   fs.writeFileSync(nb, fs.readFileSync(nb, 'utf-8').replace(`VERSION = "${VERSION}"`, `VERSION = "${NEW}"`));
   const good = path.join(T, 'good.tar.gz');
-  spawnSync('tar', ['-czf', good, '-C', stage, 'html-doc-kit']);
+  spawnSync(tarBin(), ['-czf', good, '-C', stage, 'html-doc-kit']);
   // 릴리스에 스킬 묶음이 없을 때 받는 저장소 소스 묶음 모양(<최상위>/skill/html-doc-kit)
   const src = path.join(T, 'src', 'Kminer2053-html-doc-kit-abc123');
   fs.mkdirSync(path.join(src, 'skill'), {recursive: true});
   fs.cpSync(path.join(stage, 'html-doc-kit'), path.join(src, 'skill', 'html-doc-kit'), {recursive: true});
   const srcTar = path.join(T, 'src.tar.gz');
-  spawnSync('tar', ['-czf', srcTar, '-C', path.join(T, 'src'), path.basename(src)]);
+  spawnSync(tarBin(), ['-czf', srcTar, '-C', path.join(T, 'src'), path.basename(src)]);
   const bad = path.join(T, 'bad.tar.gz');
   fs.writeFileSync(bad, 'not a tarball');
 

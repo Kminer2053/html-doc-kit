@@ -1,0 +1,275 @@
+/* html-doc-kit 의사결정 보고서. 크기와 간격은 spec.mjs의 SPEC과 MARGIN에서 만든 값(@scr@ @ppr@ @pad-one@ @pad-full@)을 쓴다 */
+.r-doc{--ink:#111;--navy:#22384C;--blue:#005FA3;box-sizing:border-box;background:#fff;color:var(--ink);font-family:DocKitFull,'DocKit Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif;word-break:keep-all;overflow-wrap:break-word;position:relative;letter-spacing:0;font-kerning:none;font-variant-ligatures:none;text-rendering:geometricPrecision;text-autospace:no-autospace;text-spacing-trim:space-all;text-align:left}
+.r-doc *{box-sizing:border-box}
+.r-doc h1,.r-doc h2,.r-doc h3,.r-doc p,.r-doc figure,.r-doc table,.r-doc nav{margin:0;padding:0;border:0;color:inherit;font-weight:inherit}
+.r-doc b,.r-doc strong{font-weight:700}
+.r-doc a{color:inherit;text-decoration:none}
+.r-doc [hidden]{display:none!important}
+#dk-report-data,#dk-report-hwpx,[data-dk-audio]{display:none!important}
+.r-doc i{font-style:normal}
+.r-doc span i{font-style:italic}
+/* 화면형. 화면에서도 종이에서도 같은 A4(210×297mm)와 여백이라 줄바꿈이 변하지 않는다 */
+.r-scr{@scr@;@pad-one@;width:210mm;min-height:297mm}
+.r-scr.r-full{@full@}
+.r-scr.r-snug{@snug@}
+.r-tt{border-top:7px solid #0080C0;border-bottom:6px solid #0080C0;text-align:center;font-size:var(--tt);font-weight:700;padding:7px 0 8px;line-height:1.4}
+.r-by{text-align:right;font-size:var(--by);margin:var(--gb) 0;color:#333;line-height:1.5}
+.r-sum{background:#EFEFEF;border:1.2px solid #000;padding:8px 13px;font-size:var(--sum);line-height:1.5}
+.r-doc .r-band{display:flex;align-items:center;gap:12px;margin:14px 0 6px;border-bottom:2px solid var(--navy);font-size:var(--band);font-weight:700;line-height:1.5}
+.r-band>i{background:var(--navy);color:#fff;min-width:1.9em;text-align:center;align-self:stretch}
+.r-doc .r-h2{font-size:var(--h2);margin:var(--gs) 0 2px;font-weight:700;line-height:1.45}
+.r-scr .r-h2{padding-left:1.15em;position:relative}
+.r-scr .r-h2:before{content:'□';position:absolute;left:0}
+.r-doc .r-o{position:relative;font-size:var(--o);line-height:var(--lh);padding-left:26px;margin-top:var(--go);border-radius:3px}
+.r-o:before{content:'○';position:absolute;left:6px;letter-spacing:0}
+.r-doc .r-lv2{font-size:var(--d);padding-left:44px}.r-lv2:before{content:'-';left:30px}
+.r-doc .r-lv0{font-size:var(--nt);padding-left:44px;color:#333}.r-lv0:before{content:'※';left:24px}
+.r-bd{display:inline-flex;align-items:center;gap:5px;height:25px;margin:-1px 0;border:1.5px solid var(--blue);border-radius:12px;color:var(--blue);font:700 13.5px/1 DocKitFull,'DocKit Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif;letter-spacing:0;padding:0 10px 0 3px;background:#fff;white-space:nowrap;position:relative;z-index:1;cursor:pointer;user-select:none}
+.r-bd:after{content:'';position:absolute;inset:-5px -4px}
+.r-bd i{width:18px;height:18px;border-radius:50%;background:var(--blue);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px}
+.r-bd:hover{background:#E6F0F8}.r-bd[aria-expanded=true]{background:var(--blue);color:#fff}.r-bd[aria-expanded=true] i{background:#fff;color:var(--blue)}
+.r-bd:focus-visible{outline:3px solid #F2A900;outline-offset:2px}
+.r-bds{display:inline-flex;gap:7px;white-space:nowrap;vertical-align:2px;user-select:none}.r-bsp{word-spacing:3px}.r-doc:not(.r-full) .r-o>.r-bds{margin-right:-64px}
+.r-un .r-bds{vertical-align:0;flex:none}
+.r-doc .r-un{display:flex;justify-content:flex-start;align-items:center;gap:8px;font-size:var(--un);margin:var(--gt) 0 4px;color:#333;min-height:24px;line-height:1.5}.r-un>span:last-child{margin-left:auto}
+.r-un b{color:#111}.r-doc .r-tb.r-cut{margin-bottom:0}.r-doc .r-un.r-more{height:0;min-height:0;margin:0;position:relative}.r-doc .r-more>span{position:absolute;right:0;bottom:4px}
+.r-doc .r-tb{width:100%;border-collapse:collapse;table-layout:fixed;font-size:var(--tb);border-top:2px solid #000;border-bottom:2px solid #000;text-align:center;line-height:var(--lt);margin-bottom:var(--gb)}
+.r-doc .r-tb th,.r-doc .r-tb td{padding:var(--cell) 6px;border:0;border-bottom:1px solid #777;font-weight:400;text-align:center;vertical-align:middle;background:none;color:inherit}
+.r-doc .r-tb .r-l{text-align:left}
+.r-doc .r-tb thead th{background:#DFE6F7;font-weight:700}.r-doc .r-tb tbody th{background:#F2F2F2;font-weight:700}
+.r-doc .r-fig{margin-bottom:var(--gb)}
+.r-pic{height:calc(var(--fig)*var(--k,1))}.r-pic svg{width:100%;height:100%;display:block}
+.r-doc .r-app{font-size:var(--ap);margin-top:var(--gs);line-height:1.5}.r-app+.r-app{margin-top:0}.r-app b{margin-right:8px}.r-in{display:inline-block;width:3.1em}
+.r-ah{display:flex;border:1.5px solid var(--navy);font-size:20px;font-weight:700;margin-bottom:14px;line-height:1.45}.r-ah>b{background:var(--navy);color:#fff;padding:7px 18px;white-space:nowrap}.r-ah>span{padding:7px 16px}
+.r-dec{display:flex;align-items:baseline;gap:12px;border:1.5px solid #0B6A51;border-radius:4px;padding:7px 12px;margin-top:10px;font-size:var(--o);line-height:1.5}
+.r-dec b{color:#0B6A51;white-space:nowrap}.r-dec span{flex:1}.r-dec em{font-style:normal;white-space:nowrap;font-size:.9em}
+/* 풀버전의 표지와 목차 */
+.r-full .r-sum{margin-bottom:24px}.r-doc.r-full *+.r-band{margin-top:30px}.r-doc.r-full .r-sum+.r-band{margin-top:0}.r-doc>.r-band:first-child,.r-doc>.r-h2:first-child{margin-top:0}
+.r-cover{display:flex;flex-direction:column;height:297mm}
+.r-cvm{margin-top:38mm;border-top:4mm solid #0080C0;padding-top:13mm;text-align:center}
+.r-cvm:after{content:'';display:block;height:3.9mm;margin-top:13mm;background:linear-gradient(90deg,#0080C0,#3CBFFF)}
+.r-doc .r-cvs{font-size:20px;font-weight:700;color:#005FA3;margin-bottom:5mm;line-height:1.5}
+.r-doc .r-cvt{font-size:37.3px;font-weight:700;line-height:1.4;text-wrap:balance}
+.r-doc .r-cvd{margin-top:26mm;text-align:center;font-size:22px;line-height:1.5}
+.r-cvo{margin-top:auto;padding-bottom:8mm;text-align:center;font-size:30px;font-weight:700;letter-spacing:.14em;text-indent:.14em;line-height:1.5}
+.r-doc .r-cvp{font-size:24px}
+.r-doc .r-toc{border:1.5px solid var(--navy);padding:0 9mm 10mm;margin-top:9mm;font-size:17.3px;line-height:1.5}
+.r-toc p{display:flex;align-items:baseline;gap:8px}.r-toc p>i{flex:1;border-bottom:1.5px dotted #777}.r-toc em{font-style:normal;min-width:1.6em;text-align:right}
+.r-doc .r-tch{justify-content:center;width:52mm;margin:-6mm auto 8mm;background:var(--navy);color:#fff;font-size:24px;font-weight:700;letter-spacing:.3em;text-indent:.3em;line-height:12mm;white-space:pre}
+.r-doc .r-t1{font-size:18.7px;font-weight:700;margin-top:18px}.r-doc .r-t2{padding-left:30px;margin-top:7px}
+.r-scr .r-toc{padding-bottom:14mm}.r-doc.r-scr .r-t1{font-size:20px;margin-top:26px}.r-doc.r-scr .r-t3{font-size:18.5px;margin-top:12px}
+.r-doc .r-t3{font-weight:400;font-size:17.3px;margin-top:8px}.r-t1:not(.r-t3)+.r-t3,.r-t2+.r-t3{margin-top:26px!important}
+.r-no{position:absolute;left:0;right:0;bottom:11mm;text-align:center;font-size:14.7px;color:#222}.r-doc>:has(+.r-no){margin-bottom:0!important}
+/* 짚는 자리 */
+.r-tt,.r-sum,.r-o,.r-tb td{transition:background-color .25s,box-shadow .25s}
+.r-doc .r-hot{background-color:#FFF2B8!important}.r-doc td.r-hot,.r-doc th.r-hot{box-shadow:inset 0 0 0 3px #C9252B;font-weight:700!important}
+.r-doc tr.r-warm td:not(.r-hot){background:#FFFBE8!important}
+body.r-auto [data-w]{opacity:.14;transition:opacity .6s}body.r-auto [data-w].r-seen{opacity:1}
+/* 서면형 */
+.r-ppr{@ppr@;@pad-one@;height:100%;font-size:var(--o);line-height:var(--lh)}
+.r-ppr.r-full{@fullp@}
+.r-ppr.r-snug{@snugp@}
+.r-doc .r-h1{font-size:var(--tt);text-align:center;font-weight:700;margin-bottom:8px;padding-bottom:8px;border-bottom:2px solid #000;line-height:1.4}
+.r-doc .r-wby{font-size:var(--by);line-height:1.5;text-align:right;margin-bottom:var(--gb)}
+.r-doc .r-g{margin-bottom:4px}
+.r-doc .r-ch{font-size:var(--band);font-weight:700;margin:var(--ct) 0 6px;padding-bottom:4px;border-bottom:1.5px solid #000;line-height:1.4}.r-doc>.r-ch:first-child{margin-top:0}.r-doc .r-ch+.r-h2{margin-top:calc(var(--gs)*.6)}
+.r-doc .r-k{position:relative;margin-top:var(--go)}.r-k>i{position:absolute;top:0}
+.r-doc .r-nt{font-size:var(--nt)}
+/* 화면의 쪽은 794px라 A4(793.7px)보다 0.3px 넓다. 끝에 꼭 맞는 줄도 한글 파일과 같은 자리에서 바뀌게 그만큼 비운다 */
+.r-doc :is(.r-o,.r-k,.r-g){padding-right:.3px}
+/* 줄이 바뀌면 안 되는 어절과, 키트 글꼴에 없어 폭을 정해 준 글자(keep.mjs) */
+.r-w{white-space:nowrap}.r-x{display:inline-block;text-align:center;white-space:pre}
+.r-doc .r-cp{margin-top:var(--gt);font-size:var(--un);line-height:1.6}
+.r-doc .r-end{margin:14px 0 0;white-space:pre-wrap}.r-end .r-in{width:2.55em}.r-end+.r-end{margin-top:0!important}
+.r-doc .r-ph{white-space:pre-wrap}
+.r-doc.r-ppr .r-tb th,.r-doc.r-ppr .r-tb td{background:none;border-bottom:1px solid #999}.r-doc.r-ppr .r-tb :is(th,td)+:is(th,td){border-left:1px solid #BBB}.r-doc.r-ppr .r-tb thead th{border-bottom:1.5px solid #000}.r-doc.r-ppr .r-tb tbody tr:last-child>*{border-bottom:0}
+.r-ppr .r-un{margin:0 0 4px}
+.r-ppr .r-dec{border:1px solid #000;border-radius:0}.r-ppr .r-dec b{color:inherit}
+.r-ppr .r-cvm{border:solid #000;border-width:2px 0;padding:11mm 0}.r-ppr .r-cvm:after{display:none}.r-ppr .r-cvs{color:inherit}.r-ppr .r-cvo{font-size:26px}
+.r-doc.r-ppr .r-toc{border:0;padding:0}.r-doc.r-ppr .r-tch{width:100%;background:none;color:inherit;margin:0 0 7mm;padding-bottom:3mm;border-bottom:2px solid #000}
+.r-doc.r-full{@pad-full@}
+/* 조작 막대: 밝은 화면 */
+html:has(body.r-on){background:#E4E8EC}
+body.dk-js.r-on{background:#E4E8EC}
+/* 휴대폰 주소창에 아래쪽이 가리지 않게 보이는 높이에 맞춘다 */
+@media screen{body.dk-js.r-on{height:100dvh}}
+.r-on .dk-ui{color:#111}
+.r-on .dk-controls{background:#fff;border-bottom:1px solid #C6CFD8;gap:7px;padding:8px 14px;font-size:14.5px}
+.r-on .dk-ui button,.r-on .dk-ui select{background:#fff;color:#111;border:1px solid #9AA8B5;border-radius:5px;font-size:14.5px;line-height:1.45;padding:6px 12px}
+.r-on .dk-ui button:hover{background:#F0F4F7}
+.r-on .dk-ui button:focus-visible,.r-on .dk-ui select:focus-visible,.r-on .dk-ui input:focus-visible,.r-on .dk-ui textarea:focus-visible,.r-on .dk-ui [contenteditable]:focus-visible{outline:3px solid #F2A900;outline-offset:1px}
+.r-on .dk-ui button[aria-pressed=true]{background:#22384C;color:#fff;border-color:#22384C;font-weight:700}
+.r-on .dk-controls select{max-width:260px;min-width:110px;flex:0 1 260px}
+.r-on #dk-notes,.r-on #dk-read,.r-on #dk-elapsed,.r-on #dk-start,.r-on #dk-reset,.r-on #dk-print,.r-on #dk-pdf{display:none}
+.r-on #dk-position{min-width:44px;text-align:center}
+.r-on #dk-status{flex:0 1 auto;max-width:230px;color:#33424f;font-size:13px}.r-on #dk-status.dk-warn{color:#B0181E}
+.r-on .dk-foot{display:none}
+.r-sp{flex:1}
+.r-tog{display:flex;flex:none}.r-on .r-tog button:first-child{border-radius:5px 0 0 5px}.r-on .r-tog button:last-child{border-radius:0 5px 5px 0;border-left:0}
+.r-on .dk-ui button.r-p,.r-on.dk-editing #dk-save,.r-on.r-dirty #dk-save{background:#005FA3;border-color:#005FA3;color:#fff;font-weight:700}.r-on .dk-ui button.r-p:hover,.r-on.dk-editing #dk-save:hover,.r-on.r-dirty #dk-save:hover{background:#004C84}
+.r-on .dk-ui button.r-bad{background:#B0181E;border-color:#B0181E;color:#fff}
+.r-on .dk-find,.r-on .dk-float,.r-on .dk-banner{background:#fff;border-color:#9AA8B5;box-shadow:0 6px 22px #0003}
+.r-on .dk-float button{padding:0 7px}.r-on #dk-find-count{color:#33424f}
+.r-on .dk-back{background:#005FA3;border-color:#005FA3;color:#fff!important}
+.r-pop{position:fixed;z-index:960;width:320px;max-height:calc(100vh - 80px);max-height:calc(100dvh - 80px);overflow:auto;background:#fff;border:1px solid #9AA8B5;border-radius:6px;box-shadow:0 8px 26px #0003;padding:6px;font-size:15px!important}
+.r-on .r-pop button.r-row,.r-pop label{display:flex;gap:9px;width:100%;text-align:left;border:0;border-radius:4px;padding:9px 11px;white-space:normal;cursor:pointer;font-size:15px}
+.r-pop button.r-row{display:block!important}
+.r-pop label:hover{background:#F0F4F7}.r-pop label span{flex:1}.r-pop input[type=radio]{margin-top:4px;accent-color:#005FA3}
+.r-pop small{display:block;color:#4d5a66;font-size:13px;margin-top:2px}
+.r-pop hr{border:0;border-top:1px solid #D6DDE3;margin:5px 4px}
+.r-pop select{width:calc(100% - 12px);margin:0 6px 6px}
+.r-recs{display:grid;grid-template-columns:1fr auto auto;gap:5px 6px;align-items:center;padding:4px 10px 8px;font-size:14px}
+.r-on .r-recs button{padding:4px 9px;font-size:13.5px}
+.r-toast{position:fixed;left:50%;bottom:40px;transform:translate(-50%,20px);background:#22384C;color:#fff!important;border-radius:6px;padding:12px 18px;font-size:15px!important;opacity:0;pointer-events:none;transition:.25s;z-index:1000;max-width:min(620px,90vw)}
+.r-on .dk-tip{color:#fff!important;background:#22384C;border-color:#22384C}
+.r-toast.r-in1{opacity:1;transform:translate(-50%,0)}
+/* 설명 화면 */
+@media screen{body.r-on #dk-workspace{gap:0;padding:10px 0;top:var(--r-bar,58px);bottom:0}
+body.r-on #dk-viewport{position:relative;transition:flex-basis .5s}}
+.r-side{display:flex;flex-direction:column;gap:9px;flex:none;opacity:0;transform:translateX(60px);transition:opacity .4s .1s,transform .6s cubic-bezier(.3,.7,.2,1);padding:2px 14px 2px 0;font-family:DocKitFull,'DocKit Sans KR','Apple SD Gothic Neo','Malgun Gothic',sans-serif!important;word-break:keep-all;min-height:0}
+.r-side.r-in1{opacity:1;transform:none}
+.r-side [hidden]{display:none!important}
+.r-hd{display:flex;align-items:center;gap:10px;font-size:18px;font-weight:700;min-height:36px}
+.r-hd i{font-style:normal;flex:none;width:26px;height:26px;border-radius:50%;background:#005FA3;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:16px}
+.r-film,.r-cap,.r-ctl,.r-knob{background:#fff;border-radius:4px;box-shadow:0 1px 8px #0002}
+.r-film{flex:1;min-height:0;overflow:hidden;position:relative}
+.r-film>svg{width:100%;height:100%;display:block}
+.r-film.r-sheet{overflow:auto;padding:22px 30px}
+.r-film .r-doc{padding:0;width:auto;min-height:0;--tb:16px;--o:17px;--d:16px;--cell:8px;position:static}
+.r-film :is(.r-ah,.r-no,.r-bd,.r-bds,.r-bsp){display:none}
+.r-film .r-calc{border:1px solid #C6CFD8;border-radius:4px;padding:11px 14px;margin-bottom:10px;font-size:17.5px;line-height:1.6}
+.r-calc em{display:block;font-style:normal;font-size:14px;color:#0B6A51;font-weight:700}.r-calc.r-no1 em{color:#B0181E}
+.r-cap{padding:12px 20px;font-size:20px;line-height:1.5;min-height:84px;display:flex;align-items:center;gap:12px}
+.r-cap .r-cpt{flex:1;text-wrap:pretty}.r-cap.r-hide{display:none}
+.r-stale{flex:none;font-size:13px;color:#7A3E00;background:#FFF0D6;border-radius:4px;padding:4px 8px;max-width:150px}
+.r-knob{padding:13px 20px 12px;font-size:16px;display:grid;gap:11px}
+.r-kn{display:grid;grid-template-columns:140px 1fr max(100px,calc(var(--kw,0)*22px));align-items:center;gap:14px}
+.r-kn output{font-size:22px;font-weight:700;color:#005FA3;text-align:right;white-space:nowrap}
+.r-rail{position:relative;height:42px}
+.r-rail input{position:absolute;left:0;top:0;width:100%;height:26px;margin:0;appearance:none;-webkit-appearance:none;background:none;z-index:2;cursor:grab}
+.r-rail input::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#005FA3 var(--f),#CFD9E2 var(--f))}
+.r-rail input::-moz-range-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#005FA3 var(--f),#CFD9E2 var(--f))}
+.r-rail input::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-9px;border-radius:50%;background:#005FA3;border:4px solid #fff;box-shadow:0 1px 5px #0007}
+.r-rail input::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:#005FA3;border:4px solid #fff;box-shadow:0 1px 5px #0007}
+.r-on .dk-ui .r-rail input:focus-visible{outline:none}.r-rail input:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 3px #F2A900}.r-rail input:focus-visible::-moz-range-thumb{box-shadow:0 0 0 3px #F2A900}
+.r-rail u{position:absolute;top:2px;width:3px;height:22px;margin-left:-1.5px;background:#0B6A51;text-decoration:none;z-index:1}
+.r-rail em{position:absolute;top:24px;font-style:normal;font-size:13.5px;color:#0B6A51;font-weight:700;white-space:nowrap}
+.r-kf{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:14px;color:#5F3B00}
+.r-chips{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+.r-ctl{display:flex;align-items:center;gap:8px;padding:9px 13px;font-size:15px}
+.r-on .r-ctl .r-m{min-width:84px}
+.r-seg{flex:1;display:flex;gap:5px;min-width:60px}
+.r-on .dk-ui.r-side .r-seg button{flex:1;height:26px;padding:0;border:0;background:none;position:relative;border-radius:3px;min-width:4px}
+.r-seg button:before{content:'';position:absolute;left:0;right:0;top:9px;height:8px;border-radius:4px;background:linear-gradient(90deg,#005FA3 var(--f,0%),#CFD9E2 var(--f,0%))}
+.r-tm{font-variant-numeric:tabular-nums;white-space:nowrap}
+.r-form{display:grid;gap:14px;font-size:16.5px}
+.r-form fieldset{border:0;margin:0;padding:0;display:grid;gap:8px}.r-form legend{font-weight:700;margin-bottom:6px;padding:0}
+.r-form label{display:grid;gap:5px;font-weight:700}.r-form fieldset label{display:flex;gap:9px;font-weight:400;align-items:flex-start}
+.r-form input[type=radio]{accent-color:#005FA3;width:18px;height:18px;margin:3px 0 0}
+.r-form input:not([type=radio]),.r-form textarea{font:inherit;font-weight:400;padding:8px 10px;border:1px solid #9AA8B5;border-radius:4px;width:100%;background:#fff;color:#111}
+.r-form .r-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.r-form p{margin:0;font-size:14.5px;color:#4d5a66}
+.r-cur{position:absolute!important;left:0;top:0;width:30px;transform-origin:0 0;z-index:6;filter:drop-shadow(0 1px 2px #0006);pointer-events:none;overflow:visible}
+.r-cur[hidden],.r-big .r-cur{display:none!important}
+.r-big #dk-viewport{display:none}
+.r-big .r-side{padding-left:14px}
+body.dk-editing .r-off{outline:2px solid #B0181E!important;outline-offset:1px;background:#FFECEC!important}
+body.dk-editing .r-bd{opacity:.85}
+.r-short .r-side{gap:6px}.r-short .r-cap{font-size:18px;padding:7px 14px;min-height:0}.r-short .r-knob{padding:9px 16px 6px;gap:2px}.r-short .r-kf{justify-content:flex-end}.r-short .r-hint{display:none}.r-short .r-hd{min-height:30px}.r-short .r-ctl{padding:5px 10px}
+/* 좁은 화면: 자주 쓰는 단추만 한 줄에 두고 나머지는 '더 보기'에 넣는다. 펼친 단추는 보고서를 밀지 않고 위에 뜬다 */
+.r-mini .dk-controls.r-open:after{content:'';order:5;flex:1 0 100%;height:0}
+.r-on:not(.r-mini) :is(#r-more,.r-size){display:none}
+.r-mini .dk-controls{height:auto;min-height:52px;flex-wrap:wrap;overflow:visible;gap:6px!important;padding:5px 8px!important}
+.r-mini .dk-controls>*{order:6}.r-mini .dk-controls .r-sp{display:none}
+.r-mini .dk-ui.dk-controls button,.r-mini .dk-ui.dk-controls select{min-height:40px;padding:6px 11px;font-size:14.5px;touch-action:manipulation}
+.r-mini #r-auto{order:0}.r-mini .r-tog,.r-mini #r-match{order:1}.r-mini #dk-position{order:2;margin-left:auto;min-width:40px}.r-mini #r-more{order:3}
+.r-size{display:flex;align-items:center;gap:10px;font-size:14px;color:#33414F}.r-size .r-rail.r-rail.r-rail{flex:1;height:40px;min-width:80px}.r-size .r-rail input{height:40px}.r-mini .dk-ui.dk-controls #r-fit{min-height:40px;min-width:56px;padding:4px 6px}
+.r-mini .r-size{order:2;flex:0 1 250px;margin-left:10px}.r-mini.r-stack .r-size{order:4;flex:1 0 100%;margin:0;padding:0 4px}
+/* 설명을 보는 동안에는 보고서 자리를 넓히려고 조절바를 '더 보기' 안에 둔다 */
+.r-stack:has(.r-side:not([hidden])) .dk-controls:not(.r-open) .r-size{display:none}
+.r-mini.r-dirty #dk-save,.r-mini.dk-editing #dk-save,.r-mini.dk-editing #dk-edit{order:1}
+.r-mini .dk-controls:not(.r-open)>*:not(#r-auto,.r-tog,#r-match:not([hidden]),#dk-position,.r-size,#r-more){display:none}
+.r-mini.r-dirty .dk-controls>#dk-save,.r-mini.dk-editing .dk-controls>#dk-save,.r-mini.dk-editing .dk-controls>#dk-edit{display:block!important}
+.r-mini.r-dirty #r-auto,.r-mini.dk-editing #r-auto{display:none}
+.r-mini .dk-controls.r-open{box-shadow:0 8px 22px #0003}.r-mini .dk-controls.r-open #r-more{background:#22384C;color:#fff}
+.r-mini .r-open #dk-picker{flex:1 1 50%;max-width:none}.r-mini .r-open #dk-status{flex:1 1 100%;max-width:none;white-space:normal}
+/* 좁은 휴대폰에서는 자동 보고 시간을 뺀다 */
+@media (max-width:519px){.r-mini #r-len{display:none}}
+@media (max-width:639px){.r-mini .r-size{order:4;flex:1 0 100%;margin:0;padding:0 4px}.r-mini:not(.r-stack) .dk-controls:not(.r-open) .r-size,.r-mini:not(.r-stack) .r-tm{display:none}}
+@media (max-width:359px){.r-mini .dk-controls{gap:4px!important;padding:5px 5px!important}.r-mini .dk-ui.dk-controls button{padding:6px 7px;font-size:13px}.r-mini .dk-ui.r-side .r-ctl button{padding:6px 7px}}
+/* A4를 화면 폭에 맞춰 작게 볼 때는 배지만 조금 키우고 누르는 자리를 넓힌다. 줄바꿈은 바꾸지 않는다 */
+@media screen{
+.r-tiny #dk-document .r-bds{transform:scale(1.2);transform-origin:0 50%}
+.r-tiny #dk-document .r-bd:after{inset:-8px -5px}.r-tiny #dk-document .r-bd:last-child:after{right:-21px}
+}
+/* 설명 화면은 위, 보고서는 아래. 둘이 화면을 나눠 써서 서로 가리지 않는다 */
+@media screen{body.r-stack #dk-workspace{flex-direction:column;padding:0}
+body.r-stack #dk-viewport{width:100%;min-height:0}}
+.r-stack .r-side{order:-1;width:100%!important;max-height:66%;padding:6px 8px 8px;gap:6px;background:#E4E8EC;box-shadow:0 3px 12px #0003;z-index:7;transform:translateY(-24px);transition:opacity .25s,transform .3s;overflow-y:auto;overscroll-behavior:contain}
+.r-stack .r-side.r-in1{transform:none}
+.r-stack .r-side>*{flex:none}
+/* 자리가 모자라면 말이 아니라 그림이 줄어든다. 작은 휴대폰에서 자막이 단추 밑에 숨지 않게 */
+.r-stack .r-side>.r-film{flex:0 1 auto;min-height:90px}
+.r-mini .r-knob .r-chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -12px;padding:2px 12px}.r-mini .r-knob .r-chips button{flex:none}
+.r-stack .r-side>.r-film{height:clamp(150px,min(62vw,34vh),420px)}.r-stack .r-side:has(.r-knob:not([hidden]))>.r-film{height:clamp(110px,min(52vw,22vh),360px)}
+.r-stack .r-side>.r-film.r-sheet{height:auto;flex:0 1 auto;min-height:120px;padding:14px 16px}
+.r-stack .r-hd{font-size:16px;line-height:1.3;min-height:34px;gap:8px}.r-stack .r-cap{font-size:15.5px;line-height:1.45;padding:7px 12px;min-height:58px}
+.r-stack .r-ctl{padding:5px 8px;gap:6px;position:sticky;bottom:-2px;z-index:1}.r-stack .r-tm{display:none}
+.r-stack .r-side:has(.r-kn){max-height:82%}.r-stack .r-knob{padding:8px 12px 6px;gap:2px}.r-stack .r-rail{height:39px}.r-stack .r-film .r-doc{--tb:14px;--o:16px;--d:15.5px;--cell:6px}.r-stack .r-film .r-doc .r-tb th,.r-stack .r-film .r-doc .r-tb td{padding-left:3px;padding-right:3px;letter-spacing:-.3px}.r-stack .r-kn{grid-template-columns:84px 1fr max(66px,calc(var(--kw,0)*17px));gap:8px;font-size:14px}.r-stack .r-kn output{font-size:17px}.r-stack .r-hint{display:none}.r-stack .r-kf{justify-content:flex-end}
+.r-mini .dk-ui.r-side button{padding:6px 10px;min-height:40px;touch-action:manipulation}.r-mini .dk-ui.r-side .r-ctl button{min-height:40px}.r-mini .dk-ui.r-side .r-seg button{height:38px;padding:0}.r-mini .r-seg button:before{top:15px}.r-mini .r-seg{gap:3px;overflow:hidden;min-width:40px}.r-mini .dk-ui.r-side .r-seg button{min-width:1px}
+.r-stack.r-big .r-side{flex:1;max-height:none}.r-stack.r-big .r-side>.r-film{flex:1 1 auto;height:auto;min-height:90px}
+.r-mini .r-pop{left:8px!important;width:auto;right:8px}
+.r-mini .r-toast{bottom:20px;width:max-content;max-width:calc(100vw - 24px)}
+/* 좁은 화면에서도 A4 모양 그대로 화면 폭에 맞추고 쪽을 이어 읽는다. 크기는 조절바(r-size)로 바꾸고, 커지면 옆으로 민다 */
+@media screen{
+body.r-mini{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body.r-mini #dk-workspace{padding:0}
+body.r-mini #dk-viewport{transition:none}
+body.dk-js.r-mini #dk-document{align-items:flex-start}
+/* 사파리는 줄여서 9px보다 작아진 글자를 9px로 키워 줄바꿈을 바꾼다. 그래서 글자를 줄이지(zoom) 않고 A4로 앉힌 쪽을 통째로 줄여 그린다. 어떤 크기에서도 종이와 줄이 같다 */
+body.dk-js.r-mini #dk-document .dk-page{margin:0 auto 14px}
+body.dk-js.r-mini #dk-document:not(.dk-measuring) .dk-page{zoom:1;width:calc(var(--dk-w)*var(--dk-scale,1))}
+body.dk-js.r-mini #dk-document:not(.dk-measuring) .dk-page-inner{width:var(--dk-w);overflow:visible;transform:scale(var(--dk-scale,1));transform-origin:0 0;margin-bottom:calc(297mm*(var(--dk-scale,1) - 1))}
+/* 눕힌 작은 휴대폰: 바꿔 보기처럼 칸이 많으면 줄이지 말고 밀어 본다. 단추는 아래에 붙어 있다 */
+.r-mini:not(.r-stack) .r-side{overflow-y:auto;overscroll-behavior:contain}.r-mini:not(.r-stack) .r-side>*{flex:none}.r-mini:not(.r-stack) .r-side>.r-film{flex:1 0 100px}.r-mini:not(.r-stack) .r-side>.r-film.r-sheet{flex:1 1 100px;min-height:100px}.r-mini:not(.r-stack) .r-ctl{position:sticky;bottom:-2px;z-index:1}
+.r-mini .r-kn>:not(.r-rail),.r-stack .r-kn>:not(.r-rail){align-self:start;line-height:26px}/* 이름과 값을 조절바 높이에 맞춰, 아래 눈금 글과 떨어지게 */
+.r-mini .r-side{padding-right:10px}.r-mini.r-short .r-cap{font-size:16.5px;line-height:1.4;padding:5px 12px}.r-mini.r-short .r-rail{height:39px}/* 말이 두 줄에서 세 줄로 바뀌어도 단추 자리가 움직이지 않게 */
+.r-mini.r-stack .r-side{padding-right:8px}.r-mini.r-stack .r-hd{min-height:42px}.r-mini.r-stack .r-cap{min-height:81px}
+}
+@media screen and (max-width:1240px){.r-on .dk-controls{gap:5px;padding:8px}.r-on .dk-controls button,.r-on .dk-controls select{padding:6px 8px;font-size:13.5px}.r-on .dk-controls select{min-width:80px;flex-basis:150px}.r-on #dk-status{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+/* 전환 시간을 짧게(.01ms) 두면 모든 값이 다음 화면에야 바뀐다. 크기를 바꾼 바로 뒤에 재는 코드가 옛 값을 얻어 조절바가 듣지 않으므로 전환을 아예 끈다 */
+@media (prefers-reduced-motion:reduce){.r-on *{transition:none!important}}
+/* 글꼴 다듬기를 끈 윈도에서 크롬과 엣지는 글자 크기를 정수 픽셀로 반올림하고, 글자마다 폭도 정수로 반올림한다(viewer.js의 grid가 알아낸다). 인쇄와 PDF도 화면 배율과 관계없이 1px 단위로 그런다.
+   한글, 숫자, 기호, 빈칸이 어긋난 만큼 글자 사이로 되돌려, 줄과 쪽을 다른 PC와 한글 파일에 맞춘다. --u-px는 반올림하는 단위, --u-d와 --u-s는 그 글에서 숫자와 기호의 몫이다.
+   줄이 바뀔 일이 없는 표 칸은 --u-k:0으로 두어 숫자가 붙지 않게 한다 */
+.r-grid{--u-px:1px}
+@media screen{.r-grid{--u-px:calc(1px/var(--r-dpr,1))}
+.r-grid:not(.r-mini) #dk-document:not(.dk-measuring) .dk-page{--u-px:calc(1px/var(--dk-scale,1)/var(--r-dpr,1))}}
+.r-grid :is(.dk-page .r-doc,.r-asprint) :not(.r-cvo,.r-cvo *,.r-tch,.r-tch *,.r-bsp,svg,svg *){--u-z:round(1em,var(--u-px));--u-g:calc(@em-ga@*1em - round(@em-ga@*var(--u-z),var(--u-px)));--u-n:calc(@em-0@*1em - round(@em-0@*var(--u-z),var(--u-px)));--u-c:calc(@em-comma@*1em - round(@em-comma@*var(--u-z),var(--u-px)));--u-l:calc((var(--u-g) + (var(--u-n) - var(--u-g))*var(--u-d,0) + (var(--u-c) - var(--u-g))*var(--u-s,0))*var(--u-k,1));letter-spacing:var(--u-l);word-spacing:calc(@em-sp@*1em - round(@em-sp@*var(--u-z),var(--u-px)) - var(--u-l))}
+/* 종이에 찍을 때. 재 볼 때(.r-asprint)도 같은 값을 쓴다. 배지는 종이에 나오지 않는다 */
+@printlike{
+.r-scr{min-height:0;height:auto}
+.r-scr :is(.r-bd,.r-bds,.r-bsp){display:none!important}
+.r-scr .r-un:not(:has(b)){min-height:0}
+}
+/* 결정 기록 한 줄이 더해진 만큼 줄 간격을 줄여 한 장을 지킨다 */
+.r-scr.r-tight1{--lh:1.5;--gs:12px;--cell:5px;--gt:7px;--gb:8px}
+.r-scr.r-tight2{--lh:1.45;--gs:9px;--cell:4px;--gt:6px;--gb:6px;--go:0px}
+.r-scr.r-tight3{--lh:1.4;--gs:7px;--cell:3px;--gt:5px;--gb:5px;--go:0px;padding-top:20mm;padding-bottom:15mm}
+.r-ppr.r-tight1{--lh:1.52;--ct:10px;--gs:7px;--go:0px;--gt:6px;--gb:5px;--cell:3px}.r-ppr.r-tight2{--lh:1.46;--ct:8px;--gs:6px;--go:0px;--gt:5px;--gb:4px;--cell:2.5px}.r-ppr.r-tight3{--lh:1.4;--ct:7px;--gs:5px;--go:0px;--gt:4px;--gb:3px;--cell:2px;padding-top:20mm;padding-bottom:15mm}
+/* 나누지 못해 한 쪽을 넘은 쪽은 잘라 감추지 않고 그만큼 길어진다. 인쇄하면 다음 종이로 이어진다 */
+.dk-page:has(>.dk-page-inner>.r-over){height:auto!important;min-height:var(--dk-h);overflow:visible}.dk-page>.dk-page-inner:has(>.r-over),.r-ppr.r-over{height:auto}
+@media print{
+html:has(body.r-on),body.dk-js.r-on{background:#fff}
+.r-scr{height:296.5mm;overflow:hidden}
+.r-over.r-over{height:auto;overflow:visible;-webkit-box-decoration-break:clone;box-decoration-break:clone} /* 이어진 종이에도 여백을 둔다 */
+.r-scr.r-cover{padding-bottom:24.5mm} /* 인쇄 쪽을 0.5mm 낮춘 만큼. 표지 맨 아래 글이 화면과 같은 자리에 놓인다 */
+.r-doc .r-hot,.r-doc tr.r-warm td:not(.r-hot){background:none!important;box-shadow:none!important}
+.r-doc .r-sum.r-hot{background:#EFEFEF!important}
+.r-doc td.r-hot{font-weight:400!important}
+body.dk-js .r-doc .r-off.r-off,body.dk-js .r-off.r-off{outline:0!important;background:none!important}
+body.r-auto [data-w]{opacity:1!important}
+.r-on #dk-viewport{display:block!important}
+.r-tb,.r-fig{break-inside:avoid}
+.r-over .r-tb{break-inside:auto}
+.r-pic text{stroke:none} /* 글자의 흰 테두리까지 그리면 PDF에 글이 두 번 들어가, 복사하면 '현행 현행'이 된다 */
+}

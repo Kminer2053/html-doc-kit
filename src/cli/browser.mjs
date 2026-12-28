@@ -1,4 +1,8 @@
 // C6 브라우저 시험. Chrome을 임시 프로필로 띄워 DevTools로 조작한다. 띄울 수 없으면 "미실행"으로 보고한다
+// 일부러 건너뛴 것이 아니라 띄우지 못해 화면을 보지 못했는지
+const CHOSEN = ['제외 표식', '--no-browser', '더 새 버전', '이미 최신', 'C1~C5 실패'];
+export const unseen = (c6) => c6?.status === 'skip' && !!c6.reason && !CHOSEN.includes(c6.reason);
+export const UNSEEN = '확인하지 못한 것: 쪽 아래로 넘쳐 잘린 글이 있는지, 빈 화면이 없는지. 샌드박스 때문이면 샌드박스 밖에서 실행할 허락을 받아 check를 다시 실행하세요. 그럴 수 없으면 사용자에게 이 사실을 알리고, 파일을 브라우저로 열어 쪽마다 아래가 잘리지 않았는지 봐 달라고 하세요.';
 import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -30,7 +34,77 @@ export function findChrome() {
   return list.find((p) => p && fs.existsSync(p)) || null;
 }
 
-// 예전에 지우지 못한 임시 프로필을 치운다. 한 시간 넘게 지났고 Chrome 프로필 모양인 doc-kit-* 폴더만 지운다
+// 띄워 둔 Chrome과 임시 프로필. 오류로 끝나거나 도중에 멈춰도 남기지 않는다.
+// 강제로 끝나면(SIGKILL, Windows의 종료, 에이전트의 시간 초과) 여기까지 오지 못한다. 그때 Chrome은 launchChrome의 관이 끝내고, 프로필과 임시 파일은 sweepProfiles가 치운다
+const live = new Map();
+export function chromeArgs(chrome, profile, more = []) {
+  // Edge는 호환성 설정(__COMPAT_LAYER)이 든 환경에서 뜨면 바로 끝나고 자기를 다시 띄운다. 그러면 관이 끊겨 브라우저 시험을 하지 못하므로 다시 띄우지 않게 한다
+  const edge = /(^|[\\/])(msedge(\.exe)?|microsoft edge)$/i.test(chrome) ? ['--edge-skip-compat-layer-relaunch'] : [];
+  // Windows의 Edge는 새 프로필에도 PC에 로그인한 계정을 이어, 동기화 창을 띄우고 확장을 받아 온다. 검사하던 문서가 가려지고 확장이 문서에 끼어들 수 있어 둘 다 끈다
+  return ['--headless=new', `--user-data-dir=${profile}`, '--no-first-run', '--disable-sync', '--disable-extensions', '--disable-gpu', '--hide-scrollbars', ...edge, ...more, '--remote-debugging-port=0', '--remote-debugging-pipe', 'about:blank'];
+}
+// 화면 없는 Chrome을 띄운다. 쓰지 않는 관(3, 4번)을 함께 이어 둔다. 이쪽이 어떻게 끝나든 관이 끊기면 Chrome이 스스로 끝난다
+export function launchChrome(chrome, profile, more = []) {
+  const proc = spawn(chrome, chromeArgs(chrome, profile, more), {stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe']});
+  proc.unref(); // Chrome이 끝나지 않아도 명령은 끝난다
+  for (const s of (proc.stdio || []).slice(3)) {
+    s?.on('error', () => {});
+    s?.unref?.();
+  }
+  return proc;
+}
+export function killChrome(proc) {
+  // Windows에서는 kill이 본 프로세스만 끝낸다. 자식까지 함께 끝낸다
+  if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], {stdio: 'ignore', windowsHide: true});
+  else proc.kill('SIGKILL');
+}
+// 도중에 멈춰도 지울 임시 파일과 폴더. 시험용 사본에는 문서 내용이 그대로 들어 있어 남기면 안 된다
+const temps = new Set();
+export function guardTemp(p) {
+  guardExit();
+  temps.add(p);
+  return () => {
+    temps.delete(p);
+    fs.rmSync(p, {recursive: true, force: true});
+  };
+}
+function guardExit() {
+  if (!guardExit.on) {
+    guardExit.on = true;
+    process.on('exit', () => {
+      for (const p of temps) {
+        try {
+          fs.rmSync(p, {recursive: true, force: true});
+        } catch {}
+      }
+      const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+      for (const [p, dir] of live) {
+        try {
+          if (p.pid && p.exitCode === null && p.signalCode === null) killChrome(p);
+        } catch {}
+        // 딸린 프로세스가 끝나기 전에 폴더를 다시 만들기도 한다. 없어진 채로 있는지 보고 끝낸다
+        for (let i = 0, gone = 0; i < 20 && gone < 2; i++) {
+          try {
+            fs.rmSync(dir, {recursive: true, force: true});
+          } catch {}
+          nap(100);
+          gone = fs.existsSync(dir) ? 0 : gone + 1;
+        }
+      }
+    });
+    for (const [sig, n] of [['SIGHUP', 1], ['SIGINT', 2], ['SIGTERM', 15]]) process.once(sig, () => process.exit(128 + n));
+  }
+}
+// 돌려준 함수는 스스로 잘 닫은 뒤에 부른다
+export function guardChrome(proc, profile) {
+  guardExit();
+  live.set(proc, profile);
+  return () => live.delete(proc);
+}
+
+// 하위 폴더까지 파일이 하나도 없는지
+const hollow = (dir) => fs.readdirSync(dir, {withFileTypes: true}).every((e) => e.isDirectory() && hollow(path.join(dir, e.name)));
+// 강제로 끝나 남은 것을 치운다. 한 시간 넘게 지났고, Chrome 프로필 모양인 doc-kit-* 폴더이거나 키트만 쓰는 이름일 때만 지운다
 export function sweepProfiles({dir = os.tmpdir(), now = Date.now()} = {}) {
   let list = [];
   try {
@@ -39,14 +113,19 @@ export function sweepProfiles({dir = os.tmpdir(), now = Date.now()} = {}) {
     return;
   }
   for (const d of list) {
-    if (!d.isDirectory() || !d.name.startsWith('doc-kit-')) continue;
+    // 시험용 사본(문서 내용이 그대로 들어 있다)과, 업데이트·음성을 다루던 폴더
+    const ours = d.isDirectory() ? /^(dk-update|doc-kit-voice)-[A-Za-z0-9]{6}$/.test(d.name) : d.isFile() && /^doc-kit-(try|roundtrip)-\d+-\d{13}\.html$/.test(d.name);
+    if (!ours && !(d.isDirectory() && d.name.startsWith('doc-kit-'))) continue;
     const f = path.join(dir, d.name);
     try {
       if (now - fs.statSync(f).mtimeMs < 3600000) continue;
+      if (ours) {
+        fs.rmSync(f, {recursive: true, force: true});
+        continue;
+      }
       const chromeMade = fs.existsSync(path.join(f, 'Local State')) || fs.existsSync(path.join(f, 'DevToolsActivePort')) || fs.statSync(path.join(f, 'Default'), {throwIfNoEntry: false})?.isDirectory();
-      // Windows에서는 안쪽 파일만 지워지고 빈 폴더가 남기도 한다. mkdtemp 이름 꼴의 빈 폴더도 치운다
-      if (chromeMade) fs.rmSync(f, {recursive: true, force: true});
-      else if (/^doc-kit-[A-Za-z0-9]{6}$/.test(d.name) && !fs.readdirSync(f).length) fs.rmdirSync(f);
+      // Windows에서는 안쪽 파일만 지워지고 폴더가 남기도 한다. mkdtemp 이름 꼴이고 파일이 하나도 없는 폴더도 치운다
+      if (chromeMade || (/^doc-kit-(cdp-)?[A-Za-z0-9]{6}$/.test(d.name) && hollow(f))) fs.rmSync(f, {recursive: true, force: true});
     } catch {}
   }
 }
@@ -54,8 +133,9 @@ export function sweepProfiles({dir = os.tmpdir(), now = Date.now()} = {}) {
 async function openChrome(chrome) {
   sweepProfiles();
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-kit-'));
-  const proc = spawn(chrome, ['--headless=new', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', '--hide-scrollbars', '--remote-debugging-port=0', '--window-size=1440,900', 'about:blank'], {stdio: 'ignore'});
-  proc.unref(); // Chrome이 끝나지 않아도 명령은 끝난다
+  // 배율 100%이고 글꼴 다듬기를 끈 Windows의 크롬은 글자 폭을 픽셀로 반올림해 줄이 일찍 바뀐다. 인쇄에는 없는 일이므로 두 배 화면으로 재어, 멀쩡한 쪽을 넘쳤다고 하지 않는다
+  const proc = launchChrome(chrome, profile, ['--window-size=1440,900', '--force-device-scale-factor=2']);
+  const release = guardChrome(proc, profile);
   let failed = null;
   proc.on('error', (e) => {
     failed = e;
@@ -80,8 +160,7 @@ async function openChrome(chrome) {
         } catch {}
       }
       if (!asked || !(await wait(3000))) {
-        // Windows에서는 kill이 본 프로세스만 끝낸다. 자식까지 함께 끝낸다
-        if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(proc.pid), '/T', '/F'], {stdio: 'ignore', windowsHide: true});
+        if (process.platform === 'win32') killChrome(proc);
         else proc.kill();
         if (!(await wait(4000))) proc.kill('SIGKILL');
       }
@@ -90,6 +169,7 @@ async function openChrome(chrome) {
     for (let i = 0; i < 3; i++) {
       try {
         fs.rmSync(profile, {recursive: true, force: true, maxRetries: 5, retryDelay: 200});
+        release();
         return;
       } catch {
         await sleep(500);
@@ -143,10 +223,25 @@ async function openChrome(chrome) {
     };
     await send('Page.enable');
     await send('Runtime.enable');
+    // 움직임 줄이기를 켠 PC에서는 설명 화면이 처음부터 끝 모습으로 나와, 늦게 나타나는 화면을 놓친다. PC 설정과 상관없이 같은 조건으로 본다
+    await send('Emulation.setEmulatedMedia', {features: [{name: 'prefers-reduced-motion', value: 'no-preference'}]}).catch(() => {});
     const ev = async (expression) => {
       const r = await send('Runtime.evaluate', {expression, awaitPromise: true, returnByValue: true});
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
       return r.result.value;
+    };
+    // 긴 글은 나눠 받는다. Node 24.15의 WebSocket은 한 번에 4MB가 넘는 답을 받으면 연결을 끊는다(그림이 든 문서의 저장본은 쉽게 넘는다)
+    const evText = async (expression) => {
+      await ev(`(async()=>{window.__dkText=String(await (${expression}))})()`);
+      const got = [];
+      for (let at = 0, end = 1; at < end; ) {
+        const [part, next, all] = await ev(`(()=>{const t=window.__dkText;let e=Math.min(t.length,${at + 500000});const c=t.charCodeAt(e-1);if(e<t.length&&c>=0xD800&&c<0xDC00)e--;return [t.slice(${at},e),e,t.length]})()`);
+        got.push(part);
+        at = next;
+        end = all;
+      }
+      await ev('delete window.__dkText;1');
+      return got.join('');
     };
     const nav = async (file) => {
       const n = events.length;
@@ -158,7 +253,7 @@ async function openChrome(chrome) {
       }
       return false;
     };
-    return {send, ev, nav, errors, close: async () => {
+    return {send, ev, evText, nav, errors, close: async () => {
       closed = true;
       await close();
       ws.close();
@@ -174,6 +269,8 @@ async function openChrome(chrome) {
 // 색과 가림은 확실할 때만 안 보이는 것으로 친다(틀리게 판정하면 멀쩡한 문서의 스타일을 버리게 된다)
 const VISIBLE = `(()=>{
   const out=[];const warnings=[];
+  // 보고서는 화면용과 서면용 쪽이 함께 있어 보기마다 1쪽부터 센다
+  const label=(i)=>{const v=pages[i].dataset.dkView;if(!v)return (i+1)+'쪽';return (v==='paper'?'서면 ':'화면 ')+pages.slice(0,i+1).filter(p=>p.dataset.dkView===v).length+'쪽'};
   const pages=[...document.querySelectorAll('#dk-document > .dk-page')];
   const view=document.querySelector('#dk-viewport');
   const rgba=(s)=>{const m=/^rgba?\\(([^)]+)\\)/.exec(s);if(!m)return null;const v=m[1].split(/[\\s,\\/]+/).filter(Boolean).map(parseFloat);return {r:v[0],g:v[1],b:v[2],a:v.length>3?v[3]:1}};
@@ -258,26 +355,59 @@ const VISIBLE = `(()=>{
     });
     const shown=media.filter(m=>{const r=m.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(m).visibility==='visible'&&opacity(m,p)>=0.05});
     const blank=media.length>0&&!shown.length&&!seen;
-    if(media.length&&!shown.length&&seen)warnings.push((i+1)+'쪽 그림이 보이지 않습니다');
-    out.push({page:i+1,all,seen,sampled,covered,blank});
-    if(fixed&&inner.scrollHeight>inner.clientHeight+2)warnings.push((i+1)+'쪽 내용이 쪽 높이를 '+(inner.scrollHeight-inner.clientHeight)+'px 넘습니다');
-    else if(below)warnings.push((i+1)+'쪽 내용이 쪽 아래로 넘칩니다');
-    if(!fixed&&inner.scrollWidth>inner.clientWidth+2)warnings.push((i+1)+'쪽 내용이 쪽 폭을 '+(inner.scrollWidth-inner.clientWidth)+'px 넘습니다');
-    if(!all&&!p.querySelector('img,svg,table'))warnings.push((i+1)+'쪽이 비어 있습니다');
-    p.querySelectorAll('img').forEach(im=>{if(im.complete&&!im.naturalWidth&&!/^https?:/.test(im.src))warnings.push((i+1)+'쪽 그림을 읽지 못했습니다')});
+    if(media.length&&!shown.length&&seen)warnings.push(label(i)+' 그림이 보이지 않습니다');
+    out.push({page:label(i),all,seen,sampled,covered,blank});
+    if(fixed&&inner.scrollHeight>inner.clientHeight+2)warnings.push(label(i)+' 내용이 쪽 높이를 '+(inner.scrollHeight-inner.clientHeight)+'px 넘습니다');
+    else if(below)warnings.push(label(i)+' 내용이 쪽 아래로 넘칩니다');
+    if(!fixed&&inner.scrollWidth>inner.clientWidth+2)warnings.push(label(i)+' 내용이 쪽 폭을 '+(inner.scrollWidth-inner.clientWidth)+'px 넘습니다');
+    if(!all&&!p.querySelector('img,svg,table'))warnings.push(label(i)+'이 비어 있습니다');
+    p.querySelectorAll('img').forEach(im=>{if(im.complete&&!im.naturalWidth&&!/^https?:/.test(im.src))warnings.push(label(i)+' 그림을 읽지 못했습니다')});
   });
   dkKit.go(0);
   return {out,warnings};
 })()`;
 
+// 보고서(1.9.0): 설명 조각마다 가운데와 끝 모습을 그려 보고, 인쇄하면 한 장을 넘는 쪽을 잰다
+const REPORT = `(()=>{
+  if(!window.dkReport)return null;
+  const r=dkReport;const bad=[],late=[];
+  r.model.cues.forEach((c)=>{
+    try{
+      r.open('badge',[c.id],-1,c.title);
+      for(const k of [0.5,1]){r.seek(0,c.dur*k);if(!document.querySelector('.r-film svg *'))(k<1?late:bad).push(c.id)}
+    }catch(e){bad.push(c.id+'('+e.message+')')}
+  });
+  r.close();dkKit.go(0);
+  const label=(i)=>{const v=dkKit.pages[i].dataset.dkView;return (v==='paper'?'서면 ':'화면 ')+dkKit.pages.slice(0,i+1).filter(p=>p.dataset.dkView===v).length+'쪽'};
+  return {bad:[...new Set(bad)],late:late.filter((x)=>!bad.includes(x)),over:r.overPrint().map((o)=>[label(o.i),label(o.i)+' 내용이 쪽 높이를 '+o.px+'px 넘습니다'])};
+})()`;
+
 // 저장·편집·이동·메모 단추가 실제로 보이고 눌리는가
-const CONTROLS = `['dk-edit','dk-save','dk-next','dk-notes'].filter((id)=>{
+const CONTROLS = `(window.dkReport?['dk-edit','dk-save','dk-next','r-v-paper',...(dkReport.model.cues.some((c)=>!c.skip)?['r-auto']:[]),'r-exp']:['dk-edit','dk-save','dk-next','dk-notes']).filter((id)=>{
   const e=document.querySelector('#'+id);if(!e)return true;
   const r=e.getBoundingClientRect();if(!r.width||!r.height||getComputedStyle(e).visibility!=='visible')return true;
   let op=1;for(let x=e;x;x=x.parentElement)op*=parseFloat(getComputedStyle(x).opacity);if(op<0.05)return true;
   const t=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
   return !t||!(t===e||e.contains(t));
 })`;
+
+// 녹음한 음성을 보고서에 맞춘다. 브라우저에서 직접 넣을 때와 같은 코드를 쓴다
+export async function decodeRecordings(file, list, name) {
+  const chrome = findChrome();
+  if (!chrome || typeof WebSocket === 'undefined') throw new Error('음성을 읽으려면 Chrome이 필요합니다. 브라우저로 보고서를 열어 목소리 > 직접 녹음한 음성 넣기를 쓰세요');
+  const b = await openChrome(chrome);
+  try {
+    if (!(await b.nav(file)) || !(await b.ev('!!window.dkReport'))) throw new Error('보고서를 열지 못했습니다');
+    const out = [];
+    for (const x of list) {
+      out.push(await b.ev(`(async()=>{const x=${JSON.stringify(x)};try{const c=dkReport.model.cues.find((c)=>c.id===x.id);const f=new File([Uint8Array.from(atob(x.b64),(c)=>c.charCodeAt(0))],x.name,{type:x.type});await dkReport.putAudio(c,f,${JSON.stringify(name)});return {id:x.id,voice:c.voice}}catch(e){return {id:x.id,error:e.message}}})()`));
+      out[out.length - 1].b64 = x.b64;
+    }
+    return out;
+  } finally {
+    await b.close().catch(() => {});
+  }
+}
 
 export async function browserCheck(file, {timeout = 45000} = {}) {
   const chrome = findChrome();
@@ -289,7 +419,7 @@ export async function browserCheck(file, {timeout = 45000} = {}) {
   } catch (e) {
     return {status: 'skip', reason: `브라우저를 띄우지 못했습니다: ${e.message}`, warnings: []};
   }
-  let tmp = null;
+  let drop = null;
   const fail = (reason, warnings = []) => ({status: 'fail', reason, warnings});
   // 준비 시간 초과는 문서 탓이 아닐 수 있다(늦는 인터넷 그림, 스크립트가 꺼진 환경). 키트 코드가 사라진 경우만 실패다
   const notReady = async (label, warnings = []) => {
@@ -306,22 +436,36 @@ export async function browserCheck(file, {timeout = 45000} = {}) {
     if (broken.length) return fail(`조작 막대가 보이지 않거나 눌리지 않습니다: ${broken.join(', ')}`);
     const {out, warnings} = await b.ev(VISIBLE);
     const dark = out.filter((p) => (p.all >= 2 && p.seen / p.all < 0.5) || (p.sampled >= 2 && p.covered === p.sampled) || p.blank);
-    if (dark.length) return fail(`본문이 보이지 않는 쪽이 있습니다: ${dark.map((p) => p.page).join(', ')}쪽`, warnings);
-    const pages = await b.ev(`dkKit.state().pages`);
-    if (pages > 1) {
+    if (dark.length) return fail(`본문이 보이지 않는 쪽이 있습니다: ${dark.map((p) => p.page).join(', ')}`, warnings);
+    const rep = await b.ev(REPORT);
+    if (rep) {
+      if (rep.bad.length) return fail(`설명 화면을 그리지 못했습니다: ${rep.bad.join(', ')}`, warnings);
+      if (rep.late.length) return fail(`설명을 반쯤 읽을 때까지 화면이 비어 있습니다: ${rep.late.join(', ')}. 대본에서 그 조각의 첫 [!…]을 첫 문장 앞으로 옮기세요`, warnings);
+      if (b.errors.length) return fail(`스크립트 오류: ${b.errors[0]}`, warnings);
+      // 같은 쪽을 두 번 알리지 않는다. 종이에 찍히는 모양으로 잰 값을 남긴다
+      for (const [page, m] of rep.over) {
+        const i = warnings.findIndex((w) => w.startsWith(`${page} 내용이 쪽 높이를 `));
+        warnings.splice(i < 0 ? warnings.length : i, i < 0 ? 0 : 1, m);
+      }
+    }
+    // 1.8까지의 파일에는 shown이 없다. 모든 쪽이 보이는 것으로 본다
+    const shown = await b.ev(`dkKit.state().shown||Array.from({length:dkKit.state().pages},(v,i)=>i)`);
+    if (shown.length > 1) {
       await b.ev(`document.querySelector('#dk-next').click();1`);
-      if ((await b.ev(`dkKit.state().index`)) !== 1) return fail('쪽 이동이 되지 않습니다', warnings);
+      if ((await b.ev(`dkKit.state().index`)) !== shown[1]) return fail('쪽 이동이 되지 않습니다', warnings);
       await b.ev(`dkKit.go(0);1`);
     }
     // 글자 칸이 없는 문서(그림만 있음)는 메모 칸으로 시험한다
+    await b.ev(`dkKit.setEditing&&dkKit.setEditing(true);1`); // 1.9.0부터 편집을 끈 채 열린다
     await b.ev(`(()=>{const h=[...document.querySelectorAll('.dk-page.dk-active [data-dk-host]')].find(x=>x.getClientRects().length);if(h){h.focus();const r=document.createRange();r.selectNodeContents(h);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r);return 1}document.querySelector('#dk-notes').click();document.querySelector('#dk-note-text').focus();return 2})()`);
     await b.send('Input.insertText', {text: '시'});
     await sleep(60);
     if (!(await b.ev(`dkKit.state().dirty`))) return fail('글자 입력이 되지 않습니다', warnings);
-    const saved = await b.ev(`dkKit.cleanHtml()`);
+    const saved = await b.evText(`dkKit.cleanHtml()`);
     const leftovers = inspect(saved).errors;
     if (leftovers.length) return fail(`저장본이 온전하지 않습니다: ${leftovers[0]}`, warnings);
-    tmp = path.join(os.tmpdir(), `doc-kit-roundtrip-${process.pid}-${Date.now()}.html`);
+    const tmp = path.join(os.tmpdir(), `doc-kit-roundtrip-${process.pid}-${Date.now()}.html`);
+    drop = guardTemp(tmp);
     fs.writeFileSync(tmp, saved);
     b.errors.length = 0;
     if (!(await b.nav(tmp))) return notReady('저장본 ', warnings);
@@ -336,7 +480,7 @@ export async function browserCheck(file, {timeout = 45000} = {}) {
     return {status: 'fail', reason: `브라우저 시험을 끝내지 못했습니다: ${e.message}`, warnings: [], blame: 'env'};
   } finally {
     limit.cancel();
-    if (tmp) fs.rmSync(tmp, {force: true});
+    drop?.();
     await b.close().catch(() => {});
   }
 }

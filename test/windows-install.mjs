@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {codexTrusted, doctor, install, nodeToken, parseRegPath, pathNode, persistentPath, probeNode, stableNode, uninstall} from '../src/cli/install.mjs';
-import {sweepProfiles} from '../src/cli/browser.mjs';
+import {SAFE_NODE, codexTrusted, doctor, install, nodeNote, nodeToken, parseRegPath, pathNode, persistentPath, probeNode, stableNode, uninstall} from '../src/cli/install.mjs';
+import {chromeArgs, sweepProfiles} from '../src/cli/browser.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dk-wintest-'));
@@ -98,6 +98,13 @@ try {
   ok('재설치: 예전 따옴표 꼴 훅은 바뀌고 사용자 훅은 남음', !cmds(claude).some((c) => c.startsWith('"C:')) && !cmds(cursor).some((c) => c.startsWith('"C:')) && cmds(claude).includes('say done') && claude.hooks.Stop.flatMap((h) => h.hooks).filter((x) => x.command.includes('hook claude stop')).length === 1);
   ok('Claude Code PostToolUse 대상에 PowerShell', claude.hooks.PostToolUse.at(-1).matcher === 'Write|Edit|MultiEdit|Bash|PowerShell');
 
+  // Node 판: 낮아도 막지 않고 올릴 판을 알린다
+  const seen = Object.fromEntries(['20.20.2', '22.22.2', '22.24.0', '23.11.1', '24.15.0', '24.24.0', '25.9.0', '26.15.1', '27.0.0'].map((v) => [v, nodeNote(v)]));
+  ok('doctor: Node 22 미만은 문제', seen['20.20.2'][0] === false, seen['20.20.2'][1]);
+  ok('doctor: 보안 수정이 빠진 Node는 주의와 올릴 버전', seen['22.22.2'][0] === null && seen['22.22.2'][1].includes(SAFE_NODE[22]) && seen['24.15.0'][0] === null && seen['24.15.0'][1].includes(SAFE_NODE[24]), JSON.stringify(seen));
+  ok('doctor: 지원이 끝난 Node 계열은 주의', ['23.11.1', '25.9.0'].every((v) => seen[v][0] === null && seen[v][1].includes('지원이 끝난')), JSON.stringify(seen));
+  ok('doctor: 보안판과 그 뒤의 Node는 정상', ['22.24.0', '24.24.0', '26.15.1', '27.0.0'].every((v) => seen[v][0] === true), JSON.stringify(seen));
+
   // 3. doctor: 맨 node 꼴을 Node 경로 없음으로 보지 않는다
   const dOk = doctor({home, ...W(good)});
   ok('doctor: 맨 node 꼴 훅은 PATH에서 찾히면 정상', !dOk.some((l) => l.includes('Node 경로 없음')), dOk.join('\n'));
@@ -116,12 +123,45 @@ try {
   ok('doctor(Windows): 따옴표 꼴이면 PowerShell 주의', dQuoted.some((l) => l.startsWith('주의') && l.includes('PowerShell')), dQuoted.join('\n'));
   ok('doctor: 따옴표 경로의 Node가 있으면 Node 경로 없음이 아님', !dQuoted.some((l) => l.includes('Node 경로 없음')), dQuoted.join('\n'));
 
+  // 다른 프로그램이 스킬 폴더를 잠깐 또는 내내 잡고 있어도 설치가 멈추거나 임시 폴더를 남기지 않는다
+  const shared = path.join(home, '.agents', 'skills', 'html-doc-kit');
+  const spare = () => fs.readdirSync(path.dirname(shared)).filter((x) => x.includes('.tmp-'));
+  const rename = fs.renameSync;
+  const busy = (times) => {
+    let n = 0;
+    fs.renameSync = (a, b) => {
+      if (b === shared && n++ < times) throw Object.assign(new Error('잠김'), {code: 'EPERM'});
+      return rename(a, b);
+    };
+    try {
+      install({home, ...W(good)});
+      return n;
+    } finally {
+      fs.renameSync = rename;
+    }
+  };
+  const whole = () => ['SKILL.md', 'scripts/doc-kit.mjs'].every((x) => fs.existsSync(path.join(shared, x)));
+  const once = busy(3);
+  ok('설치: 폴더가 잠깐 잠기면 기다렸다 다시 바꿈', once === 4 && whole() && !spare().length, `${once} ${spare()}`);
+  busy(Infinity);
+  ok('설치: 끝내 잠겨 있으면 제자리에 덮어써서 스킬을 비워 두지 않음', whole() && !spare().length, spare().join());
+  const stale = (name, age) => {
+    const d = `${shared}.tmp-${name}`;
+    fs.mkdirSync(d, {recursive: true});
+    fs.utimesSync(d, (Date.now() - age) / 1000, (Date.now() - age) / 1000);
+  };
+  stale('111', 2 * 3600000);
+  stale('222', 1000);
+  install({home, ...W(good)});
+  ok('설치: 멈춘 설치가 남긴 임시 폴더는 치우고 방금 만든 것은 둠', spare().join() === 'html-doc-kit.tmp-222', spare().join());
+
   // 5. 제거는 두 꼴을 다 지운다
   const s = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'settings.json'), 'utf-8'));
   s.hooks.Stop.push({hooks: [{type: 'command', command: `node "${bin}" hook claude stop`}]});
   fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify(s));
   uninstall({home});
-  const left = ['.claude/settings.json', '.codex/hooks.json', '.cursor/hooks.json'].map((f) => fs.readFileSync(path.join(home, f), 'utf-8')).join('\n');
+  const left = ['.claude/settings.json', '.codex/hooks.json', '.cursor/hooks.json'].map((f) => path.join(home, f)).filter((f) => fs.existsSync(f)).map((f) => fs.readFileSync(f, 'utf-8')).join('\n'); // 남길 것이 없는 설정 파일은 지운다
+  ok('제거: 남은 임시 폴더도 지움', !fs.existsSync(path.dirname(shared)) || !spare().length);
   ok('제거: 두 꼴의 우리 훅이 모두 빠지고 사용자 훅은 남음', !/doc-kit\.mjs"?\s+hook\s/.test(left) && left.includes('say done'), left);
 
   // 6. 남은 임시 프로필 정리
@@ -148,7 +188,30 @@ try {
   const notDir = path.join(tmp, 'doc-kit-roundtrip-1.html');
   fs.writeFileSync(notDir, 'x');
   fs.utimesSync(notDir, hourAgo, hourAgo);
+  // 강제로 끝나면 남는 것: 파일은 지워지고 하위 폴더만 남은 프로필, 시험용 사본, 업데이트·음성 폴더
+  const nest = (name, file) => {
+    const d = path.join(tmp, name);
+    fs.mkdirSync(path.join(d, 'Crashpad', 'reports'), {recursive: true});
+    if (file) fs.writeFileSync(path.join(d, 'Crashpad', 'reports', 'mine.txt'), 'x');
+    fs.utimesSync(d, hourAgo, hourAgo);
+    return d;
+  };
+  const one = (name, stale = true) => {
+    const f = path.join(tmp, name);
+    fs.writeFileSync(f, 'x');
+    if (stale) fs.utimesSync(f, hourAgo, hourAgo);
+    return f;
+  };
+  const gone = [nest('doc-kit-iiiiii'), nest('doc-kit-cdp-jjjjjj'), one('doc-kit-try-4242-1798349415906.html'), one('doc-kit-roundtrip-7-1798349415906.html'), mk('dk-update-kkkkkk', 'pack.tgz'), mk('doc-kit-voice-llllll', 'a.wav')];
+  const kept = [nest('doc-kit-mmmmmm', true), one('doc-kit-try-4243-1798349415906.html', false), one('doc-kit-try-메모.html'), one('doc-kit-try-4242-1798349415906.md'), mk('dk-update-nnnnnn', 'pack.tgz', false), mk('dk-update-내 자료', 'a.txt')];
   sweepProfiles({dir: tmp});
+  const names = (l, want) => l.filter((f) => fs.existsSync(f) !== want).map((f) => path.basename(f));
+  ok('정리: 강제로 끝나 남은 껍데기 프로필·시험용 사본·업데이트·음성 폴더도 지움', !names(gone, false).length, names(gone, false));
+  ok('정리: 파일이 든 폴더, 한 시간이 안 된 것, 이름이 다른 것은 둠', !names(kept, true).length, names(kept, true));
+  const flag = '--edge-skip-compat-layer-relaunch';
+  const uses = (exe) => chromeArgs(exe, 'p').includes(flag);
+  ok('Edge는 자기를 다시 띄우지 않게 띄우고, 다른 브라우저에는 그 옵션을 주지 않음', ['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'].every(uses) && !['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', '/usr/bin/chromium', '/tmp/msedge/chrome'].some(uses));
+  ok('검사용 브라우저는 계정과 동기화하지 않고 확장도 쓰지 않음', ['msedge.exe', '/usr/bin/chromium'].every((exe) => ['--disable-sync', '--disable-extensions'].every((f) => chromeArgs(exe, 'p').includes(f))));
   ok('정리: 한 시간 넘은 Chrome 프로필 모양 doc-kit-* 폴더만 지움', ![a, b, c].some((d) => fs.existsSync(d)) && [fresh, plain, other, notDir].every((d) => fs.existsSync(d)));
   sweepProfiles({dir: path.join(root, 'no-such-dir')});
   ok('정리: 임시 폴더가 없어도 오류 없음', true);
@@ -160,9 +223,11 @@ try {
   ok('Codex 승인: macOS 키(큰따옴표·슬래시)도 그대로', codexTrusted(macConf, 'stop') && !codexTrusted(macConf, 'post_tool_use'));
   ok('Codex 승인: 큰따옴표 안 이중 역슬래시 키도 알아봄', codexTrusted('[hooks.state."C:\\\\Users\\\\U\\\\.codex\\\\hooks.json:stop:0:0"]\ntrusted_hash = "x"', 'stop'));
   ok('Codex 승인: 따옴표 짝이 안 맞으면 아님', !codexTrusted('[hooks.state."C:/u/.codex/hooks.json:stop:0:0\']\ntrusted_hash = "x"', 'stop'));
+  const elsewhere = '[hooks.state."/w/repo/.codex/hooks.json:stop:0:0"]\ntrusted_hash = "x"\n[hooks.state."/Users/a/.codex/hooks.json:stop:0:0"]\ntrusted_hash = "y"\n';
+  ok('Codex 승인: 다른 폴더의 훅이나 앞자리 사용자 훅의 승인을 우리 것으로 보지 않음', codexTrusted(elsewhere, 'stop', ['/Users/a/.codex/hooks.json'], '0:0') && !codexTrusted(elsewhere, 'stop', ['/Users/a/.codex/hooks.json'], '1:0') && !codexTrusted(elsewhere, 'stop', ['/Users/b/.codex/hooks.json'], '0:0'));
   // W6: 설치에 쓰는 묶음 파일에도 같은 판이 들어가야 한다(소스만 고치고 다시 묶지 않은 일이 있었다)
   const bundled = fs.readFileSync(path.join(here, '..', 'skill', 'html-doc-kit', 'scripts', 'doc-kit.mjs'), 'utf-8');
-  ok('묶음 파일: Windows Codex 승인 키 정규식과 --no-daemon 안내가 들어 있음', bundled.includes(`hooks\\\\.state\\\\.(["'])`) && bundled.includes('--no-daemon'));
+  ok('묶음 파일: Windows Codex 승인 키 정규식과 --no-daemon 안내가 들어 있음', bundled.includes(String.raw`hooks\.state\.(["'])`) && bundled.includes('--no-daemon'));
 } catch (e) {
   ok('예외 없이 끝남', false, e.stack);
 } finally {

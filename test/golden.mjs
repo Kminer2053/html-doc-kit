@@ -7,13 +7,15 @@ import {open} from './lib/cdp.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.join(here, 'out', 'golden');
-fs.mkdirSync(out, {recursive: true});
 const CLI = path.join(here, '../skill/html-doc-kit/scripts/doc-kit.mjs');
 const ORIG = process.env.DOC_KIT_GOLDEN_DECK || path.join(here, '..', 'internal', 'golden-deck.html');
-if (!fs.existsSync(ORIG)) {
+// 링크를 못 만드는 PC(Windows)에서는 경로만 적힌 짧은 글 파일로 받아진다
+if (!fs.existsSync(ORIG) || !/<html|<!doctype/i.test(fs.readFileSync(ORIG, 'utf-8').slice(0, 2000))) {
   console.log('SKIP 원본 장표 없음');
   process.exit(0);
 }
+fs.rmSync(out, {recursive: true, force: true}); // 지난 실행의 백업과 그림이 쌓이지 않게 한다
+fs.mkdirSync(out, {recursive: true});
 const html = fs.readFileSync(ORIG, 'utf-8');
 const i = html.indexOf('const BOOK=') + 'const BOOK='.length;
 const book = JSON.parse(html.slice(i, html.indexOf(';const $=s=>', i)));

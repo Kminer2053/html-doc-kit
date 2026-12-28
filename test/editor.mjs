@@ -23,7 +23,7 @@ const check = (name, ok, extra = '') => {
   console.log((ok ? 'PASS ' : 'FAIL ') + name + (extra !== '' ? '  → ' + extra : ''));
 };
 
-const b = await open(1600, 1000);
+const b = await open(1600, 1000, {edit: true});
 const autoDialog = setInterval(async () => {
   const hit = b.events.findLast((e) => e.method === 'Page.javascriptDialogOpening' && !e.done);
   if (hit) {
@@ -32,7 +32,7 @@ const autoDialog = setInterval(async () => {
   }
 }, 50);
 
-const DRAFT = `'dk-draft:'+document.documentElement.dataset.docId+':'+document.documentElement.dataset.docRev`;
+const DRAFT = `'dk-draft:'+document.documentElement.dataset.docId+':'+document.documentElement.dataset.docRev+':'+location.pathname`;
 const ACTIVE = `.dk-page.dk-active`;
 const findHost = (txt) => `[...document.querySelectorAll('${ACTIVE} [data-dk-host]')].find(h=>h.innerText.includes(${JSON.stringify(txt)}))`;
 const caretEnd = (sel) => b.ev(`(()=>{const h=${sel};h.focus();const r=document.createRange();r.selectNodeContents(h);r.collapse(false);const s=getSelection();s.removeAllRanges();s.addRange(r);return 1})()`);
@@ -54,6 +54,7 @@ const reload = async () => {
   for (let i = 0; i < 200 && !b.events.slice(n).some((e) => e.method === 'Page.loadEventFired'); i++) await sleep(50);
   await sleep(500);
   await ready();
+  await b.ev('dkKit.setEditing(true);1'); // 문서는 편집을 끈 채 열린다
 };
 const drop = async () => {
   await b.ev(`document.querySelector('.dk-banner [data-a=drop]')?.click();1`);
@@ -90,7 +91,7 @@ const scenario = async (name, hash, fn) => {
 
 // ───────────── t2: 입력·서식·저장 ─────────────
 await scenario('입력·메모·제목·저장·다시 열기', '#15', async () => {
-  check('시작 시 편집 켜짐', await b.ev(`document.body.classList.contains('dk-editing')&&document.querySelectorAll('[contenteditable=true]').length>500`), String(await b.ev(`document.querySelectorAll('[contenteditable=true]').length`)));
+  check('편집을 켜면 모든 칸이 열림', await b.ev(`document.body.classList.contains('dk-editing')&&document.querySelectorAll('[contenteditable=true]').length>500`), String(await b.ev(`document.querySelectorAll('[contenteditable=true]').length`)));
 
   // 1. 클릭해서 글자 치기
   const p = findHost('연간 실적');
@@ -177,8 +178,8 @@ await scenario('입력·메모·제목·저장·다시 열기', '#15', async () 
   await drop();
   check('다시 열면 고친 글자 유지', await b.ev(`${findHost('둘째 줄')}!=null&&${findHost('뷁쀍테스')}!=null`));
   check('다시 열면 제목·메모 유지', await b.ev(`document.querySelector('#dk-picker').options[14].textContent.endsWith('(수정)')&&dkKit.state().book.pages[14].notes.endsWith('메모추가문장')`));
-  check('다시 열어도 편집 켜짐', await b.ev(`document.body.classList.contains('dk-editing')&&document.querySelectorAll('[contenteditable=true]').length>500`));
-  const again = await b.ev(`dkKit.cleanHtml()`);
+  check('다시 열어 편집을 켜도 모든 칸이 열림', await b.ev(`document.body.classList.contains('dk-editing')&&document.querySelectorAll('[contenteditable=true]').length>500`));
+  const again = await b.evText(`dkKit.cleanHtml()`);
   check('다시 저장해도 파일이 그대로(찌꺼기 안 쌓임)', again === saved, again.length + ' vs ' + saved.length);
   if (again !== saved) {
     let i = 0;
@@ -272,7 +273,9 @@ await scenario('내려받기 저장', '#15', async () => {
   fs.mkdirSync(dl);
   await b.send('Browser.setDownloadBehavior', {behavior: 'allow', downloadPath: dl});
   await b.ev(`window.showSaveFilePicker=undefined;document.querySelector('#dk-save').click();1`);
-  for (let i = 0; i < 60 && !fs.readdirSync(dl).some((f) => f.endsWith('.html')); i++) await sleep(100);
+  // 크롬은 다 받은 파일을 만든 뒤 임시 파일(.crdownload)을 지우므로, 둘 다 끝날 때까지 기다린다
+  const settled = (names) => names.some((f) => f.endsWith('.html')) && !names.some((f) => f.endsWith('.crdownload'));
+  for (let i = 0; i < 60 && !settled(fs.readdirSync(dl)); i++) await sleep(100);
   const got = fs.readdirSync(dl);
   check('내려받기로 저장', got.length === 1 && got[0] === 'work.html', got.join(','));
   check('내려받음 표시', (await status()).startsWith('내려받음'), await status());
@@ -548,7 +551,7 @@ await scenario('그림 옮기기: 저장 뒤 다시 열기', '#1', async () => {
   await drag(60, 40);
   const trSaved = await translate();
   const movedRect = await rectOf(IMG);
-  const html = await b.ev(`dkKit.cleanHtml()`);
+  const html = await b.evText(`dkKit.cleanHtml()`);
   const file = path.join(out, 'moved.html');
   fs.writeFileSync(file, html);
   await b.nav('about:blank');
@@ -559,7 +562,7 @@ await scenario('그림 옮기기: 저장 뒤 다시 열기', '#1', async () => {
   check('옮긴 위치가 저장 파일에 남음', trSaved !== '' && html.includes('translate'), trSaved);
   const reopened = await rectOf(`document.querySelector('${ACTIVE} img')`);
   check('다시 열어도 같은 위치', trAfter === trSaved && Math.abs(reopened.left - movedRect.left) < 1.5 && Math.abs(reopened.top - movedRect.top) < 1.5, `${trAfter} / ${trSaved}`);
-  const again = await b.ev(`dkKit.cleanHtml()`);
+  const again = await b.evText(`dkKit.cleanHtml()`);
   check('옮긴 뒤 다시 저장해도 파일이 그대로', again === html, again.length + ' vs ' + html.length);
 });
 

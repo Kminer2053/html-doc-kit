@@ -1,19 +1,38 @@
 /* html-doc-kit 화면. 문서의 CSS는 만들 때 쪽 안으로 가두므로 여기를 건드리지 못한다. 저장한 파일을 인쇄해도 조작 막대는 나오지 않는다 */
+/* 휴대폰 브라우저가 글자만 따로 키우지 않게 한다 */
+html,.dk-page{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .dk-page{position:relative;box-sizing:border-box;width:var(--dk-w,794px);min-height:var(--dk-min,0);background:#fff;color:#182d42;contain:layout paint;zoom:var(--dk-scale,1);margin:0 auto 24px}
 .dk-page[data-dk-fixed]{height:var(--dk-h);overflow:hidden}
-.dk-page-inner{position:relative;box-sizing:border-box;width:100%;min-height:100%;height:auto}
+/* 폭은 auto다. 100%로 두면 문서의 body에 바깥 여백이 있을 때 그만큼 쪽 밖으로 밀려 오른쪽이 잘린다 */
+.dk-page-inner{position:relative;box-sizing:border-box;width:auto;min-height:100%;height:auto}
 .dk-page[data-dk-fixed] .dk-page-inner{height:100%}
 /* 높이가 내용만큼인 쪽에서 폭을 넘는 표·그림은 잘리지 않고 가로로 스크롤해 본다. 세로는 쪽과 함께 늘어난다 */
 .dk-page:not([data-dk-fixed]) .dk-page-inner{overflow-x:auto;overflow-y:hidden}
 .dk-measuring .dk-page{zoom:1!important}
 .dk-source-page{top:auto;left:auto}
 /* 고정 크기 쪽에서는 원래 쪽 요소가 쪽 높이를 채운다. 안쪽에서 height:100%로 쪽을 채우는 장표가 높이 0으로 접히지 않게. 문서 CSS가 높이를 정하면 그쪽이 이긴다 */
-:where(.dk-page[data-dk-fixed]>.dk-page-inner>.dk-source-page){box-sizing:border-box;height:100%}
+/* flow-root는 첫 제목의 위 여백이 쪽 요소 밖으로 새어 쪽 전체를 아래로 미는 것을 막는다(바닥글이 그만큼 잘린다) */
+:where(.dk-page[data-dk-fixed]>.dk-page-inner>.dk-source-page){box-sizing:border-box;height:100%;display:flow-root}
 body.dk-js{margin:0;height:100vh;overflow:hidden;background:#24384c}
+html:has(>body.dk-stay){overscroll-behavior-x:none}
+body.dk-stay{overscroll-behavior-x:none}
 body.dk-js #dk-document>.dk-page:not(.dk-active){display:none}
 body.dk-js.dk-reading #dk-document>.dk-page:not(.dk-active){display:block}
+/* 다른 보기의 쪽(보고서의 화면용·서면용)은 보지도 찍지도 않는다 */
+body.dk-js #dk-document>.dk-page.dk-offview:not(.dk-active){display:none}
 body.dk-js .dk-page{margin:0 auto;box-shadow:0 2px 20px #0005}
 body.dk-js.dk-reading .dk-page{margin:0 auto 30px}
+/* 통째로 줄여 그리는 쪽(kit.js의 setWhole). 글자 크기는 그대로 앉히고 그림처럼 줄인다. 어떤 크기에서도 줄이 같다 */
+@media screen{
+body.dk-js #dk-document:not(.dk-measuring)>.dk-page.dk-whole{zoom:1;width:calc(var(--dk-w)*var(--dk-scale,1));min-height:0}
+body.dk-js #dk-document:not(.dk-measuring)>.dk-page.dk-whole[data-dk-fixed]{height:calc(var(--dk-h)*var(--dk-scale,1))}
+body.dk-js #dk-document:not(.dk-measuring)>.dk-page.dk-whole>.dk-page-inner{width:var(--dk-w);transform:scale(var(--dk-scale,1));transform-origin:0 0}
+body.dk-js #dk-document:not(.dk-measuring)>.dk-page.dk-whole[data-dk-fixed]>.dk-page-inner{height:var(--dk-h)}
+/* 쪽 상자는 화면 점에 맞춰 그려지고 줄인 내용은 그렇지 않아, 어두운 장표의 가장자리에 흰 바탕이 한 줄 비친다. 바탕을 내용 쪽에, 가장자리보다 조금 안쪽까지만 칠한다 */
+body.dk-js:not(.r-on) #dk-document:not(.dk-measuring)>.dk-page.dk-whole[data-dk-fixed]{background:none}
+body.dk-js:not(.r-on) #dk-document:not(.dk-measuring)>.dk-page.dk-whole[data-dk-fixed]>.dk-page-inner{background:linear-gradient(#fff,#fff) center/calc(100% - 8px) calc(100% - 8px) no-repeat}
+body.dk-js #dk-document:not(.dk-measuring)>.dk-page.dk-whole:not([data-dk-fixed])>.dk-page-inner{margin-bottom:calc(var(--dk-tall,0px)*(var(--dk-scale,1) - 1))}
+}
 #dk-workspace{display:block}
 body.dk-js #dk-workspace{position:fixed;top:58px;bottom:28px;left:0;right:0;display:flex;gap:12px;padding:10px 12px;box-sizing:border-box}
 body.dk-js #dk-viewport{flex:1;min-width:0;overflow:auto}
@@ -23,7 +42,9 @@ body.dk-js:not(.dk-reading) #dk-document{justify-content:center}
 .dk-ui{font:13px/1.3 'Apple SD Gothic Neo','Malgun Gothic','DocKit Sans KR','Noto Sans KR',sans-serif;color:#ecf4ff;letter-spacing:normal;text-align:left}
 .dk-ui[hidden]{display:none!important}
 .dk-ui button,.dk-ui select{font:inherit;background:#29485f;color:inherit;border:1px solid #607588;padding:6px 10px;border-radius:4px;cursor:pointer}
-.dk-ui button:hover,.dk-ui button:focus-visible{background:#3d647e;outline:2px solid #80d9e1;outline-offset:1px}
+.dk-ui button:focus-visible{background:#3d647e;outline:2px solid #80d9e1;outline-offset:1px}
+/* 휴대폰에서는 누른 단추에 테두리가 남아 켜진 단추처럼 보인다 */
+@media(hover:hover){.dk-ui button:hover{background:#3d647e;outline:2px solid #80d9e1;outline-offset:1px}}
 .dk-ui button[aria-pressed=true]{background:#096c95}
 .dk-ui button:disabled{opacity:.4}
 .dk-controls{position:fixed;top:0;left:0;right:0;z-index:900;height:58px;display:flex;gap:8px;align-items:center;padding:8px 16px;background:#142c43}
@@ -63,12 +84,29 @@ body.dk-editing [data-dk-empty=inline]{display:inline-block;vertical-align:top}
 ::highlight(dk-find-now){background-color:#ff922b;color:#000}
 .dk-back{position:fixed;left:16px;bottom:40px;z-index:950;max-width:min(560px,calc(100vw - 32px));padding:9px 16px;font-size:14px;font-weight:700;color:#fff;background:#096c95;border:1px solid #80d9e1;border-radius:999px;box-shadow:0 3px 12px #0006;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dk-back:hover,.dk-back:focus-visible{background:#0b82b3;outline:2px solid #80d9e1;outline-offset:1px}
+/* 처음 열 때 잠깐 나오는 알림. 누르기는 그대로 뒤로 간다 */
+.dk-tip{position:fixed;left:50%;bottom:44px;z-index:940;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);padding:11px 18px;font-size:15px;text-align:center;word-break:keep-all;text-wrap:balance;color:#fff;background:#142c43;border:1px solid #80d9e1;border-radius:999px;box-shadow:0 3px 12px #0006;pointer-events:none;transition:opacity .35s}
+.dk-tip.dk-gone{opacity:0}
 .dk-modal{position:fixed;inset:0;z-index:1001;display:flex;align-items:flex-start;justify-content:center;padding-top:90px;background:#0006}
 .dk-banner{display:flex;gap:10px;align-items:center;padding:12px 16px;background:#142c43;border:1px solid #ffd283;border-radius:6px;box-shadow:0 3px 12px #0006}
+/* 좁은 화면에서는 막대를 옆으로 밀어야 하므로 고치기와 저장을 앞에 둔다. 보고서는 제 배치를 쓴다 */
+@media(max-width:640px){body:not(.r-on) :is(#dk-prev,#dk-next,#dk-position,#dk-picker){order:-2}body:not(.r-on) :is(#dk-edit,#dk-save){order:-1}body:not(.r-on) #dk-position{min-width:44px}}
 @media(max-width:1024px){.dk-controls{font-size:11px;gap:5px;padding:6px}.dk-ui button{padding:6px}.dk-speaker{width:305px;font-size:14px}}
+/* 눕힌 휴대폰(kit.js의 setLow): 막대와 안내 줄을 숨기고 쪽을 화면에 꽉 채운다. 화면을 누르면 위에 겹쳐 나온다 */
+@media screen{
+body.dk-low .dk-controls{height:46px;padding:5px 8px}
+body.dk-low #dk-workspace{top:0;bottom:0;padding:0}
+body.dk-low.dk-editing #dk-workspace{top:46px}
+body.dk-low .dk-find{top:52px}
+body.dk-low .dk-back{bottom:10px}
+body.dk-low .dk-foot{text-align:center}
+body.dk-low:not(.dk-bar) .dk-foot,body.dk-low.dk-editing .dk-foot{display:none}
+body.dk-low:not(.dk-editing) .dk-controls{transition:transform .2s}
+body.dk-low:not(.dk-editing):not(.dk-bar) .dk-controls:not(:has(:focus-visible)){transform:translateY(-102%)}
+}
 @media print{
   .dk-ui{display:none!important}
-  ::highlight(dk-find),::highlight(dk-find-now){background-color:transparent}
+  ::highlight(dk-find),::highlight(dk-find-now){background-color:transparent;color:inherit}
   /* 인쇄 창의 '배경 그래픽'이 꺼져 있어도 표지·색 상자·표 머리 배경을 그대로 찍는다 */
   .dk-page,.dk-page *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .dk-page:not([data-dk-fixed]) .dk-page-inner{overflow:visible}
@@ -78,5 +116,14 @@ body.dk-editing [data-dk-empty=inline]{display:inline-block;vertical-align:top}
   body.dk-js #dk-document{display:block;min-height:0}
   .dk-page,body.dk-js .dk-page,body.dk-js .dk-page:not(.dk-active){display:block!important;zoom:1!important;margin:0!important;box-shadow:none!important;break-after:page;contain:none}
   .dk-page:last-child{break-after:auto}
+  body.dk-js #dk-document>.dk-page.dk-offview{display:none!important}
   [data-dk-host],[data-dk-empty],.dk-bad,.dk-page img,.dk-page svg{outline:none!important}
 }
+/* 사파리(아이폰 포함)는 장표에 맞춘 종이 크기를 모르고 넓은 쪽의 오른쪽을 잘라 낸다. 고른 종이의 폭과 높이에 맞춰 쪽을 통째로 줄인다.
+   종이 높이는 알 수 없어 폭으로 짐작한다: 세로 종이는 폭의 1.28배, 가로 종이는 0.66배까지 쓴다(A4와 레터에 여백을 둔 값) */
+@supports (font:-apple-system-body) and (width:1cqw){@media print{
+  body.dk-js #dk-document{container-type:inline-size}
+  .dk-page[data-dk-fixed]{--dk-tallest:1.28;--dk-paper:min(1,tan(atan2(100cqw,var(--dk-w))),tan(atan2(100cqw*var(--dk-tallest),var(--dk-h))));width:calc(var(--dk-w)*var(--dk-paper));height:calc(var(--dk-h)*var(--dk-paper));break-inside:avoid}
+  .dk-page[data-dk-fixed]>.dk-page-inner{width:var(--dk-w);height:var(--dk-h);transform:scale(var(--dk-paper));transform-origin:0 0}
+  @container (min-width:860px){.dk-page[data-dk-fixed]{--dk-tallest:.66}}
+}}

@@ -15,15 +15,25 @@
   const root = document.documentElement;
   const docId = root.dataset.docId || 'doc';
   const docRev = root.dataset.docRev || '1';
-  const DRAFT_KEY = 'dk-draft:' + docId + ':' + docRev;
-  const FILE_NAME = decodeURIComponent(location.pathname.split('/').pop() || '') || 'document.html';
+  // 이름을 바꾼 사본은 문서 번호가 같다. 자리를 열쇠에 넣지 않으면 사본에서 쓰다 만 글이 원본에 섞이고, 서로 덮는다
+  const DRAFT_DOC = 'dk-draft:' + docId + ':' + docRev;
+  const DRAFT_KEY = DRAFT_DOC + ':' + location.pathname;
+  // 이 파일에 이미 담긴 임시 저장들의 시각. 저장할 때 파일에 적어, 그 파일을 열었을 때 든 글을 저장하지 않은 글이라고 다시 묻지 않게 한다
+  const included = new Set((root.dataset.docSaved || '').split(' ').map(Number).filter(Boolean));
+  // 다른 사이트 안이나 새 탭에 글로만 띄운 문서(about:, blob:)는 주소에 파일 이름이 없다. 문서 제목으로 짓는다
+  const NAMELESS = !/^(file|https?):$/.test(location.protocol);
+  const FILE_NAME = (NAMELESS ? ($('title')?.textContent || '').replace(/[\\/:*?"<>|\s]+/g, ' ').trim().slice(0, 60) + '.html' : decodeURIComponent(location.pathname.split('/').pop() || '')).replace(/^\.html$/, '') || 'document.html';
   const FIELD = 'input,textarea,select,datalist'; // 문서 안 입력칸. 편집 칸이 아니라 브라우저가 그대로 다룬다
   const IMAGE_WAIT = 5000; // 응답 없는 그림·글꼴 하나 때문에 뷰어 준비가 끝없이 밀리지 않게 하는 상한(ms)
   const OVER_TOLERANCE = 3; // 처음 값보다 이만큼(px) 더 넘치거나 겹쳐야 경고한다
   const BIG_IMAGE = 200000; // 이보다 큰 새 그림은 임시 저장에 넣지 않는다(저장 공간이 모자라 글까지 못 남긴다)
   const MANY_HOSTS = 200; // 칸이 이보다 많은 쪽은 겹침을 재지 않는다(입력이 느려진다)
-  const HINT_ON = '글자를 눌러 바로 고칩니다 · 그림은 끌어서 옮깁니다 · Esc 글자에서 나오기 · ⌘S/Ctrl+S 저장 · ⌘F 찾기 · ⌘P 인쇄 · 글자 밖에서 ← → 이동 · N 메모 · R 연속 읽기 · F 전체화면 · E 편집 끄기';
-  const HINT_OFF = '← → 이동 · Space 다음 · ⌘F 찾기 · R 연속 읽기 · N 메모 · F 전체화면 · E 편집 켜기';
+  const KEY = /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl+'; // 도움말에는 이 기기의 단축키만 적는다
+  const HINT_ON = '글자를 눌러 바로 고칩니다 · 그림은 끌어서 옮깁니다 · Esc 글자에서 나오기 · ' + KEY + 'S 저장 · ' + KEY + 'F 찾기 · ' + KEY + 'P 인쇄 · 글자 밖에서 ← → 이동 · N 메모 · R 연속 읽기 · F 전체화면 · E 편집 끄기';
+  const HINT_LOW = '화면을 누르면 단추가 나옵니다 · 옆으로 밀면 쪽이 넘어갑니다';
+  // 손가락으로 쓰는 기기. 두 번 누르기는 화면 확대와 겹쳐 쓰지 않는다
+  const COARSE = matchMedia('(pointer:coarse)').matches;
+  const HINT_OFF = COARSE ? "'편집'을 누르면 글자를 고칩니다 · 눕히면 더 크게 보입니다" : '글자를 두 번 누르면 고칠 수 있습니다 · ← → 이동 · Space 다음 · ' + KEY + 'F 찾기 · R 연속 읽기 · N 메모 · F 전체화면 · E 편집 켜기';
 
   const book = JSON.parse($('#dk-book').textContent || '{}');
   book.pages = book.pages || [];
@@ -35,6 +45,20 @@
     b.key = b.key || '';
   });
   book.pages.length = pages.length;
+
+  // 1.9.0 확장 자리: 의사결정 보고서 부품이 채운다. 일반 문서에서는 비어 있어 아래 갈래가 모두 지나간다
+  // fit(쪽, 폭, 높이) 배율 · strip(요소) 저장 전 걷기 · clean(복제본) 자료 쓰기 · text() 쪽 밖 글자 · draft()/restore(값) 임시 저장 · sure() 저장 전 물음 · status() 상태 글자 · suffix() 인쇄 이름
+  const ext = {};
+  // 보기: 쪽에 data-dk-view가 있으면 같은 보기의 쪽끼리만 넘긴다(보고서의 화면용·서면용). 없는 문서는 모든 쪽이 한 보기다
+  const viewOf = (p) => p.dataset.dkView || '';
+  let view = pages[0] ? viewOf(pages[0]) : '';
+  const inView = (i) => viewOf(pages[i]) === view;
+  const viewPages = () => pages.map((p, i) => i).filter(inView);
+  const pageNo = (i) => pages.slice(0, i + 1).filter((p) => viewOf(p) === viewOf(pages[i])).length;
+  function near(d) {
+    for (let i = index + d; pages[i]; i += d) if (inView(i)) return i;
+    return index;
+  }
 
   let index = 0;
   let reading = false;
@@ -60,6 +84,7 @@
   let drag = null;
   let suppressClick = false;
   let fileStamp = 0; // 마지막으로 저장한 파일의 수정 시각
+  let low = false; // 눕힌 휴대폰처럼 화면이 낮아 막대를 숨겼는지
   let textAfterPic = false; // 그림을 고친 뒤 글자를 고쳤는지(⌘Z를 어느 쪽에 줄지 가른다)
   const picUndo = [];
   const picRedo = [];
@@ -75,7 +100,7 @@
     '<button id="dk-prev" aria-label="이전 쪽">←</button><button id="dk-next" aria-label="다음 쪽">→</button><span id="dk-position" aria-live="polite"></span>' +
     '<select id="dk-picker" aria-label="쪽 선택"></select><button id="dk-find" aria-pressed="false" title="찾기 (⌘F 또는 Ctrl+F)">찾기</button><button id="dk-read" aria-pressed="false">읽기 R</button><button id="dk-notes" aria-pressed="false">메모 N</button>' +
     '<button id="dk-full">전체화면 F</button><time id="dk-elapsed">00:00</time><button id="dk-start">시작</button><button id="dk-reset">초기화</button>' +
-    '<button id="dk-edit" aria-pressed="true" title="편집 켜고 끄기">편집 켜짐 E</button><button id="dk-save" title="저장 (⌘S 또는 Ctrl+S)">저장</button><button id="dk-print" title="인쇄 (⌘P 또는 Ctrl+P)">인쇄</button><button id="dk-pdf" title="PDF로 저장">PDF</button><span id="dk-status" aria-live="polite"></span>';
+    '<button id="dk-edit" aria-pressed="false" title="글자 고치기 (E)">편집 E</button><button id="dk-save" title="저장 (⌘S 또는 Ctrl+S)">저장</button><button id="dk-print" title="인쇄 (⌘P 또는 Ctrl+P)">인쇄</button><button id="dk-pdf" title="PDF로 저장">PDF</button><span id="dk-status" aria-live="polite"></span>';
   document.body.prepend(bar);
   const foot = document.createElement('div');
   foot.className = 'dk-ui dk-foot';
@@ -99,10 +124,12 @@
   const picker = $('#dk-picker');
   const noteKey = $('#dk-note-key');
   const noteText = $('#dk-note-text');
+  // 모습이 둘인 문서는 모습마다 1쪽부터 센다. 막대의 쪽수(8 / 27)와 목록의 번호가 같아야 한다
+  const pageName = (i) => (pages[i].dataset.dkView ? String(pageNo(i)).padStart(2, '0') : book.pages[i].id) + ' · ' + book.pages[i].title;
   book.pages.forEach((p, i) => {
     const o = document.createElement('option');
     o.value = i;
-    o.textContent = p.id + ' · ' + p.title;
+    o.textContent = pageName(i);
     picker.append(o);
   });
   document.body.classList.add('dk-js');
@@ -114,15 +141,56 @@
   };
   const pageWidth = (p) => parseFloat(getComputedStyle(p).getPropertyValue('--dk-w')) || 794;
   const pageHeight = (p) => parseFloat(getComputedStyle(p).getPropertyValue('--dk-h')) || 0;
+  // 브라우저는 줄여 그린 글자가 정해진 크기(사파리 9px, 크롬 6px)보다 작아지면 글자만 도로 키우고, 아이폰은 편집을 끄면 크기와 관계없이 키운다.
+  // 그러면 줄이 바뀌고 글이 겹친다. 그런 쪽은 글자를 줄이지(zoom) 않고 다 앉힌 쪽을 통째로 줄여 그린다(dk-whole)
+  const IOS = !!(window.CSS && CSS.supports('-webkit-touch-callout', 'none'));
+  const textFloor = (() => {
+    const e = document.createElement('i');
+    e.style.cssText = 'position:absolute;visibility:hidden;zoom:.1;font-size:20px';
+    document.body.append(e);
+    const px = parseFloat(getComputedStyle(e).fontSize) / 10;
+    e.remove();
+    return px > 2.01 ? px : 0;
+  })();
+  const tiny = new Map(); // 쪽마다 가장 작은 글자 크기(1배일 때)
+  function tinyOf(page) {
+    let min = Infinity;
+    const seen = new Set();
+    const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const e = n.parentElement;
+      if (seen.has(e) || !n.nodeValue.trim() || e.closest('text,style,script')) continue; // 그림 안 글자(SVG)는 커지지 않는다
+      seen.add(e);
+      const px = parseFloat(getComputedStyle(e).fontSize);
+      if (px > 0 && px < min) min = px;
+    }
+    return min;
+  }
+  function setWhole(p) {
+    const s = parseFloat(p.style.getPropertyValue('--dk-scale'));
+    const whole = IOS ? s !== 1 : s < 1 && s * tiny.get(p) < textFloor;
+    p.classList.toggle('dk-whole', whole);
+    if (whole && !pageHeight(p)) setTall(p);
+  }
+  // 통째로 줄여도 자리는 줄지 않으므로, 높이가 내용만큼인 쪽은 남는 높이를 걷어 낸다
+  function setTall(p) {
+    const h = innerOf(p).offsetHeight;
+    if (h) p.style.setProperty('--dk-tall', h + 'px');
+  }
   function resize() {
     const w = viewport.clientWidth;
     const h = viewport.clientHeight;
+    const edge = low && !editing ? 0 : 8;
     pages.forEach((p) => {
       const pw = pageWidth(p);
       const ph = pageHeight(p);
-      const fit = reading || !ph ? Math.min((w - 24) / pw, 1) : Math.min((w - 8) / pw, (h - 8) / ph);
+      const own = ext.fit && ext.fit(p, w, h);
+      const fit = own || (reading || !ph ? Math.min((w - 24) / pw, 1) : Math.min((w - edge) / pw, (h - edge) / ph));
       p.style.setProperty('--dk-scale', Math.max(0.1, fit));
     });
+    const fresh = textFloor && !IOS ? pages.filter((p) => !tiny.has(p)) : [];
+    if (fresh.length) atFullScale(() => fresh.forEach((p) => tiny.set(p, tinyOf(p))));
+    pages.forEach(setWhole);
   }
   function fillNotes() {
     const p = book.pages[index];
@@ -134,17 +202,28 @@
   }
   function showPage(n) {
     index = Number.isFinite(n) ? Math.max(0, Math.min(pages.length - 1, n)) : 0;
-    pages.forEach((p, i) => p.classList.toggle('dk-active', i === index));
-    $('#dk-position').textContent = index + 1 + ' / ' + pages.length;
+    if (!pages[index]) return;
+    const moved = viewOf(pages[index]) !== view;
+    view = viewOf(pages[index]);
+    pages.forEach((p, i) => {
+      p.classList.toggle('dk-active', i === index);
+      p.classList.toggle('dk-offview', !inView(i));
+      picker.options[i].hidden = !inView(i);
+    });
+    const shown = viewPages();
+    $('#dk-position').textContent = shown.indexOf(index) + 1 + ' / ' + shown.length;
     picker.value = index;
-    $('#dk-prev').disabled = index === 0;
-    $('#dk-next').disabled = index === pages.length - 1;
+    $('#dk-prev').disabled = index === shown[0];
+    $('#dk-next').disabled = index === shown[shown.length - 1];
+    if (moved && ext.viewChanged) ext.viewChanged(view);
+    if (moved) refind();
+    if (ext.paged) ext.paged(index);
     fillNotes();
     try {
       history.replaceState(history.state, '', '#' + (index + 1));
     } catch (e) {}
     showBack();
-    document.title = book.pages[index].id + ' · ' + book.pages[index].title + (book.title ? ' | ' + book.title : '');
+    document.title = pageName(index) + (book.title ? ' | ' + book.title : '');
   }
   function go(n) {
     showPage(n);
@@ -184,8 +263,8 @@
     el.textContent = stamp(sec);
     el.classList.toggle('dk-late', !!book.minutes && sec > book.minutes * 60);
   }
-  $('#dk-prev').onclick = () => go(index - 1);
-  $('#dk-next').onclick = () => go(index + 1);
+  $('#dk-prev').onclick = () => go(near(-1));
+  $('#dk-next').onclick = () => go(near(1));
   picker.onchange = (e) => go(Number(e.target.value));
   $('#dk-notes').onclick = toggleNotes;
   $('#dk-read').onclick = toggleRead;
@@ -206,16 +285,16 @@
   function stepForward() {
     const left = viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop;
     if (!reading && left > 2) viewport.scrollBy(0, viewport.clientHeight * 0.9);
-    else go(index + 1);
+    else go(near(1));
   }
   document.addEventListener('keydown', (e) => {
     if (e.target.isContentEditable || e.target.matches('input,textarea,select') || e.ctrlKey || e.metaKey || e.altKey || (e.target.matches('button') && e.key === ' ')) return;
     let hit = true;
-    if (e.key === 'ArrowRight') go(index + 1);
+    if (e.key === 'ArrowRight') go(near(1));
     else if (e.key === 'PageDown' || e.key === ' ') stepForward();
-    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(index - 1);
-    else if (e.key === 'Home') go(0);
-    else if (e.key === 'End') go(pages.length - 1);
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') go(near(-1));
+    else if (e.key === 'Home') go(viewPages()[0]);
+    else if (e.key === 'End') go(viewPages().pop());
     else if (e.code === 'KeyN') toggleNotes();
     else if (e.code === 'KeyR') toggleRead();
     else if (e.code === 'KeyF') full();
@@ -241,11 +320,14 @@
   let hitAt = -1;
   let findTimer = 0;
   // 쪽마다 글자 마디를 이어 붙여 찾는다(굵게 같은 서식으로 쪼개진 낱말도 찾는다)
+  // İ처럼 소문자로 바꾸면 길이가 달라지는 글자는 그대로 둔다. 길이가 달라지면 찾은 자리가 어긋난다
+  const lower = (t) => (t.toLowerCase().length === t.length ? t.toLowerCase() : Array.from(t, (c) => (c.toLowerCase().length === c.length ? c.toLowerCase() : c)).join(''));
   function searchAll(word) {
     const out = [];
-    const needle = word.toLowerCase();
+    const needle = lower(word);
     if (!needle) return out;
     pages.forEach((page, pi) => {
+      if (!inView(pi)) return;
       const nodes = [];
       let text = '';
       const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
@@ -254,8 +336,7 @@
         nodes.push([n, text.length]);
         text += n.nodeValue;
       }
-      const hay = text.toLowerCase();
-      if (hay.length !== text.length) return; // 소문자로 바꾸며 길이가 달라지는 글자가 있으면 자리 계산이 어긋난다
+      const hay = lower(text);
       const at = (pos, end) => {
         let i = nodes.length - 1;
         while (i > 0 && (nodes[i][1] > pos || (end && nodes[i][1] === pos))) i--;
@@ -311,6 +392,14 @@
     showCount();
     if (!keepPlace) reveal();
   }
+  // 찾기를 연 채 모습을 바꾸면 바꾼 모습의 글에서 다시 찾는다. 지난 모습의 자리로 넘어가지 않게
+  function refind() {
+    if (finder.hidden || !findInput.value) return;
+    hits = searchAll(findInput.value);
+    hitAt = hits.length ? Math.max(0, hits.findIndex((h) => h.page >= index)) : -1;
+    paint();
+    showCount();
+  }
   function stepFind(d) {
     if (!hits.length) return;
     hitAt = (hitAt + d + hits.length) % hits.length;
@@ -319,6 +408,7 @@
     reveal();
   }
   function openFind() {
+    if (ext.finding) ext.finding();
     finder.hidden = false;
     $('#dk-find').setAttribute('aria-pressed', 'true');
     // 고른 글자가 있으면 그 글자를 찾는다
@@ -381,6 +471,8 @@
   // 글자가 든 요소에서 위로 올라가 가장 가까운 블록을 편집 단위로 삼는다(문단 안 굵은 글씨까지 한 덩어리로)
   // 곁에 블록 형제가 있으면(제목 + 본문 문단처럼) 묶지 않고 그 글자만 따로 고치게 한다
   function blockOf(el, top) {
+    const own = el.closest('[data-dk-text]');
+    if (own) return own;
     let e = el;
     while (e !== top && getComputedStyle(e).display === 'inline') {
       const parent = e.parentElement;
@@ -402,6 +494,7 @@
   }
   // 글자와 블록 자식이 섞인 바깥 틀은 칸으로 삼지 않는다. 표 전체가 한 칸이 되지 않게 글자만 감싼다
   function wrapLooseText(e) {
+    if (e.closest('[data-dk-text]')) return false;
     if (![...e.children].some(isBlockChild)) return false;
     [...e.childNodes].filter((n) => n.nodeType === 3 && n.nodeValue.trim()).forEach((n) => {
       const s = document.createElement('dk-text'); // span이면 문서의 span 스타일이 걸린다
@@ -415,7 +508,7 @@
     const textNodes = () => {
       const out = [];
       const walker = document.createTreeWalker(top, NodeFilter.SHOW_TEXT);
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.nodeValue.trim() && !n.parentElement.closest('svg,style,script,' + FIELD)) out.push(n);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) if (n.nodeValue.trim() && !n.parentElement.closest('svg,style,script,[data-dk-lock],' + FIELD)) out.push(n);
       return out;
     };
     new Set(textNodes().map((n) => n.parentElement)).forEach(wrapLooseText);
@@ -432,7 +525,7 @@
       found.add(s);
     });
     $$('td,th', top).forEach((c) => {
-      if (!c.textContent.trim() && !c.children.length && getComputedStyle(c).width !== '0px') found.add(c);
+      if (!c.textContent.trim() && !c.children.length && !c.closest('[data-dk-lock]') && getComputedStyle(c).width !== '0px') found.add(c);
     });
     for (const e of found) {
       let up = e.parentElement;
@@ -460,16 +553,18 @@
     editing = on;
     document.body.classList.toggle('dk-editing', on);
     editBtn.setAttribute('aria-pressed', on);
-    editBtn.textContent = on ? '편집 켜짐 E' : '편집 꺼짐 E';
-    foot.textContent = on ? HINT_ON : HINT_OFF;
+    editBtn.textContent = on ? '편집 켜짐 E' : '편집 E';
+    foot.textContent = on ? HINT_ON : low ? HINT_LOW : HINT_OFF;
     $$('[data-dk-host]').forEach((e) => {
       if (on) e.contentEditable = 'true';
       else e.removeAttribute('contenteditable');
     });
+    if (on && $('.dk-tip')) $('.dk-tip').remove(); // 이미 고치고 있으면 고치는 법을 알릴 까닭이 없다
     if (!on) {
       if (document.activeElement && hostOf(document.activeElement)) document.activeElement.blur();
       hideBars();
     }
+    if (low) resize(); // 편집하는 동안에는 막대가 자리를 차지한다
     checkOverflow();
   }
 
@@ -494,6 +589,15 @@
     const first = $$('h1,h2', page).find(shown);
     return first ? [first] : [];
   }
+  // 쪽 이름을 바꾸면 쪽 목록과 창 제목도 따라 바꾼다. 1.9.0: 보고서는 제목이 화면과 서면에 함께 있다
+  function rename(i, title, whole) {
+    book.pages[i].title = title;
+    if (whole) book.title = whole;
+    picker.options[i].textContent = pageName(i);
+    if (i !== index) return;
+    $('#dk-note-title').textContent = title;
+    document.title = pageName(i) + (book.title ? ' | ' + book.title : '');
+  }
   function syncBook(h) {
     const page = book.pages[index];
     if (h === noteText) page.notes = h.innerText.replace(/\n+$/, '');
@@ -503,13 +607,7 @@
       if (i < 0) return;
       const parts = titleParts(pages[i]);
       if (!parts.some((p) => p === h || p.contains(h) || h.contains(p))) return;
-      const title = parts.map(oneLine).filter(Boolean).join(' ');
-      book.pages[i].title = title;
-      picker.options[i].textContent = book.pages[i].id + ' · ' + title;
-      if (i === index) {
-        $('#dk-note-title').textContent = title;
-        document.title = book.pages[i].id + ' · ' + title + (book.title ? ' | ' + book.title : '');
-      }
+      rename(i, parts.map(oneLine).filter(Boolean).join(' '));
     }
   }
   document.addEventListener('input', (e) => {
@@ -617,12 +715,17 @@
     }
     return {cells, body};
   }
+  let swept = true; // 고쳐서 저장한 파일을 다시 열었으면 처음 한 번은 모든 쪽을 재서, 넘친 채 둔 쪽을 알린다
   function checkOverflow() {
     if (!base) return;
+    const all = editing && !swept;
+    if (all) swept = true;
     const flagged = pages.map((s, i) => i).filter((i) => overBy[i] > 0);
-    const targets = reading ? new Set([...touched, ...flagged, index]) : new Set([index]);
+    const targets = all ? new Set(pages.keys()) : reading ? new Set([...touched, ...flagged, index]) : new Set([index]);
+    const shown = pages.map((s) => s.classList.contains('dk-active'));
     atFullScale(() => {
       targets.forEach((i) => {
+        if (all) pages.forEach((o, j) => o.classList.toggle('dk-active', j === i));
         const hosts = $$('[data-dk-host]', pages[i]);
         const now = measurePage(pages[i]);
         // 칸 수가 달라졌으면(직접 고친 파일) 기준을 새로 잡는다
@@ -638,23 +741,29 @@
         overBy[i] = worst;
         pages[i].classList.toggle('dk-over', worst > 0);
         if (!worst) resetScroll(pages[i]);
+        if (textFloor && !IOS) tiny.set(pages[i], tinyOf(pages[i]));
       });
     });
-    lastOver = Math.max(...[...targets].map((i) => overBy[i]));
+    targets.forEach((i) => setWhole(pages[i]));
+    if (all) pages.forEach((o, j) => o.classList.toggle('dk-active', shown[j]));
+    lastOver = reading ? Math.max(...[...targets].map((i) => overBy[i])) : overBy[index];
     showStatus();
   }
   function showStatus() {
     const parts = [];
-    const others = editing ? overBy.map((v, i) => (v > 0 && i !== index ? i + 1 : 0)).filter(Boolean) : [];
-    if (lastOver > 0) parts.push('⚠ ' + lastOver + 'px 넘침');
-    else if (others.length) parts.push('⚠ ' + others.join('·') + '쪽 넘침');
+    const others = editing ? overBy.map((v, i) => (v > 0 && i !== index && inView(i) ? pageNo(i) : 0)).filter(Boolean) : [];
+    const more = ext.status ? ext.status() : '';
+    const told = /^⚠/.test(more); // 보고서는 인쇄 치수로 잰 넘침을 따로 알린다. 두 숫자가 나란히 나오면 어느 쪽이 맞는지 알 수 없다
+    if (!told && lastOver > 0) parts.push('⚠ ' + lastOver + 'px 넘침');
+    else if (!told && others.length) parts.push('⚠ ' + others.join('·') + '쪽 넘침');
+    if (more) parts.push(more);
     if (dirty) parts.push('저장 안 됨');
     else if (savedNote) parts.push(savedNote);
     else if (editing) parts.push('글자를 눌러 고치세요');
     if (dirty && draftBroken) parts.push('임시 저장 안 됨');
     status.textContent = parts.join(' · ');
     status.title = parts.join(' · ');
-    status.classList.toggle('dk-warn', lastOver > 0 || others.length > 0 || (dirty && draftBroken));
+    status.classList.toggle('dk-warn', lastOver > 0 || others.length > 0 || told || (dirty && draftBroken));
   }
 
   // ── 글자 입력 ──
@@ -721,6 +830,7 @@
     if (!modalOpen || (e.target.closest && e.target.closest('.dk-modal') && ['Enter', ' ', 'Tab'].includes(e.key))) return;
     if (e.key !== 'Tab') e.preventDefault();
     e.stopImmediatePropagation();
+    if (e.key === 'Escape') $('.dk-modal [data-a=cancel]')?.click();
   }, true);
   document.addEventListener('keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.code === 'KeyS') {
@@ -891,7 +1001,7 @@
     const box = page.getBoundingClientRect();
     const [ox, oy] = offsetOf(el);
     // 화면 1px이 몇 배인지. 쪽 배율로 나눠 끌린 거리를 문서 좌표로 바꾼다
-    const k = box.width / (page.offsetWidth || box.width) || 1;
+    const k = box.width / (innerOf(page).offsetWidth || box.width) || 1;
     drag = {el, page, r, box, ox, oy, sx: e.clientX, sy: e.clientY, k, moved: false};
   }
   document.addEventListener('mousemove', (e) => {
@@ -930,17 +1040,66 @@
       return;
     }
     const pic = editing && e.target.closest ? movableOf(e.target) : null;
-    if (!pic) {
-      imgBar.hidden = true;
-      pickedImage = null;
-      return;
-    }
+    if (pic) return pickImage(pic);
+    imgBar.hidden = true;
+    pickedImage = null;
+  });
+  function pickImage(pic) {
     pickedImage = pic;
     $('[data-a=swap]', imgBar).hidden = !pic.matches('img');
     $('[data-a=orig]', imgBar).hidden = !canRestore(pic);
     placeBar(imgBar, pic.getBoundingClientRect());
+  }
+
+  // ── 두 번 눌러 고치기 ──
+  // 편집이 꺼져 있을 때 글자를 두 번 누르면 편집을 켜고 누른 자리에 커서를 둔다. 그림은 고르기 막대를 띄운다.
+  // 한 번 눌러 움직이는 것(링크, 접힌 글, 단추, 입력칸)과 자동 설명을 멈추려고 누른 것은 건드리지 않는다
+  function caretAt(x, y, h) {
+    let node = null;
+    let at = 0;
+    if (document.caretPositionFromPoint) {
+      const p = document.caretPositionFromPoint(x, y);
+      if (p) [node, at] = [p.offsetNode, p.offset];
+    } else if (document.caretRangeFromPoint) {
+      const p = document.caretRangeFromPoint(x, y);
+      if (p) [node, at] = [p.startContainer, p.startOffset];
+    }
+    const r = document.createRange();
+    if (node && h.contains(node) && !(node.nodeType === 1 ? node : node.parentElement).closest('[data-dk-deco]')) r.setStart(node, at);
+    else {
+      r.selectNodeContents(h);
+      r.collapse(false);
+    }
+    r.collapse(true);
+    return r;
+  }
+  document.addEventListener('dblclick', (e) => {
+    if (editing || COARSE || modalOpen || !e.target.closest || e.target.closest('a[href],summary,button,label,audio,video,' + FIELD)) return;
+    if (ext.busy && ext.busy()) return;
+    const pic = movableOf(e.target);
+    const deco = e.target.closest('[data-dk-deco]');
+    const h = pic ? null : hostOf(deco ? deco.parentElement : e.target);
+    if (!pic && !h) return;
+    setEditing(true);
+    getSelection().removeAllRanges();
+    if (pic) return pickImage(pic);
+    h.focus({preventScroll: true});
+    const r = caretAt(e.clientX, e.clientY, h);
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
   });
   const imgInput = $('input', imgBar);
+  // 받다가 끊긴 그림도 브라우저는 앞부분만 그려 보여 준다. 파일이 끝까지 있는지 형식마다 끝 표시로 본다
+  function isWhole(b) {
+    const text = (from, n) => String.fromCharCode(...b.subarray(from, from + n));
+    if (b[0] === 0x89 && text(1, 3) === 'PNG') return new TextDecoder('latin1').decode(b).includes('IEND');
+    if (b[0] === 0xff && b[1] === 0xd8) {
+      for (let i = b.length - 2; i > 1; i--) if (b[i] === 0xff && b[i + 1] === 0xd9) return true;
+      return false;
+    }
+    if (text(0, 4) === 'RIFF' && text(8, 4) === 'WEBP') return new DataView(b.buffer).getUint32(4, true) + 8 <= b.length;
+    return true;
+  }
   imgBar.addEventListener('click', (e) => {
     const act = e.target.dataset && e.target.dataset.a;
     if (act === 'swap') imgInput.click();
@@ -964,7 +1123,12 @@
     imgInput.value = '';
     if (!file || !target) return;
     const reader = new FileReader();
-    reader.onload = () => {
+    const refuse = () => {
+      status.textContent = '이 그림 파일은 깨졌거나 형식이 달라 열 수 없습니다. 있던 그림을 그대로 둡니다';
+      status.classList.add('dk-warn');
+    };
+    reader.onload = async () => {
+      if (!isWhole(new Uint8Array(await file.arrayBuffer()))) return refuse();
       // 먼저 읽어 보고 브라우저가 그릴 수 있는 그림일 때만 바꾼다
       const test = new Image();
       test.onload = () => {
@@ -972,10 +1136,7 @@
         target.src = reader.result;
         recordPic(before);
       };
-      test.onerror = () => {
-        status.textContent = '이 그림 파일은 열 수 없습니다';
-        status.classList.add('dk-warn');
-      };
+      test.onerror = refuse;
       test.src = reader.result;
     };
     reader.readAsDataURL(file);
@@ -1032,7 +1193,7 @@
     const t = trail[depth - 1];
     const same = t && landed[depth - 1] && landed[depth - 1].i === t.i;
     backBtn.hidden = !(depth > 0 && t && pages[t.i] && (t.i !== index || same));
-    if (!backBtn.hidden) backBtn.textContent = t.i === index ? '↩ 아까 보던 곳으로 돌아가기' : '↩ ' + (t.i + 1) + '쪽으로 돌아가기 · ' + book.pages[t.i].title;
+    if (!backBtn.hidden) backBtn.textContent = t.i === index ? '↩ 아까 보던 곳으로 돌아가기' : '↩ ' + pageNo(t.i) + '쪽으로 돌아가기 · ' + book.pages[t.i].title;
   }
   const here = () => ({i: index, top: viewport.scrollTop});
   function moveTo(pos) {
@@ -1081,14 +1242,24 @@
 
   // ── 연속 읽기 ──
   // 보고 있는 쪽을 현재 쪽으로 삼는다(메모가 다른 쪽에 들어가지 않게)
+  let pushed = 0; // 사람이 화면을 굴린 때
+  ['wheel', 'touchmove', 'pointerdown'].forEach((t) => viewport.addEventListener(t, () => (pushed = Date.now()), {passive: true}));
   function followReading() {
-    if (!reading || (document.activeElement && isNote(document.activeElement))) return;
-    const top = viewport.getBoundingClientRect().top;
-    const i = pages.findIndex((s) => {
+    // 메모를 쓰는 동안에는 저절로 움직인 화면을 따라가지 않는다. 사람이 굴렸으면 메모에서 나와 따라간다
+    const memo = document.activeElement && isNote(document.activeElement);
+    if (!reading || (memo && Date.now() - pushed > 1500)) return;
+    // 가장 많이 보이는 쪽을 현재 쪽으로 본다. 똑같이 보이는 쪽이 여럿이면 지금 쪽, 문서 끝이면 마지막 쪽, 아니면 첫 쪽
+    const {top, bottom} = viewport.getBoundingClientRect();
+    const seen = pages.map((s) => {
       const r = s.getBoundingClientRect();
-      return r.bottom > top + r.height / 3; // 맨 위 쪽이 3분의 2 넘게 지나가면 다음 쪽으로 본다
+      return Math.round(Math.min(r.bottom, bottom) - Math.max(r.top, top));
     });
-    if (i < 0 || i === index) return;
+    const most = Math.max(...seen);
+    if (most <= 0 || seen[index] >= most - 1) return;
+    const atEnd = viewport.scrollTop + viewport.clientHeight >= viewport.scrollHeight - 2;
+    const full = seen.map((v) => v >= most - 1);
+    const i = atEnd ? full.lastIndexOf(true) : full.indexOf(true);
+    if (memo) document.activeElement.blur();
     const scrolled = viewport.scrollTop;
     showPage(i);
     viewport.scrollTop = scrolled;
@@ -1116,6 +1287,7 @@
       e.removeAttribute('contenteditable');
     });
     $$('.dk-over,.dk-bad', top).forEach((e) => e.classList.remove('dk-over', 'dk-bad'));
+    if (ext.strip) ext.strip(top);
     $$('[class=""]', top).forEach((e) => e.removeAttribute('class'));
     return top;
   }
@@ -1143,11 +1315,14 @@
     const copy = stripEditor(root.cloneNode(true));
     $$('.dk-ui', copy).forEach((e) => e.remove());
     $$('.dk-page', copy).forEach((e) => {
-      e.classList.remove('dk-active');
+      e.classList.remove('dk-active', 'dk-offview', 'dk-whole');
       e.style.removeProperty('--dk-scale');
+      e.style.removeProperty('--dk-tall');
     });
     $('body', copy).removeAttribute('class');
     $('#dk-document', copy).removeAttribute('class');
+    if (ext.clean) ext.clean(copy);
+    if (included.size) copy.dataset.docSaved = [...included].slice(-20).join(' ');
     $('title', copy).textContent = book.title || 'document';
     $('#dk-book', copy).textContent = JSON.stringify(book).replace(/</g, '\\u003c');
     $('#dk-base', copy).textContent = base ? JSON.stringify(base) : '';
@@ -1238,7 +1413,7 @@
     const by = {400: [], 700: []};
     faces.forEach((f) => by[f.weight] && by[f.weight].push(...rangeOf(f.range)));
     const miss = new Set();
-    for (const ch of (doc.textContent || '') + JSON.stringify(book)) {
+    for (const ch of (doc.textContent || '') + JSON.stringify(book) + (ext.text ? ext.text() : '')) {
       const cp = ch.codePointAt(0);
       if (cp > 0x7e && inRanges(FONT_RANGES, cp) && (!inRanges(by[400], cp) || !inRanges(by[700], cp))) miss.add(ch);
     }
@@ -1290,13 +1465,14 @@
   }
   async function save() {
     if (saving || modalOpen) return;
+    if (ext.sure && !(await ext.sure('저장할까요'))) return;
     saving = true;
     try {
       await fillGlyphs();
-      const rev = revision;
-      const html = cleanHtml();
       if (window.showSaveFilePicker) {
         try {
+          const rev = revision;
+          const html = cleanHtml();
           const pick = () => showSaveFilePicker({suggestedName: FILE_NAME, types: [{description: 'HTML 파일', accept: {'text/html': ['.html']}}]});
           let handle = fileHandle || (await pick());
           if (await changedOutside(handle)) {
@@ -1318,10 +1494,12 @@
           fileStamp = 0;
         }
       }
-      // 내려받기는 사용자가 취소해도 알 수 없으므로 임시 저장을 지우지 않는다
+      // 내려받기는 사용자가 취소해도 알 수 없으므로 임시 저장을 지우지 않는다. 대신 받은 파일에 그 시각을 적는다
       saveDraft();
-      download(html);
-      afterSave(rev, false);
+      const left = readDraft(DRAFT_KEY);
+      if (left) included.add(left.time);
+      download(cleanHtml());
+      afterSave(revision, false);
     } finally {
       saving = false;
     }
@@ -1358,7 +1536,7 @@
         });
         saved[i] = $('.dk-page-inner', c).innerHTML;
       });
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({time: Date.now(), pages: saved, book, bigImage}));
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({time: Date.now(), pages: saved, book, bigImage, ...(ext.draft ? {more: ext.draft()} : {})}));
       draftBroken = false;
     } catch (e) {
       draftBroken = true; // 저장 공간이 모자라거나 막혀 있어도 편집은 계속된다
@@ -1390,20 +1568,51 @@
       $('button', modal).focus();
     });
   }
+  function readDraft(k) {
+    try {
+      const d = JSON.parse(localStorage.getItem(k) || 'null');
+      return d && d.pages ? d : null;
+    } catch (e) {
+      return null;
+    }
+  }
   // 먼저 고르게 한다. 고르지 않고 고치거나 저장하면 옛 임시 저장과 섞여 글이 사라질 수 있다
   function offerDraft() {
-    let draft = null;
+    const read = (k) => {
+      const d = readDraft(k);
+      return d && !included.has(d.time) ? d : null;
+    };
+    // 이 자리에서 쓰다 만 글이 없으면, 이름을 바꾸거나 옮기기 전의 자리(또는 사본)에 남은 것을 찾는다.
+    // 옮긴 파일인지 사본인지 알 수 없으니 어디서 쓴 글인지 밝히고 묻는다. 가져오지 않겠다고 하면 그 글은 그대로 두고 다시 묻지 않는다
+    const SKIP_KEY = 'dk-skip:' + DRAFT_KEY;
+    let from = DRAFT_KEY;
+    let draft = read(DRAFT_KEY);
+    if (!draft) {
+      let skip = 0;
+      try {
+        skip = Number(localStorage.getItem(SKIP_KEY)) || 0;
+        Object.keys(localStorage).filter((k) => k === DRAFT_DOC || k.startsWith(DRAFT_DOC + ':')).forEach((k) => {
+          const d = read(k);
+          if (d && d.time > Math.max(skip, draft ? draft.time : 0)) [draft, from] = [d, k];
+        });
+      } catch (e) {}
+    }
+    if (!draft) return;
+    const other = from !== DRAFT_KEY;
+    let place = '';
     try {
-      draft = JSON.parse(localStorage.getItem(DRAFT_KEY) || 'null');
+      place = decodeURIComponent(from.slice(DRAFT_DOC.length + 1).split('/').pop() || '');
     } catch (e) {}
-    if (!draft || !draft.pages) return;
     const when = new Date(draft.time);
     const pad = (n) => String(n).padStart(2, '0');
-    const message = `저장하지 않은 편집이 있습니다(${when.getMonth() + 1}/${when.getDate()} ${pad(when.getHours())}:${pad(when.getMinutes())}).${draft.bigImage ? ' 바꾼 그림은 크기가 커서 함께 남기지 못했습니다. 불러온 뒤 다시 넣어 주세요.' : ''}`;
-    askModal(message, [['load', '불러오기'], ['drop', '버리기']]).then((act) => {
+    const at = `${when.getMonth() + 1}/${when.getDate()} ${pad(when.getHours())}:${pad(when.getMinutes())}`;
+    const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const message = `${other ? `이 문서를 다른 자리${place ? `(${esc(place)})` : ''}에서 고치다가 저장하지 않은 글이 있습니다(${at}). 이 파일로 가져올까요?` : `저장하지 않은 편집이 있습니다(${at}).`}${draft.bigImage ? ' 바꾼 그림은 크기가 커서 함께 남기지 못했습니다. 불러온 뒤 다시 넣어 주세요.' : ''}`;
+    askModal(message, other ? [['load', '가져오기'], ['drop', '가져오지 않기']] : [['load', '불러오기'], ['drop', '버리기']]).then((act) => {
       if (act === 'drop') {
         try {
-          localStorage.removeItem(DRAFT_KEY);
+          if (other) localStorage.setItem(SKIP_KEY, String(draft.time));
+          else localStorage.removeItem(DRAFT_KEY);
         } catch (err) {}
         return;
       }
@@ -1419,12 +1628,32 @@
       });
       if (draft.book && draft.book.pages) book.pages.forEach((p, i) => Object.assign(p, draft.book.pages[i]));
       book.pages.forEach((p, i) => {
-        picker.options[i].textContent = p.id + ' · ' + p.title;
+        picker.options[i].textContent = pageName(i);
       });
+      if (ext.restore) ext.restore(draft.more);
+      included.add(draft.time);
       dirty = true;
       revision++;
       go(index);
     });
+  }
+
+  // 편집을 끈 채 열리므로 고칠 수 있는 문서라는 것을 처음 한 번 잠깐 알린다. 누르기를 가로막지 않는다
+  function tellEdit() {
+    if (editing || modalOpen) return;
+    const KEY_TIP = 'dk-tip:' + docId;
+    try {
+      if (localStorage.getItem(KEY_TIP)) return;
+      localStorage.setItem(KEY_TIP, '1');
+    } catch (e) {}
+    const tip = document.createElement('div');
+    tip.className = 'dk-ui dk-tip';
+    tip.setAttribute('role', 'status');
+    document.body.append(tip);
+    const where = editBtn.getClientRects().length ? "'편집'을" : "'더 보기'의 '편집'을"; // 보고서를 휴대폰으로 볼 때
+    tip.textContent = COARSE ? where + ' 누르면 글자를 고칠 수 있습니다' : '글자를 두 번 누르면 고칠 수 있습니다';
+    setTimeout(() => tip.classList.add('dk-gone'), 5000);
+    setTimeout(() => tip.remove(), 5400);
   }
 
   // ── 시작 ──
@@ -1453,24 +1682,109 @@
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     getSelection().removeAllRanges();
     if (printTitle === null) printTitle = document.title;
-    document.title = FILE_NAME.replace(/\.html?$/i, '');
+    document.title = ext.printName ? ext.printName() : FILE_NAME.replace(/\.html?$/i, '');
   });
   window.addEventListener('afterprint', () => {
     if (printTitle !== null) document.title = printTitle;
     printTitle = null;
   });
-  const printDoc = () => {
-    if (!modalOpen) window.print();
+  // 아이폰은 다른 사이트 안에 띄운 문서를 인쇄하면 바깥 사이트 화면을 통째로 찍는다. 문서만 새 탭에 띄워 거기서 인쇄하게 한다
+  const framed = IOS && window.top !== window;
+  const printDoc = async () => {
+    if (modalOpen) return;
+    if (!framed) return window.print();
+    const act = await askModal('이 문서는 다른 사이트 안에 열려 있어, 지금 인쇄하면 그 사이트 화면이 찍힙니다. 새 탭에서 연 뒤 인쇄를 눌러 주세요.', [['go', '새 탭에서 열기'], ['cancel', '취소']]);
+    if (act !== 'go') return;
+    // 바깥 사이트가 새 탭을 막았거나(null) 새 탭에 쓰지 못하게 했으면(오류) 파일로 받아 인쇄하게 한다
+    let tab = null;
+    try {
+      tab = window.open('', '_blank');
+      tab.document.write(cleanHtml());
+      tab.document.close();
+    } catch (e) {
+      if (tab) tab.close();
+      askModal('새 탭을 열지 못했습니다. <b>저장</b>으로 파일을 받아 연 뒤 인쇄하세요.', [['cancel', '확인']]);
+    }
   };
   $('#dk-print').addEventListener('click', printDoc);
   $('#dk-pdf').addEventListener('click', async () => {
     if (modalOpen) return;
-    const act = await askModal('인쇄 창이 열리면 대상(프린터)을 <b>PDF로 저장</b>으로 고르세요.', [['go', '인쇄 창 열기'], ['cancel', '취소']]);
+    if (framed) return printDoc();
+    const act = await askModal(IOS ? '인쇄 창이 열리면 위쪽의 <b>공유 단추</b>를 누르고 <b>파일에 저장</b>을 고르세요.' : '인쇄 창이 열리면 대상(프린터)을 <b>PDF로 저장</b>으로 고르세요.', [['go', '인쇄 창 열기'], ['cancel', '취소']]);
     if (act === 'go') setTimeout(printDoc, 50);
   });
   editBtn.addEventListener('click', () => setEditing(!editing));
+  if (window.ResizeObserver) {
+    const watch = new ResizeObserver((list) => list.forEach((x) => x.target.parentElement.classList.contains('dk-whole') && setTall(x.target.parentElement)));
+    pages.filter((p) => !pageHeight(p)).forEach((p) => watch.observe(innerOf(p)));
+  }
   resize();
-  setEditing(true);
+  // 끈 채로 연다. 만들 때 켠 채로 열리게 고른 문서(앞머리 edit: on, --edit on)만 켠다
+  setEditing(book.edit === 'on');
+  // ── 휴대폰: 눕히면 꽉 차게, 밀면 넘어가게 ──
+  // 눕힌 휴대폰은 화면이 낮아 조작 막대와 안내 줄이 자리를 차지하면 장표가 절반으로 줄어든다. 둘을 숨기고 쪽을 화면에 꽉 채운다.
+  // 화면을 누르면 막대가 위에 겹쳐 나왔다가 저절로 숨는다. 편집을 켜면 막대를 붙박아 둔다. 보고서(보기가 있는 문서)는 제 배치를 쓴다
+  let barTimer = 0;
+  let wasEditing = false;
+  function hideTop() {
+    if (document.activeElement === picker) return showTop(3000); // 쪽 목록을 펼쳐 놓은 동안은 두고 본다
+    clearTimeout(barTimer);
+    document.body.classList.remove('dk-bar');
+  }
+  function showTop(ms) {
+    document.body.classList.add('dk-bar');
+    clearTimeout(barTimer);
+    barTimer = setTimeout(hideTop, ms);
+  }
+  function setLow(on) {
+    if (on === low) return;
+    low = on;
+    document.body.classList.toggle('dk-low', on);
+    if (on) wasEditing = editing;
+    setEditing(on ? false : editing || wasEditing);
+    if (on) showTop(3500);
+    else hideTop();
+    resize();
+    if (reading) pages[index].scrollIntoView({block: 'start'});
+  }
+  // 본문에서 옆으로 밀면 앞 기록이 있을 때 브라우저가 문서를 떠난다(고치던 중에도). 화면 끝에서 민 것만 브라우저의 뒤로 가기로 둔다
+  const atEdge = (t) => t.clientX < 24 || t.clientX > innerWidth - 24;
+  if (COARSE) {
+    document.body.classList.add('dk-stay');
+    document.addEventListener('touchstart', (e) => document.body.classList.toggle('dk-stay', !atEdge(e.touches[0])), {passive: true, capture: true});
+  }
+  if (COARSE && !view) {
+    const lowScreen = matchMedia('(orientation:landscape) and (min-width:480px) and (max-height:480px)');
+    lowScreen.addEventListener('change', () => setLow(lowScreen.matches));
+    setLow(lowScreen.matches);
+    ['pointerdown', 'scroll', 'change'].forEach((t) => bar.addEventListener(t, () => low && showTop(4000)));
+    picker.addEventListener('change', () => picker.blur());
+    const LIVE = '.dk-ui,a,button,input,select,textarea,label,summary,audio,video';
+    document.addEventListener('click', (e) => {
+      if (!low || editing || modalOpen || !e.target.closest || e.target.closest(LIVE) || !getSelection().isCollapsed) return;
+      if (document.body.classList.contains('dk-bar')) hideTop();
+      else showTop(4000);
+    });
+    // 옆으로 밀어 넘기기. 편집 중, 크게 벌려 본 때, 옆으로 밀어 보는 넓은 표 안, 화면 끝(브라우저의 뒤로 가기)에서는 하지 않는다
+    let from = null;
+    const slides = (e) => {
+      for (let x = e; x && x !== viewport; x = x.parentElement) if (x.scrollWidth > x.clientWidth + 1 && scrollable(getComputedStyle(x).overflowX)) return true;
+      return viewport.scrollWidth > viewport.clientWidth + 1;
+    };
+    viewport.addEventListener('touchstart', (e) => {
+      const t = e.touches[0];
+      const zoomed = window.visualViewport && visualViewport.scale > 1.05;
+      from = e.touches.length > 1 || editing || reading || modalOpen || zoomed || atEdge(t) || e.target.closest('input,select,textarea,audio,video') || slides(e.target) ? null : {x: t.clientX, y: t.clientY, at: Date.now()};
+    }, {passive: true});
+    viewport.addEventListener('touchend', (e) => {
+      if (!from) return;
+      const dx = e.changedTouches[0].clientX - from.x;
+      const dy = e.changedTouches[0].clientY - from.y;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > 2 * Math.abs(dy) && Date.now() - from.at < 800 && getSelection().isCollapsed) go(near(dx < 0 ? 1 : -1));
+      from = null;
+    }, {passive: true});
+  }
+  if (!root.requestFullscreen) $('#dk-full').hidden = true; // 아이폰에는 전체화면이 없어 눌러도 아무 일이 없다
   setInterval(timer, 250);
   // 그림과 글꼴을 기다리되 상한을 둔다. 응답 없는 서버나 지연 로딩 그림 때문에 뷰어가 준비되지 못하는 일이 없게 한다
   const ready = () =>
@@ -1495,8 +1809,10 @@
     resize();
     // 기준값은 처음 문서에서 한 번만 재고 파일에 함께 저장한다(넘친 채 저장해도 경고가 살아 있게)
     const kept = $('#dk-base').textContent.trim();
-    if (kept) base = JSON.parse(kept);
-    else {
+    if (kept) {
+      base = JSON.parse(kept);
+      swept = false;
+    } else {
       measureBase();
       // 상한을 넘겨 늦게 도착한 그림·글꼴은 자리를 밀어내므로, 아직 고치지 않았으면 기준값을 다시 잰다
       const remeasure = () => {
@@ -1510,7 +1826,13 @@
     checkOverflow();
     scrollToAnchor(firstHit);
     offerDraft();
+    tellEdit();
     document.documentElement.dataset.dkReady = '1';
   });
-  window.dkKit = {cleanHtml, go, state: () => ({index, reading, editing, dirty, pages: pages.length, book})};
+  window.dkKit = {
+    cleanHtml,
+    go,
+    state: () => ({index, reading, editing, dirty, pages: pages.length, book, view, shown: viewPages()}),
+    ext, pages, near, touch, rename, setEditing, toggleRead, resize, save, printDoc, askModal, showStatus, checkOverflow, fileName: FILE_NAME,
+  };
 })();

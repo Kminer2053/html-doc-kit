@@ -1,5 +1,5 @@
 // A4 복구, A5 왕복, A6 오작동 없음. 망가진 입력을 ensure에 넣어 check 통과와 본문 보존을 본다
-import {execFileSync, spawnSync} from 'node:child_process';
+import {execFileSync, spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -50,7 +50,6 @@ const cases = {
   '외부 글꼴·스타일': plain('<link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Noto"><style>@import url("https://x.example/a.css");@font-face{font-family:Web;src:url(https://x.example/a.woff2)}h1{color:red;font-family:Web}</style>', BODY),
   '키트와 겹치는 id': plain('<style>#dk-document{display:none}#dk-edit{display:none}.dk-controls{display:none}</style>', `<div id="dk-document"><div id="dk-edit">${WORD}</div></div>`),
   'iframe·base·refresh': plain('<base href="https://x.example/"><meta http-equiv="refresh" content="0;url=https://x.example">', `<iframe src="https://x.example"></iframe><p>${WORD}</p>`),
-  '잘린 HTML': plain('<style>h1{color:red', BODY).slice(0, 80 + WORD.length),
   '맨몸 글자': `${WORD} 그냥 글자만 있습니다`,
   '그림만': plain('', IMG),
   '차트 스크립트': plain('', `<h1>${WORD}</h1><canvas id="canvas"></canvas><script>new Chart(document.getElementById('canvas'))</script>`),
@@ -70,6 +69,15 @@ for (const [name, src] of Object.entries(cases)) {
   run('ensure', f);
   ok(`A4 ${name}: 다시 돌려도 같음`, before.equals(fs.readFileSync(f)));
   if (r.status) console.log('   ', r.stderr.trim());
+}
+
+// 닫지 않은 <style>이 글을 모두 삼킨 파일. 빈 문서로 바꾸어 "완성"이라 하지 않고, 까닭을 알리고 그대로 둔다(1.9.0)
+{
+  const f = path.join(OUT, '잘린_HTML.html');
+  fs.writeFileSync(f, plain('<style>h1{color:red', BODY).slice(0, 80 + WORD.length));
+  const before = fs.readFileSync(f);
+  const r = run('ensure', f);
+  ok('A4 잘린 HTML은 고치지 않고 까닭을 알림', r.status !== 0 && before.equals(fs.readFileSync(f)) && /본문이 비어 있어.*닫지 않은/.test(r.stderr), r.stdout + r.stderr);
 }
 
 // R6·R7: 문서가 스스로 숨긴 긴 글, 그라데이션 글자는 문서 CSS를 버릴 이유가 아니다(브라우저 시험)
@@ -210,6 +218,27 @@ ok('1.3.0 알림 상자는 한국어 제목의 상자로', gfm.status === 0 && g
 ok('1.3.0 각주는 위 첨자와 각주 목록으로', gfmBody.includes('data-footnote-ref') && gfmBody.includes('class="footnotes"') && !gfmBody.includes('[^1]'), gfmBody.slice(-600));
 ok('1.3.0 할 일 목록 체크 상자', (gfmBody.match(/type="checkbox"/g) || []).length === 2);
 ok('1.3.0 그 파일이 check 통과', run('check', ef('gfm.html'), '--no-browser').status === 0);
+// 1.9.0: 본문에 직접 쓴 HTML 안의 빈 줄. 마크다운 규칙대로면 그래프가 빈 줄에서 끊기고, 들여 쓴 표와 카드가 코드로 바뀐다
+{
+  const body = [
+    '# 표본', '',
+    '<svg viewBox="0 0 400 120" width="400" height="120">', '  <text x="0" y="30">첫 줄</text>', '  <rect x="80" y="14" width="200" height="22"/>', '', '  <text x="0" y="80">둘째 줄</text>', '  <rect x="80" y="64" width="120" height="22"/>', '</svg>', '',
+    '그래프 아래 **굵은 글**입니다.', '',
+    '<div class="grid">', '', '    <div class="card">카드 하나</div>', '', '    <div class="card">카드 둘</div>', '', '</div>', '',
+    '<table>', '  <tr>', '', '    <td>', '', '**칸 안의 굵은 글**', '', '    </td>', '  </tr>', '</table>', '',
+    '문장 속 `<svg>` 표기는 글입니다.', '', '    들여 쓴 <b>코드</b>', '', '```html', '<svg>', '', '<text>보기</text>', '</svg>', '```', '',
+  ].join('\n');
+  for (const [name, text] of [['LF', body], ['CRLF', body.replaceAll('\n', '\r\n')]]) {
+    fs.writeFileSync(ef('svgblank.md'), text);
+    const r = run('build', ef('svgblank.md'), '-o', ef('svgblank.html'), '--no-browser');
+    const html = fs.readFileSync(ef('svgblank.html'), 'utf-8');
+    const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+    const svg = /<svg viewBox="0 0 400 120"[\s\S]*?<\/svg>/.exec(main)?.[0] || '';
+    ok(`1.9.0 빈 줄이 든 그래프가 끊기지 않음(${name})`, r.status === 0 && (svg.match(/<rect/g) || []).length === 2 && (svg.match(/<text/g) || []).length === 2 && !/<p\b/.test(svg), (svg || r.stdout + r.stderr).slice(0, 300));
+    ok(`1.9.0 빈 줄로 띄운 카드와 표가 코드로 바뀌지 않음(${name})`, (main.match(/<div class="card"/g) || []).length === 2 && /<td>\s*<p>\s*<strong[^>]*>[^<]*칸 안의 굵은 글/.test(main.replace(/<span[^>]*>|<\/span>/g, '')) && /<strong[^>]*>굵은 글/.test(main), /<div class="grid"[\s\S]{0,200}/.exec(main)?.[0]);
+    ok(`1.9.0 진짜 코드와 문장 속 태그는 글로 남음(${name})`, (main.match(/<pre\b/g) || []).length === 2 && main.includes('&lt;svg&gt;</code> 표기') && main.includes('&lt;text&gt;보기&lt;/text&gt;'), main.slice(-250));
+  }
+}
 fs.writeFileSync(ef('deck.md'), '---\ntype: slide\n---\n# 장표\n\n---\n# 둘째\n');
 run('build', ef('deck.md'), '-o', ef('deck.html'));
 ok('15·51 type: slide를 적으면 장표', fs.readFileSync(ef('deck.html'), 'utf-8').includes('data-dk-size="slide"'));
@@ -525,6 +554,17 @@ ok('53 ensure가 복구', run('ensure', ef('kitform.html')).status === 0 && run(
   const secs = (Date.now() - t0) / 1000;
   ok('2·17 check가 타이머를 기다리지 않음', r.status === 0 && JSON.parse(r.stdout).c6.status === 'pass' && secs < 25, `${secs.toFixed(1)}초`);
 }
+// 1.9.0: 그림이 커서 저장본이 4MB를 넘는 문서. Node 24.15의 WebSocket은 그만한 답을 한 번에 받으면 연결을 끊어, 매번 미완성이 됐다
+{
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><!--${'큰 그림 '.repeat(500000)}--><rect width="40" height="40" fill="#0a5"/></svg>`;
+  const f = ef('big.html');
+  fs.writeFileSync(f, plain('', `<h1>${WORD} 😀</h1><p>큰 그림</p><img alt="큰 그림" src="data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}">`));
+  const e = run('ensure', f, '--json');
+  const c = run('check', f, '--json');
+  ok('1.9.0 저장본이 4MB를 넘는 문서도 브라우저 시험을 끝냄', e.status === 0 && c.status === 0 && fs.statSync(f).size > 7e6 && JSON.parse(c.stdout).c6.status === 'pass' && !c.stdout.includes('읽지 못'), `${fs.statSync(f).size} ${(e.stdout + e.stderr).slice(0, 300)} ${c.stdout.slice(0, 300)}`);
+  const src = fs.readFileSync(path.resolve(here, '../src/cli/browser.mjs'), 'utf-8');
+  ok('1.9.0 저장본은 나눠 받는다', !/\.ev\(`dkKit\.cleanHtml\(\)`\)/.test(src) && src.includes('evText(`dkKit.cleanHtml()`)'));
+}
 // 11·14: 쪽 아래로 넘치면 경고만 하고, 스타일을 버리지 않으며, 완성이다
 const paras = (n) => Array.from({length: n}, (_, i) => `문단 ${i} 내용입니다.`).join('\n\n');
 for (const [name, type, n] of [['a4 문단 400개', 'a4', 400], ['a4 문단 60개', 'a4', 60], ['slide 문단 120개', 'slide', 120]]) {
@@ -576,7 +616,8 @@ for (const [name, css, html] of [
   if (win) console.log('SKIP 42 준비 시간 초과 / 9 띄운 뒤 브라우저가 죽으면 / 9 브라우저를 못 띄우면: sh 가짜 브라우저를 Windows에서 못 띄움');
   const chrome = findChrome();
   const wrapper = ef('chrome-dies.sh');
-  fs.writeFileSync(wrapper, `#!/bin/sh\n"${chrome}" "$@" &\np=$!\nsleep 2\nkill -9 $p\n`, {mode: 0o755});
+  // 뜨는 데 걸리는 시간은 그때그때 다르므로, 브라우저가 준비된 뒤부터 2초를 센다
+  fs.writeFileSync(wrapper, `#!/bin/sh\nfor a in "$@"; do case "$a" in --user-data-dir=*) d="\${a#*=}";; esac; done\n"${chrome}" "$@" &\np=$!\ni=0\nwhile [ ! -s "$d/DevToolsActivePort" ] && [ $i -lt 140 ]; do sleep 0.1; i=$((i+1)); done\nsleep 2\nkill -9 $p\n`, {mode: 0o755});
   // 스크립트가 꺼진 브라우저에서는 준비 표시가 서지 않는다. 미실행으로 알리고 스타일을 둔다
   const noScript = ef('chrome-noscript.sh');
   fs.writeFileSync(noScript, `#!/bin/sh\nexec "${chrome}" --blink-settings=scriptEnabled=false "$@"\n`, {mode: 0o755});
@@ -599,6 +640,10 @@ for (const [name, css, html] of [
   fs.writeFileSync(quiet, doc);
   const q = spawnSync('node', [CLI, 'ensure', quiet], {encoding: 'utf-8', env: {...process.env, DOC_KIT_CHROME: noStart}});
   ok('9 브라우저를 못 띄우면 미실행, 스타일은 유지', q.status === 0 && q.stdout.includes('미실행') && !q.stdout.includes('버리고') && has(quiet, '80px'), q.stdout + q.stderr);
+  const blind = spawnSync('node', [CLI, 'check', quiet], {encoding: 'utf-8', env: {...process.env, DOC_KIT_CHROME: noStart}});
+  const chosen = spawnSync('node', [CLI, 'check', quiet, '--no-browser'], {encoding: 'utf-8'});
+  ok('브라우저를 못 띄우면 build·check의 마지막 줄이 확인하지 못한 것과 할 일을 알림', [q, blind].every((x) => /확인하지 못한 것:.*사용자에게/.test(x.stdout.trim().split('\n').at(-1))) && blind.status === 0, q.stdout + blind.stdout);
+  ok('일부러 건너뛴 때는 그 줄이 없음', !chosen.stdout.includes('확인하지 못한 것'), chosen.stdout);
   }
 }
 // 25: 브라우저 없이도 전체 숨김 CSS는 버린다. 인쇄 전용 규칙은 건드리지 않는다
@@ -757,6 +802,83 @@ ok('훅: Cursor', run('check', cu).status === 0 && !cs2.stdout.includes('followu
   const cpAfter = fs.readFileSync(cp);
   hook('cursor', 'end', pid);
   ok('Cursor print: 두 번째 sessionEnd는 아무것도 바꾸지 않음', fs.readFileSync(cp).equals(cpAfter));
+  // 보고서 원고만 남긴 -p 실행: 셸이 막혀 만들지 못했으므로 끝날 때 만든다. 대화형의 stop은 만들지 않는다
+  const DRAFT = /```markdown\n([\s\S]*?)\n```/.exec(fs.readFileSync(path.join(here, '../skill/html-doc-kit/references/decision-report.md'), 'utf-8'))[1] + '\n';
+  const rid = {conversation_id: 'cr', session_id: 'cr', workspace_roots: [proj]};
+  const draft = path.join(proj, '검토_원고.md');
+  hook('cursor', 'start', rid);
+  fs.writeFileSync(draft, DRAFT);
+  hook('cursor', 'post', {...rid, hook_event_name: 'afterFileEdit', file_path: draft, edits: []});
+  hook('cursor', 'end', {...rid, hook_event_name: 'sessionEnd', reason: 'completed'});
+  ok('Cursor print: 남은 보고서 원고를 끝날 때 만듦', fs.existsSync(path.join(proj, '검토.html')) && run('check', path.join(proj, '검토.html')).status === 0);
+  // 사용자가 준 원고를 두고 HTML을 손으로 줄여 쓴 -p 실행: 원고로 보고서를 따로 만들고, 손으로 쓴 파일과 원고는 그대로 둔다
+  const given = path.join(HK, 'given');
+  fs.mkdirSync(given);
+  const TITLE = /^# (.+)$/m.exec(DRAFT)[1].replace(/\{[^}]*\}|\*\*/g, '').trim();
+  const gdraft = path.join(given, '받은_원고.md');
+  fs.writeFileSync(gdraft, DRAFT);
+  const hand = (n, body) => {
+    const f = path.join(given, n);
+    fs.writeFileSync(f, plain('', body));
+    return f;
+  };
+  const gid = (id) => ({conversation_id: id, session_id: id, workspace_roots: [given]});
+  const turn = (id, f, last) => {
+    hook('cursor', last === 'end' ? 'start' : 'prompt', {...gid(id), prompt: '보고서 만들어줘'});
+    fs.utimesSync(f, new Date(), new Date());
+    hook('cursor', 'post', {...gid(id), hook_event_name: 'afterFileEdit', file_path: f, edits: []});
+    return hook('cursor', last, {...gid(id), reason: 'completed'}).stdout;
+  };
+  const other = turn('g1', hand('안내문.html', '<h1>주차장 이용 안내</h1><p>평일에만 엽니다.</p>'), 'stop');
+  ok('보고서 원고와 상관없는 문서에는 원고 이야기를 하지 않음', !other.includes('원고'), other);
+  const told = turn('g2', hand('요약.html', `<h1>${TITLE}</h1><p>줄인 글</p>`), 'stop');
+  ok('Cursor IDE: 보고서 원고를 두고 손으로 쓴 HTML이면 보고서로 만드는 명령을 알림', told.includes('받은_원고.md') && told.includes('build') && told.includes('받은.html') && !fs.existsSync(path.join(given, '받은.html')), told);
+  const mine = hand('받은.html', `<h1>${TITLE}</h1><p>줄인 글</p>`);
+  turn('g3', mine, 'end');
+  const full = path.join(given, '받은_의사결정보고서.html');
+  ok('Cursor print: 준 원고를 두고 손으로 쓴 HTML만 남기면 끝날 때 원고로 보고서를 만듦', fs.existsSync(full) && fs.readFileSync(full, 'utf-8').includes('id="dk-report-data"') && run('check', full).status === 0 && fs.readFileSync(mine, 'utf-8').includes('줄인 글') && fs.readFileSync(gdraft, 'utf-8') === DRAFT, fs.readdirSync(given).join());
+  // 제목만 쓰고 원고를 iframe으로 부른 껍데기. 뷰어를 넣을지 묻지 않고, 원고로 보고서를 만들거나 만드는 명령을 알린다
+  const shell = (dir) => {
+    fs.mkdirSync(path.join(given, dir));
+    fs.writeFileSync(path.join(given, dir, '받은_원고.md'), DRAFT);
+    return hand(`${dir}/결재.html`, `<h1>결재 문서</h1><iframe src="${encodeURI('받은_원고.md')}"></iframe>`);
+  };
+  const asked = turn('g5', shell('창'), 'stop');
+  ok('Cursor IDE: 원고를 iframe으로만 부른 HTML이면 뷰어를 묻지 않고 만드는 명령을 알림', asked.includes('받은_원고.md') && asked.includes('build') && !asked.includes('한 문장으로 묻고'), asked);
+  turn('g6', shell('끝'), 'end');
+  ok('Cursor print: 원고를 iframe으로만 부른 HTML만 남기면 끝날 때 원고로 보고서를 만듦', fs.existsSync(path.join(given, '끝/받은.html')) && run('check', path.join(given, '끝/받은.html')).status === 0 && !fs.readFileSync(path.join(given, '끝/결재.html'), 'utf-8').includes('data-doc-kit='), fs.readdirSync(path.join(given, '끝')).join());
+  // 원고 이름을 글이나 링크로만 적은 문서는 원고를 부른 것이 아니다
+  const list = path.join(given, '목록');
+  const listed = (n, body) => {
+    fs.mkdirSync(list, {recursive: true});
+    fs.writeFileSync(path.join(list, '받은_원고.md'), DRAFT);
+    return hand(`목록/${n}`, body);
+  };
+  const said = turn('g7', listed('폴더안내.html', '<h1>폴더 안내</h1><ul><li>받은_원고.md: 아직 고치는 중</li><li><a href="받은_원고.md">' + TITLE + '</a></li></ul>'), 'stop');
+  turn('g8', listed('폴더안내2.html', `<h1>폴더 안내</h1><p>받은_원고.md는 「${TITLE}」의 결재용 원고입니다.</p>`), 'end');
+  ok('원고의 이름이나 제목을 본문과 링크에만 적은 문서에는 원고 이야기도, 시키지 않은 보고서도 없음', !said.includes('보고서 원고') && !fs.existsSync(path.join(list, '받은.html')), said + fs.readdirSync(list).join());
+  const agenda = turn('g10', listed('회의록.html', `<h1>주간 회의록</h1><h2>1. ${TITLE}</h2><p>다음 주에 다시 논의한다.</p>`), 'stop');
+  turn('g11', listed('회의록2.html', `<h1>주간 회의록</h1><h2>1. ${TITLE}</h2><p>다음 주에 다시 논의한다.</p>`), 'end');
+  ok('안건 제목이 원고 제목과 같은 회의록에는 원고 이야기도, 시키지 않은 보고서도 없음', !agenda.includes('보고서 원고') && !fs.existsSync(path.join(list, '받은.html')), agenda + fs.readdirSync(list).join());
+  turn('g9', listed('불러오기.html', `<h1>결재 문서</h1><div id="a"></div><script>const f='${encodeURI('받은_원고.md')}';fetch(f).then((r)=>r.text()).then((t)=>{a.textContent=t})</script>`), 'end');
+  ok('원고를 스크립트로 불러오는 HTML만 남기면 끝날 때 원고로 보고서를 만듦', fs.existsSync(path.join(list, '받은.html')), fs.readdirSync(list).join());
+  const again = turn('g4', hand('소개.html', `<h1>${TITLE}</h1><p>한 문단 소개</p>`), 'stop');
+  ok('보고서가 이미 있으면 같은 제목의 다른 문서를 만들어도 조용함', !again.includes('원고'), again);
+  // 없는 설명을 부르는 배지처럼 그것만 빼면 되는 잘못은 빼고 만들고, 무엇을 뺐는지 남긴다
+  const slip = {conversation_id: 'cl', session_id: 'cl', workspace_roots: [proj]};
+  const draft3 = path.join(proj, '셋째_원고.md');
+  hook('cursor', 'start', slip);
+  fs.writeFileSync(draft3, DRAFT.replace(/대본=[^\s}]+/, '대본=없는조각'));
+  hook('cursor', 'post', {...slip, hook_event_name: 'afterFileEdit', file_path: draft3, edits: []});
+  hook('cursor', 'end', {...slip, hook_event_name: 'sessionEnd', reason: 'completed'});
+  ok('Cursor print: 원고의 작은 잘못은 빼고 만들고 기록에 남김', DRAFT.includes('대본=') && run('check', path.join(proj, '셋째.html')).status === 0 && /셋째\.html를 만들었습니다.*빼고 만들었습니다.*없는조각/.test(fs.readFileSync(path.join(home, '.doc-kit', 'hook.log'), 'utf-8')));
+  const sid = {conversation_id: 'cs', session_id: 'cs', workspace_roots: [proj]};
+  const draft2 = path.join(proj, '둘째_원고.md');
+  hook('cursor', 'prompt', {...sid, prompt: '결재 보고서 만들어줘'});
+  fs.writeFileSync(draft2, DRAFT);
+  hook('cursor', 'post', {...sid, file_path: draft2});
+  hook('cursor', 'stop', sid);
+  ok('Cursor IDE: 원고만 쓰고 끝낸 턴에는 보고서를 만들지 않음', !fs.existsSync(path.join(proj, '둘째.html')));
   // 대화형(IDE): stop이 이미 처리한 뒤의 sessionEnd는 아무것도 하지 않는다
   const iid = {conversation_id: 'ci', session_id: 'ci', workspace_roots: [proj]};
   hook('cursor', 'start', iid);
@@ -823,6 +945,11 @@ ok('묻기: 이미 물은 파일은 다시 묻지 않음', !stc.stdout.includes(
   ok('묻기: Codex도 decision:block으로 물음', /"decision":"block"/.test(cx.out) && cx.out.includes('timer.html'), cx.out);
   const cu = turn('cursor', 'if', '퀴즈 페이지 만들어줘', 'quiz.html');
   ok('묻기: Cursor는 followup_message로 물음', cu.out.includes('followup_message') && cu.out.includes('quiz.html') && cu.out.includes('묻고') && !cu.out.includes('calc.html'), cu.out);
+  ok('묻기: 만든 파일과 쓰는 법을 먼저 적고 끝에 묻게 함', /만든 파일과 쓰는 법을 먼저/.test(game.out) && !/이번 응답을 끝내세요/.test(game.out), game.out);
+  const {spareIn} = await import('../src/cli/hook.mjs');
+  const away = path.parse(os.homedir()).root === path.parse(os.tmpdir()).root ? os.homedir() : path.parse(os.homedir()).root;
+  const tmpFile = path.join(tmpDir('doc-kit-spare-'), 't.html');
+  ok('시험 사본: 작업 폴더 밖 임시 폴더의 파일만 사본으로 봄', spareIn(away)(tmpFile) && !spareIn(path.dirname(tmpFile))(tmpFile) && !spareIn(away)(path.join(away, 'a.html')), [away, tmpFile].join(' '));
 
   // 1.8.1: 고정 크기 쪽(A4)에서 내용이 넘치면 끝날 때 한 번 모델에게 돌려보내 쪽을 나누게 한다
   const tall = `<!doctype html><html><head><title>넘침</title><meta name="doc-type" content="a4"></head><body><section data-page><h1>${WORD}</h1>${Array.from({length: 70}, (_, i) => `<p>${WORD} 문단 ${i + 1}</p>`).join('')}</section></body></html>`;
@@ -878,6 +1005,61 @@ const keep = {hooks: {Stop: [{hooks: [{type: 'command', command: 'mine'}]}]}, th
 fs.writeFileSync(path.join(ih, '.claude/settings.json'), JSON.stringify(keep));
 fs.writeFileSync(path.join(ih, '.claude/CLAUDE.md'), '# 내 지침\n');
 fs.writeFileSync(path.join(ih, '.cursor/hooks.json'), JSON.stringify({version: 1, hooks: {stop: [{command: 'mine'}]}}));
+// 깨진 설정: 설치는 아무것도 바꾸지 않고 멈추고, 제거는 나머지를 끝까지 지운다
+{
+  const bh = path.join(OUT, 'broken-home');
+  fs.rmSync(bh, {recursive: true, force: true});
+  const at = (...n) => path.join(bh, ...n);
+  const files = () => fs.readdirSync(bh, {recursive: true, withFileTypes: true}).filter((d) => d.isFile()).map((d) => path.relative(bh, path.join(d.parentPath, d.name))).sort().join();
+  const broken = '{"model": "x", "hooks": { // 닫는 괄호가 없다';
+  fs.mkdirSync(at('.claude'), {recursive: true});
+  fs.mkdirSync(at('.codex'), {recursive: true});
+  fs.writeFileSync(at('.claude', 'settings.json'), broken);
+  fs.writeFileSync(at('.codex', 'hooks.json'), '[]');
+  const i1 = run('install', '--home', bh, '--agents', 'claude,codex,cursor');
+  ok('깨진 설정: 설치는 파일을 모두 알리고 아무것도 만들지 않음', i1.status === 2 && i1.stderr.includes('settings.json') && i1.stderr.includes('hooks.json') && i1.stderr.includes('install --agents cursor') && files() === [path.join('.claude', 'settings.json'), path.join('.codex', 'hooks.json')].join(), i1.stderr + files());
+  ok('깨진 설정: 나머지 에이전트만 설치됨', run('install', '--home', bh, '--agents', 'cursor').status === 0 && fs.existsSync(at('.cursor', 'hooks.json')));
+  const d1 = run('doctor', '--home', bh, '--agents', 'claude');
+  ok('깨진 설정: doctor가 읽지 못한 까닭을 알림', d1.status === 1 && /문제  Claude Code 훅 .*읽지 못해/.test(d1.stdout), d1.stdout);
+  const u1 = run('uninstall', '--home', bh);
+  ok('깨진 설정: 제거는 나머지를 끝까지 지우고 사용자 파일은 그대로 둠', u1.status === 0 && u1.stdout.includes('키트 훅은 없습니다') && fs.readFileSync(at('.claude', 'settings.json'), 'utf-8') === broken && files() === [path.join('.claude', 'settings.json'), path.join('.codex', 'hooks.json')].join(), u1.stdout + u1.stderr + files());
+  // 설치한 뒤에 사용자가 설정을 깨뜨렸다: 훅 글자가 남아 있으면 실행 파일을 남기고 알린다
+  fs.rmSync(at('.codex'), {recursive: true, force: true});
+  fs.writeFileSync(at('.claude', 'settings.json'), '{}');
+  run('install', '--home', bh, '--agents', 'claude,cursor');
+  const good = fs.readFileSync(at('.claude', 'settings.json'), 'utf-8');
+  fs.writeFileSync(at('.claude', 'settings.json'), good.slice(0, -4));
+  const u2 = run('uninstall', '--home', bh);
+  const kept = fs.existsSync(at('.doc-kit', 'bin', 'doc-kit.mjs'));
+  fs.writeFileSync(at('.claude', 'settings.json'), good);
+  const u3 = run('uninstall', '--home', bh);
+  ok('깨진 설정: 키트 훅이 남아 있으면 실행 파일을 두고 알리며, 고친 뒤 다시 제거하면 모두 지워짐', u2.status === 1 && u2.stderr.includes('키트 훅이 남아 있습니다') && kept && !fs.existsSync(at('.cursor', 'hooks.json')) && u3.status === 0 && !files().includes('doc-kit.mjs'), u2.stdout + u2.stderr + files());
+}
+// 줄바꿈: Windows에서 만든 설정과 지침(CRLF)은 CRLF로, LF는 LF로 쓴다. 제거하면 처음과 바이트까지 같다
+for (const [name, eol] of [['CRLF', '\r\n'], ['LF', '\n']]) {
+  const eh = path.join(OUT, `eol-${name}`);
+  fs.rmSync(eh, {recursive: true, force: true});
+  const json = (v) => `${JSON.stringify(v, null, 2)}\n`.replace(/\n/g, eol);
+  const mine = {
+    '.claude/settings.json': json({theme: 'dark', hooks: {Stop: [{hooks: [{type: 'command', command: 'mine'}]}]}}),
+    '.claude/CLAUDE.md': `# 내 지침${eol}${eol}- 둘째 줄${eol}`,
+    '.codex/hooks.json': json({hooks: {Stop: [{hooks: [{type: 'command', command: 'mine'}]}]}}),
+    '.codex/AGENTS.md': `# 내 지침${eol}`,
+    '.cursor/hooks.json': json({version: 1, hooks: {stop: [{command: 'mine'}]}}),
+  };
+  const read = (f) => fs.readFileSync(path.join(eh, f), 'utf-8');
+  for (const [f, text] of Object.entries(mine)) {
+    fs.mkdirSync(path.dirname(path.join(eh, f)), {recursive: true});
+    fs.writeFileSync(path.join(eh, f), text);
+  }
+  run('install', '--home', eh);
+  const first = Object.keys(mine).map(read);
+  run('install', '--home', eh);
+  const other = eol === '\n' ? /\r/ : /(?<!\r)\n/;
+  ok(`설치: ${name} 파일의 줄바꿈을 지키고, 다시 깔아도 그대로`, Object.keys(mine).every((f, i) => read(f) !== mine[f] && !other.test(read(f)) && read(f) === first[i]), Object.keys(mine).filter((f) => other.test(read(f))).join());
+  run('uninstall', '--home', eh);
+  ok(`제거: ${name} 파일이 처음과 바이트까지 같음`, Object.keys(mine).every((f) => read(f) === mine[f]), Object.keys(mine).filter((f) => read(f) !== mine[f]).join());
+}
 ok('설치', run('install', '--home', ih).status === 0);
 run('install', '--home', ih);
 const cl = JSON.parse(fs.readFileSync(path.join(ih, '.claude/settings.json'), 'utf-8'));
@@ -888,6 +1070,35 @@ ok('설치: 기존 설정 보존, 두 번 설치해도 중복 없음', cl.theme 
   ok('설치: Cursor 세션 시작·끝 훅(print 모드 대비), 기존 stop 보존, 중복 없음', /hook cursor start$/.test(cmdOf('sessionStart')) && /hook cursor end$/.test(cmdOf('sessionEnd')) && ch.sessionEnd.length === 1 && ch.sessionStart.length === 1 && cmdOf('stop').includes('mine') && ch.stop.length === 2, JSON.stringify(ch));
   const rule = fs.readFileSync(path.join(ih, '.cursor/rules/html-doc-kit.mdc'), 'utf-8');
   ok('설치: Cursor 지침에 대화창 출력 금지·셸 거절 시 파일로 쓰기', rule.includes('대화창에 출력하지 말고') && rule.includes('셸 명령이 거절돼'), rule);
+}
+// Antigravity: 쓰는 흔적이 없는 PC에는 폴더를 만들지 않고, 흔적이 있거나 골라 넣으면 넣는다
+ok('설치: Antigravity 흔적이 없으면 건너뜀', !fs.existsSync(path.join(ih, '.gemini')));
+{
+  const gh = path.join(OUT, 'ghome');
+  const conf = path.join(gh, '.gemini/config');
+  const hooksFile = path.join(conf, 'hooks.json');
+  const mine = {mine: {Stop: [{type: 'command', command: 'mine'}]}};
+  fs.mkdirSync(conf, {recursive: true});
+  fs.writeFileSync(hooksFile, JSON.stringify(mine));
+  fs.writeFileSync(path.join(conf, 'AGENTS.md'), '# 내 지침\n');
+  const out = run('install', '--home', gh).stdout;
+  run('install', '--home', gh, '--agents', 'antigravity');
+  const read = () => JSON.parse(fs.readFileSync(hooksFile, 'utf-8'));
+  const j = read();
+  ok('설치: Antigravity 훅 묶음, 사용자 묶음 보존, 두 번 설치해도 하나', out.includes('Antigravity') && JSON.stringify(j.mine) === JSON.stringify(mine.mine) && Object.keys(j).length === 2 && j['html-doc-kit'].Stop.length === 1 && /hook antigravity stop$/.test(j['html-doc-kit'].Stop[0].command) && /hook antigravity post$/.test(j['html-doc-kit'].PostToolUse[0].hooks[0].command) && /hook antigravity prompt$/.test(j['html-doc-kit'].PreInvocation[0].command), JSON.stringify(j));
+  ok('설치: Antigravity 스킬과 지침', fs.existsSync(path.join(conf, 'skills/html-doc-kit/SKILL.md')) && /^# 내 지침[\s\S]*html-doc-kit 스킬을 쓴다/.test(fs.readFileSync(path.join(conf, 'AGENTS.md'), 'utf-8')));
+  ok('doctor: Antigravity만 보면 정상', run('doctor', '--home', gh, '--agents', 'antigravity').status === 0);
+  fs.writeFileSync(hooksFile, JSON.stringify({...j, 'html-doc-kit': {...j['html-doc-kit'], enabled: false}}));
+  run('install', '--home', gh, '--agents', 'antigravity');
+  const off = run('doctor', '--home', gh, '--agents', 'antigravity');
+  ok('설치: 사용자가 끈 Antigravity 훅은 다시 깔아도 꺼 두고 doctor가 알림', read()['html-doc-kit'].enabled === false && off.stdout.includes('훅이 꺼져 있습니다'), off.stdout);
+  const cut = read();
+  delete cut['html-doc-kit'].Stop;
+  fs.writeFileSync(hooksFile, JSON.stringify(cut));
+  const lost = run('doctor', '--home', gh, '--agents', 'antigravity');
+  ok('doctor: Antigravity 훅이 빠지면 문제', lost.status === 1 && lost.stdout.includes('없음: Stop'), lost.stdout);
+  run('uninstall', '--home', gh, '--agents', 'antigravity');
+  ok('제거: Antigravity 몫만 빼고 다른 에이전트는 남김', JSON.stringify(read()) === JSON.stringify(mine) && fs.readFileSync(path.join(conf, 'AGENTS.md'), 'utf-8').trim() === '# 내 지침' && !fs.existsSync(path.join(conf, 'skills/html-doc-kit')) && fs.existsSync(path.join(gh, '.agents/skills/html-doc-kit/SKILL.md')) && fs.existsSync(path.join(gh, '.doc-kit/bin/doc-kit.mjs')));
 }
 ok('설치: 스킬·지침 세 곳',['.claude/skills/html-doc-kit/SKILL.md', '.agents/skills/html-doc-kit/SKILL.md', '.cursor/rules/html-doc-kit.mdc', '.codex/AGENTS.md'].every((x) => fs.existsSync(path.join(ih, x))) && fs.readFileSync(path.join(ih, '.claude/CLAUDE.md'), 'utf-8').includes('# 내 지침'));
 // 13: Codex 미승인은 문제다. 세 훅이 모두 승인돼야 통과한다
@@ -965,6 +1176,33 @@ ok('제거: 기존 설정만 남음', cl2.theme === 'dark' && JSON.stringify(cl2
       stop: () => hk('claude', 'stop', id).stdout,
     };
   };
+
+  // 입력이 비었거나 객체가 아니어도 훅은 조용히 끝난다. 0이 아닌 종료 코드는 에이전트의 일을 막는다
+  {
+    const bad = [];
+    for (const text of ['null', '3', '"글"', '[]', '', '{']) for (const agent of ['claude', 'codex', 'cursor', 'antigravity']) for (const event of ['prompt', 'post', 'stop']) {
+      const r = spawnSync('node', [CLI, 'hook', agent, event], {encoding: 'utf-8', env: fast, input: text});
+      if (r.status !== 0 || r.stderr.includes('Error')) bad.push(`${text} ${agent} ${event} ${r.status} ${r.stderr.slice(0, 80)}`);
+    }
+    ok('훅: 비었거나 객체가 아닌 입력에도 종료 코드 0', !bad.length, bad.join('\n'));
+  }
+
+  // 1.9.0: 도구 여러 개가 함께 끝나면 훅도 함께 돈다. 저마다 기록을 고쳐 쓰면 나중 것이 앞의 것을 지웠다
+  {
+    const s = session();
+    s.prompt();
+    const id = {session_id: `s${n}`, cwd: s.dir};
+    const files = Array.from({length: 12}, (_, i) => s.put(`함께${i}.html`));
+    await Promise.all(files.map((f) => new Promise((done) => {
+      const p = spawn('node', [CLI, 'hook', 'claude', 'post'], {env: fast, stdio: ['pipe', 'ignore', 'ignore']});
+      p.on('close', done);
+      p.stdin.end(JSON.stringify({...id, tool_name: 'Write', tool_input: {file_path: f}}));
+    })));
+    const dir = path.join(hhome, '.doc-kit', 'state');
+    const saved = fs.readdirSync(dir).filter((x) => x.endsWith('.json')).map((x) => JSON.parse(fs.readFileSync(path.join(dir, x), 'utf-8'))).find((x) => x.cwd === s.dir);
+    const left = fs.readdirSync(dir).filter((x) => !x.endsWith('.json'));
+    ok('훅: 함께 끝난 도구 12개의 기록이 하나도 빠지지 않음', files.every((f) => saved?.paths.includes(f)) && !left.length, `${saved?.paths.length} ${left}`);
+  }
 
   // 1: 끝날 때 훅이 돌지 못한 턴의 파일을 다음 끝날 때 복구한다
   {
@@ -1408,6 +1646,39 @@ ok('제거: 기존 설정만 남음', cl2.theme === 'dark' && JSON.stringify(cl2
     ok('7 스크립트 있는 파일은 그대로 두고 사본 없음', !hasKit(dash) && !fs.existsSync(path.join(cur, 'dash_편집용.html')));
     ok('7·20 Cursor도 묻기·제외를 알림', c.includes('followup_message') && c.includes('dash.html') && c.includes('dash_편집용.html') && c.includes('off.html'), c);
 
+    // Antigravity: 입력 이름이 다르고(실측한 꼴), PreInvocation은 모델을 부를 때마다 온다
+    const gdir = path.join(root, `gravity${n}`);
+    const own = path.join(root, `brain${n}`);
+    [gdir, own].forEach((d) => fs.mkdirSync(d, {recursive: true}));
+    const base = {conversationId: `ag${n}`, cwd: gdir, workspacePaths: [gdir], artifactDirectoryPath: own, lastUserInput: '회의록을 HTML 문서로 만들어 주세요'};
+    const ag = (event, more = {}) => hk('antigravity', event, {...base, ...more}).stdout;
+    const agWrite = (f, text) => {
+      fs.writeFileSync(f, text);
+      return ag('post', {toolCall: {name: 'write_file', args: {Path: f, Content: text}}});
+    };
+    const end = {terminationReason: 'NO_TOOL_CALL', continuationActive: false};
+    ok('Antigravity prompt·post는 빈 응답', ag('prompt', {invocationNum: 0}) === '{}' && agWrite(path.join(gdir, '회의록.html'), plain('', `<h1>${WORD}</h1>`)) === '{}');
+    const plan = path.join(own, 'plan.html');
+    agWrite(plan, plain('', '<h1>계획</h1>'));
+    pause(30);
+    ag('prompt', {invocationNum: 1});
+    const cancel = ag('stop', {terminationReason: 'USER_CANCELED'});
+    ok('Antigravity 사용자가 멈춘 턴은 건드리지 않음', cancel === '{}' && !hasKit(path.join(gdir, '회의록.html')), cancel);
+    const g1 = ag('stop', end);
+    ok('Antigravity 손으로 쓴 문서를 끝날 때 복구', hasKit(path.join(gdir, '회의록.html')), g1);
+    ok('Antigravity 앱이 따로 두는 파일은 건드리지 않음', !hasKit(plan) && !g1.includes('plan.html'), g1);
+    // 문서를 시킨 대화는 다음 요청도 문서로 이어 본다. 애매한 요청은 새 대화에서 본다
+    base.conversationId = `ag${n}-2`;
+    ag('prompt', {invocationNum: 0, lastUserInput: '망치와 톱을 html로 만들어 주세요'});
+    fs.writeFileSync(path.join(gdir, 'list.html'), plain('', '<h1>공구</h1>'));
+    ag('post', {toolCall: {name: 'run_command', args: {CommandLine: 'python3 gen.py > list.html'}}});
+    const again = ag('stop', {...end, continuationActive: true});
+    ok('Antigravity 이어 가는 중에는 다시 잇지 않음', again === '{}' && !hasKit(path.join(gdir, 'list.html')), again);
+    ag('prompt', {invocationNum: 0, lastUserInput: '망치와 톱을 html로 만들어 주세요'});
+    agWrite(path.join(gdir, 'tools.html'), plain('', '<h1>공구</h1>'));
+    const g2 = JSON.parse(ag('stop', end));
+    ok('Antigravity 애매하면 묻게 이어 감(아는 이름만)', g2.decision === 'continue' && g2.reason.includes('tools.html') && Object.keys(g2).join() === 'decision,reason' && !hasKit(path.join(gdir, 'tools.html')), JSON.stringify(g2));
+
     const s = session();
     s.prompt();
     const nopic = s.write('nopic.html', plain('', '<h1>글</h1><img src="없는그림.png">'));
@@ -1779,6 +2050,36 @@ ok('제거: 기존 설정만 남음', cl2.theme === 'dark' && JSON.stringify(cl2
     ok('시간이 모자란 파일은 다음 Stop에서 처리', first < 2 && o.includes('다음 턴') && hasKit(a) && hasKit(b), o);
   }
 
+  // 사용자가 먼저 둔 것: 같은 이름의 Cursor 규칙은 덮거나 지우지 않고, 다시 설치해도 훅의 자리가 그대로다
+  {
+    const h = path.join(root, 'ihome3');
+    const ctl = (...a) => spawnSync('node', [CLI, ...a, '--home', h], {encoding: 'utf-8'});
+    const f = (n) => path.join(h, n);
+    const mine = f('.cursor/rules/html-doc-kit.mdc');
+    const ours = f('.cursor/rules/html-doc-kit-rules.mdc');
+    const note = '---\ndescription: 우리 팀 HTML 규칙\n---\n제목은 짧게 쓴다.\n';
+    fs.mkdirSync(path.dirname(mine), {recursive: true});
+    fs.writeFileSync(mine, note);
+    const i1 = ctl('install');
+    ok('사용자의 같은 이름 Cursor 규칙을 덮지 않고 옆에 둠', i1.status === 0 && fs.readFileSync(mine, 'utf-8') === note && fs.readFileSync(ours, 'utf-8').includes('doc-kit.mjs'), i1.stdout + i1.stderr);
+    const hf = f('.codex/hooks.json');
+    const c = JSON.parse(fs.readFileSync(hf, 'utf-8'));
+    c.hooks.Stop.push({hooks: [{type: 'command', command: 'say done'}]});
+    fs.writeFileSync(hf, JSON.stringify(c, null, 2) + '\n');
+    const before = fs.readFileSync(hf, 'utf-8');
+    ctl('install');
+    ok('다시 설치해도 키트 훅과 사용자 훅의 자리가 그대로', fs.readFileSync(hf, 'utf-8') === before);
+    const conf = (at, dir = h) => fs.writeFileSync(f('.codex/config.toml'), ['user_prompt_submit', 'post_tool_use', 'stop'].map((e) => `[hooks.state."${dir}/.codex/hooks.json:${e}:${e === 'stop' ? at : '0:0'}"]\ntrusted_hash = "x"\n`).join('\n'));
+    const waits = () => /Codex 훅 승인 필요\(([^)]*)\)/.exec(ctl('doctor').stdout)?.[1] || '';
+    const seen = [];
+    conf('0:0'), seen.push(waits());
+    conf('1:0'), seen.push(waits());
+    conf('0:0', path.join(h, 'repo')), seen.push(waits());
+    ok('doctor: 사용자 훅이나 다른 폴더 훅의 승인을 키트 훅의 승인으로 보지 않음', seen.join('/') === '/stop/prompt, post, stop', seen.join('/'));
+    ctl('uninstall');
+    ok('지워도 사용자의 Cursor 규칙은 남고 키트 것만 지움', fs.readFileSync(mine, 'utf-8') === note && !fs.existsSync(ours) && fs.readFileSync(hf, 'utf-8').includes('say done') && !fs.readFileSync(hf, 'utf-8').includes('doc-kit.mjs'));
+  }
+
   // 44·46·34·45: 설치
   {
     const ih2 = path.join(root, 'ihome2');
@@ -1817,7 +2118,7 @@ ok('제거: 기존 설정만 남음', cl2.theme === 'dark' && JSON.stringify(cl2
     const bad = ctl('uninstall', '--agents', 'foo');
     ok('46 모르는 에이전트는 거부하고 아무것도 지우지 않음', bad.status === 2 && fs.existsSync(installedCli), bad.stderr);
     const u = ctl('uninstall', '--agents', 'cursor');
-    ok('46 cursor만 제거', u.status === 0 && u.stdout.includes('Cursor') && !u.stdout.includes('Codex') && !read('.cursor/hooks.json').includes('doc-kit.mjs') && !fs.existsSync(path.join(ih2, '.cursor/rules/html-doc-kit.mdc')), u.stdout + u.stderr);
+    ok('46 cursor만 제거', u.status === 0 && u.stdout.includes('Cursor') && !u.stdout.includes('Codex') && !fs.existsSync(path.join(ih2, '.cursor/hooks.json')) && !fs.existsSync(path.join(ih2, '.cursor/rules/html-doc-kit.mdc')), u.stdout + u.stderr);
     ok('46 나머지는 남음', read('.claude/settings.json').includes('hook claude stop') && read('.codex/hooks.json').includes('hook codex stop') && read('.claude/CLAUDE.md').includes('html-doc-kit') && fs.existsSync(binCli) && fs.existsSync(agentsCli) && fs.existsSync(installedCli));
     ctl('uninstall', '--agents', 'codex');
     ok('46 공유 스킬 폴더는 쓰는 에이전트가 없어질 때 지움', !fs.existsSync(agentsCli) && fs.existsSync(binCli) && fs.existsSync(installedCli));
@@ -1825,6 +2126,26 @@ ok('제거: 기존 설정만 남음', cl2.theme === 'dark' && JSON.stringify(cl2
     ok('46 doctor는 설치된 에이전트만 봄', dr.status === 0 && !dr.stdout.includes('Codex') && !dr.stdout.includes('Cursor') && dr.stdout.includes('Claude Code'), dr.stdout);
     ctl('uninstall', '--agents', 'claude');
     ok('46 마지막 에이전트를 빼면 실행 파일도 지움', !fs.existsSync(binCli) && !fs.existsSync(installedCli) && stopHooks().includes('say done') && !stopHooks().includes('hook claude'), stopHooks());
+    // 처음부터 아무 설정이 없던 PC는 제거하면 키트가 만든 파일이 하나도 남지 않는다. 사용자가 쓴 것은 남긴다
+    const bareHome = path.join(root, 'ihome-bare');
+    const at3 = (...a) => spawnSync('node', [CLI, ...a, '--home', bareHome, '--agents', 'claude,codex,cursor,antigravity'], {encoding: 'utf-8'});
+    const left = () => (fs.existsSync(bareHome) ? fs.readdirSync(bareHome, {recursive: true, withFileTypes: true}).filter((e) => !e.isDirectory()).map((e) => path.relative(bareHome, path.join(e.parentPath, e.name)).split(path.sep).join('/')) : []);
+    const use = () => spawnSync('node', [path.join(bareHome, '.doc-kit/bin/doc-kit.mjs'), 'hook', 'claude', 'prompt'], {encoding: 'utf-8', input: JSON.stringify({session_id: 'x', cwd: root, prompt: '회의록을 html로 만들어줘'}), env: {...process.env, HOME: bareHome, USERPROFILE: bareHome, DOC_KIT_NO_UPDATE: '1'}});
+    at3('install');
+    use();
+    const made = left();
+    at3('uninstall');
+    ok('제거: 빈 PC에서는 키트가 만든 파일이 남지 않음', made.some((f) => f.startsWith('.doc-kit/state/')) && left().length === 0, left().join());
+    fs.mkdirSync(path.join(bareHome, '.claude'), {recursive: true});
+    fs.mkdirSync(path.join(bareHome, '.doc-kit/backup'), {recursive: true});
+    fs.writeFileSync(path.join(bareHome, '.doc-kit/backup/내 문서.html'), 'x');
+    const mineSet = {theme: 'dark'};
+    fs.writeFileSync(path.join(bareHome, '.claude/settings.json'), JSON.stringify(mineSet));
+    fs.writeFileSync(path.join(bareHome, '.claude/CLAUDE.md'), '# 내 지침\n');
+    at3('install');
+    fs.writeFileSync(path.join(bareHome, '.claude/settings.json.doc-kit-bak.1'), JSON.stringify({theme: 'light'}));
+    at3('uninstall');
+    ok('제거: 사용자 설정·지침·문서 원본과 내용이 다른 백업은 남음', left().sort().join() === ['.claude/CLAUDE.md', '.claude/settings.json', '.claude/settings.json.doc-kit-bak.1', '.doc-kit/backup/내 문서.html'].sort().join() && JSON.stringify(JSON.parse(fs.readFileSync(path.join(bareHome, '.claude/settings.json'), 'utf-8'))) === JSON.stringify(mineSet) && fs.readFileSync(path.join(bareHome, '.claude/CLAUDE.md'), 'utf-8').trim() === '# 내 지침', left().join());
     const inst = spawnSync('node', [CLI, 'install', '--home', ih2, '--agents', 'claude'], {encoding: 'utf-8'});
     ok('13 설치 출력에 확인 범위 안내', inst.stdout.includes('참고: 훅은 macOS의') && inst.stdout.includes('README'), inst.stdout);
   }

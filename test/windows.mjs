@@ -86,8 +86,43 @@ try {
     ok('W4 변수에 담은 경로', has(r.written, P('h.html')), show(r));
     r = ps(`Set-Content -Path "$dir\\i.html" -Value x`);
     ok('W4 모르는 변수는 위치 미상', r.written.size === 0 && [...r.unknown].some((u) => u.includes('i.html')) && r.ran, show(r));
-    r = ps(`Set-Content -Path (Join-Path $env:TEMP 'j0.html') -Value x`);
-    ok('W4 괄호 식 경로는 위치 미상', r.written.size === 0 && [...r.unknown].some((u) => u.includes('j0.html')), show(r));
+    r = ps(`Set-Content -Path (Join-Path $env:TEMP 'j0.html') -Value x; $q = (Join-Path '${P('src')}' 'j1.html'); Out-File $q; $c = [IO.Path]::Combine('${P('src')}', 'j2.html'); sc $c x`);
+    ok('W4 괄호로 묶은 Join-Path와 Path.Combine을 따라감', has(r.written, path.join(os.tmpdir(), 'j0.html')) && has(r.written, P('src', 'j1.html')) && has(r.written, P('src', 'j2.html')) && r.unknown.size === 0, show(r));
+    r = ps(`Set-Content -Path (Get-OutPath 'j3.html') -Value x`);
+    ok('W4 값을 모르는 괄호 식 경로는 위치 미상', r.written.size === 0 && [...r.unknown].some((u) => u.includes('j3.html')), show(r));
+    r = ps(`$sourcePath = (Resolve-Path -LiteralPath '${P('src', '원고.md')}').Path\n$t = [System.IO.File]::ReadAllText($sourcePath)\n[System.IO.File]::WriteAllText($sourcePath, $t, (New-Object System.Text.UTF8Encoding($false)))`);
+    ok('W4 (Resolve-Path …).Path로 정한 마크다운 쓰기는 알리지 않음', r.unknown.size === 0 && r.written.size === 0 && r.wrote, show(r));
+    r = ps(`$f = (Get-Item '${P('src', 'a.html')}').FullName; Set-Content -Path $f -Value x`);
+    ok('W4 (Get-Item …).FullName으로 정한 HTML 쓰기', has(r.written, P('src', 'a.html')) && r.unknown.size === 0, show(r));
+    // 지금 폴더와 부모 폴더로 정한 경로(윈도 시험에서 파일을 모른다고 알리던 모양들)
+    for (const [cmd, to] of [
+      [`$out = Join-Path (Get-Location) '가.html'; Set-Content -LiteralPath $out -Value $h`, P('가.html')],
+      [`$out = Join-Path (Get-Location).Path '가.html'; Set-Content -LiteralPath $out -Value $h`, P('가.html')],
+      [`$root = Split-Path -Parent (Resolve-Path '원고.md').Path; Set-Content -LiteralPath (Join-Path $root '가.html') -Value $h`, P('가.html')],
+      [`$root = Split-Path (Resolve-Path 'src/원고.md') -Parent; Set-Content "$root/가.html" $h`, P('src', '가.html')],
+      [`$root = (Get-Location).Path; Set-Content "$root/가.html" $h`, P('가.html')],
+      [`Set-Content "$(Get-Location)/가.html" $h`, P('가.html')],
+      [`Set-Content "$($PWD.Path)/가.html" $h`, P('가.html')],
+      [`Set-Content -Path (Join-Path $PWD.Path '가.html') $h`, P('가.html')],
+      [`$out = $PWD.Path + '/가.html'; [IO.File]::WriteAllText($out, $h)`, P('가.html')],
+      [`$out = "$PWD"+'/가.html'; Set-Content $out $h`, P('가.html')],
+      [`Set-Content -Path ($PWD.Path + '/가.html') $h`, P('가.html')],
+      [`$src = Get-Item 'src/원고.md'; $out = Join-Path $src.DirectoryName ($src.BaseName + '.html'); Set-Content $out $h`, P('src', '원고.html')],
+      [`$src = (Resolve-Path 'src/원고.md').Path; [IO.File]::WriteAllText([IO.Path]::ChangeExtension($src, '.html'), $h)`, P('src', '원고.html')],
+      [`$dir = New-Item -ItemType Directory -Force -Path 'dest'; Set-Content (Join-Path $dir.FullName '가.html') $h`, P('dest', '가.html')],
+      [`$name = Split-Path 'src/나.html' -Leaf; Set-Content (Join-Path 'dest' $name) $h`, P('dest', '나.html')],
+      [`Set-Location 'src'; $here = Get-Location; Set-Content (Join-Path $here '가.html') $h`, P('src', '가.html')],
+    ]) {
+      r = ps(cmd);
+      ok(`W4 경로 식: ${cmd.slice(0, 96)}`, has(r.written, to) && r.written.size === 1 && r.unknown.size === 0 && r.wrote, show(r));
+    }
+    r = ps(`[IO.File]::WriteAllText([IO.Path]::Combine($d, '라.html'), $h)`);
+    ok('W4 폴더를 모르는 Path.Combine은 위치 미상', r.written.size === 0 && r.unknown.size === 1, show(r));
+    // 값을 끝내 모르는 식은 조용히 넘기지 않는다
+    for (const cmd of [`$root = Split-Path $MyInvocation.MyCommand.Path; Set-Content (Join-Path $root '다.html') $h`, `Set-Content "$(Get-OutDir)/다.html" $h`, `$out = $base + '/다.html'; Set-Content $out $h`, `Pop-Location; Set-Content (Join-Path (Get-Location) '다.html') $h`]) {
+      r = ps(cmd);
+      ok(`W4 값을 모르는 경로 식: ${cmd.slice(0, 80)}`, r.written.size === 0 && r.unknown.size === 1 && r.wrote, show(r));
+    }
     r = ps(`Set-Location ${P('src')}; New-Item -ItemType File -Name j.html; cd ..; New-Item -Path ${P('dest')} -Name k.html -ItemType File -Force; ni l.html`);
     ok('W4 Set-Location·cd 뒤 New-Item', has(r.written, P('src', 'j.html')) && has(r.written, P('dest', 'k.html')) && has(r.written, P('l.html')), show(r));
     r = ps(`Copy-Item ${P('src', 'a.html')} ${P('dest')}; Copy-Item -Path ${P('src', 'a.html')} -Destination ${P('m.html')}; cp ${P('src', '*.html')} ${P('dest')}\\`);
@@ -126,6 +161,29 @@ try {
     ok('W4 값을 모르는 변수로 쓰면 위치 미상', r.written.size === 0 && [...r.unknown].some((u) => u === '$o') && [...r.unknown].some((u) => u === '$o3') && [...r.unknown].some((u) => u === '$o4') && r.wrote, show(r));
     r = ps(`$log = Get-LogDir; Set-Content "$log\\run.txt" x`);
     ok('W4 HTML이 아닌 줄 아는 위치 미상 쓰기는 알리지 않음', r.unknown.size === 0 && r.wrote, show(r));
+    // 이름을 함수나 되풀이로 넘기는 명령: 몸통을 값마다 읽는다
+    const save = `function S([string]$name,[string]$b){ [System.IO.File]::WriteAllText((Join-Path '원고' $name), $b) }`;
+    for (const [cmd, to] of [
+      [`${save}\nS '접수.md' 'x'\nS '접수.html' 'x'`, ['원고/접수.html']],
+      [`function Save { param([Parameter(Mandatory=$true)][string]$Path, [string]$Body = 'x')\n $Body | Out-File -FilePath $Path }\nSave 'a.md'\nSave -Body y -Path 'b.html'`, ['b.html']],
+      [`function A($p,$b){ B -File $p -Text $b }\nfunction B { param($File,$Text) Set-Content $File $Text }\nA 'c.html' x`, ['c.html']],
+      [`$save = { param($n) Set-Content $n x }\n& $save 'd.html'`, ['d.html']],
+      [`$names = @('a.md'\n'e.html')\n$names += 'f.html'\nforeach ($n in $names) { if ($n) { Set-Content -Path $n -Value 'x' } }\nSet-Content 'g.html' x`, ['e.html', 'f.html', 'g.html']],
+      [`'a.md','h.html' | ForEach-Object { Set-Content "원고/$_" x }`, ['원고/h.html']],
+      [`$docs = [ordered]@{ 'i.html' = @'\n<p>it's {</p>\n'@\n 'a.md' = 'x' }\nforeach ($k in $docs.Keys) { Set-Content (Join-Path $PWD $k) $docs[$k] }\n$docs.GetEnumerator() | % { sc "두 번째/$($_.Key)" $_.Value }`, ['i.html', '두 번째/i.html']],
+      [`$n = 'j.html'\nfunction W($n){ $z = $n }\nW 'a.md'\nSet-Content $n x`, ['j.html']],
+    ]) {
+      r = ps(cmd);
+      ok(`W4 함수와 되풀이로 쓴 HTML: ${cmd.slice(0, 60).replace(/\s+/g, ' ')}`, r.written.size === to.length && to.every((f) => has(r.written, P(...f.split('/')))) && r.unknown.size === 0 && r.wrote, show(r));
+    }
+    for (const cmd of [`${save}\nS '접수.md' 'x'`, `foreach ($n in 'a.md','b.md') { Set-Content (Join-Path '원고' $n) x }`, `$f = '{0}.md' -f '접수'\nSet-Content $f x`, `function New-Draft($n){ return Join-Path '원고' $n }\nSet-Content (New-Draft '접수.md') x`]) {
+      r = ps(cmd);
+      ok(`W4 이 명령 안에서 정한 이름에 HTML이 없으면 알리지 않음: ${cmd.slice(0, 50)}`, r.unknown.size === 0 && r.written.size === 0 && r.wrote, show(r));
+    }
+    for (const cmd of [`$n = Get-Content names.txt\nSet-Content $n x`, `Set-Content $env:OUT x`, `Get-Content list.txt | ForEach-Object { Set-Content "out/$_" x }`, `function Next { return (Get-Content list.txt) }\nSet-Content (Next 1) x`, `$t = 'k.md'\nSet-Content ($t -replace '\\.md$','.html') x`]) {
+      r = ps(cmd);
+      ok(`W4 밖에서 온 이름이나 HTML로 바꾼 이름은 위치 미상: ${cmd.slice(0, 50)}`, r.unknown.size === 1 && r.written.size === 0 && r.wrote, show(r));
+    }
     r = ps(`pandoc in.md -o "${P('p.html')}"; node build.js`);
     ok('W4 외부 프로그램은 셸 읽기로', has(r.written, P('p.html')) && r.ran, show(r));
     r = ps(`$s = 'x'\n$s | Set-Content -Path $p`);
@@ -168,6 +226,7 @@ try {
     fs.writeFileSync(near, page('안에 쓴 문서'));
     hook('claude', 'post', {...sid, tool_name: 'PowerShell', tool_input: {command: `$p = Get-DocPath\n$html | Set-Content -Path $p`}});
     const st2 = hook('claude', 'stop', sid);
+    ok('W4 훅: 이름을 모르는 쓰기는 변수 이름 대신 할 일을 알림', st2.stdout.includes('어느 파일에 썼는지 알 수 없는 명령') && !st2.stdout.includes('$p'), st2.stdout.slice(0, 300));
     ok('W4 훅: 위치를 모르는 PowerShell 쓰기도 쓰기 턴으로 보고 작업 폴더를 고침', kit(near) && !st2.stdout.includes('쓰기 도구나 쓰기 명령이 없었는데'), st2.stdout.slice(0, 300));
     hook('claude', 'prompt', sid);
     const idle = path.join(proj, 'idle.html');
@@ -182,6 +241,15 @@ try {
     const st4 = hook('claude', 'stop', sid);
     ok('W4 훅: Get-Service 같은 읽기 동사만 쓴 턴은 고치지 않음', !kit(svc) && st4.stdout.includes('확인 필요') && st4.stdout.includes('service.html'), st4.stdout.slice(0, 300));
   }
+  // 엣지는 호환성 설정이 든 환경에서 자기를 다시 띄운다. 그래도 브라우저 시험을 한다
+  const edge = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+  if (process.platform === 'win32' && fs.existsSync(edge)) {
+    const md = path.join(HK, 'edge.md');
+    fs.writeFileSync(md, '# 시험 문서\n\n본문\n');
+    const cli = process.env.DOC_KIT_CLI || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skill', 'html-doc-kit', 'scripts', 'doc-kit.mjs');
+    const r = spawnSync(process.execPath, [cli, 'build', md, '-o', path.join(HK, 'edge.html')], {encoding: 'utf-8', windowsHide: true, env: {...process.env, DOC_KIT_CHROME: edge, DOC_KIT_NO_UPDATE: '1', __COMPAT_LAYER: 'RunAsInvoker'}});
+    ok('호환성 설정이 든 환경에서도 엣지로 브라우저 시험을 함', r.status === 0 && r.stdout.includes('완성') && !(r.stdout + r.stderr).includes('미실행'), r.stdout + r.stderr);
+  } else console.log('SKIP 호환성 설정이 든 환경의 엣지: Windows의 엣지에서만');
 } finally {
   fs.rmSync(HK, {recursive: true, force: true});
 }

@@ -4,10 +4,11 @@ import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {tarBin} from '../src/cli/update.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'dist', 'html-doc-kit-skill.tar.gz');
 fs.mkdirSync(path.dirname(out), {recursive: true});
-const r = spawnSync('tar', ['-czf', out, '-C', path.join(root, 'skill'), 'html-doc-kit'], {stdio: 'inherit', env: {...process.env, COPYFILE_DISABLE: '1'}});
+const r = spawnSync(tarBin(), ['-czf', out, '-C', path.join(root, 'skill'), 'html-doc-kit'], {stdio: 'inherit', env: {...process.env, COPYFILE_DISABLE: '1'}});
 if (r.status !== 0) process.exit(1);
 console.log('packed', path.relative(root, out), (fs.statSync(out).size / 1e6).toFixed(1) + 'MB');
