@@ -161,12 +161,17 @@ node html-doc-kit/scripts/doc-kit.mjs install
 
 ## 감사합니다
 
+**바탕이 된 것**
+
+- **[문서지능](https://github.com/Kminer2053/Artifact-Intelligence-public)**: 결재 보고서의 구성 순서, 여백, 글자 크기, 제목과 표의 모양은 제가 먼저 만든 문서지능의 규격에서 가져왔습니다.
+
 앞서 길을 내고 공개해 주신 분들 덕분에 만들 수 있었습니다.
 
 **생각을 배웠습니다**
 
 - **[ppt-html-100-decks](https://github.com/Krocean/ppt-html-100-decks)** (Krocean님): 결론이 뒤집히는 경계를 찾아 보여 주고 결정을 파일에 남기는 생각을 임원 의사결정 덱에서 배웠습니다. 움직이는 화면을 넣기 전에 "멈춘 그림이면 무엇을 잃는가"부터 묻는 습관도 여기서 배웠습니다.
-- **[한글 고수](https://github.com/yoorrard/hangeul-gosu)** (yoorrard님)와 이를 담은 **[이음오피스](https://github.com/pblsketch/ieumoffice)** (pblsketch님): 보고서와 표의 모양을 정할 때 견본으로 삼았습니다.
+- **[한글 고수](https://github.com/yoorrard/hangeul-gosu)** (yoorrard님): 한글 파일의 표 모양을 다듬을 때 참고했습니다.
+- **[이음오피스](https://github.com/pblsketch/ieumoffice)** (pblsketch님): 그림에 쓰는 숫자는 원문에 그대로 있어야 한다는 규칙을 배웠습니다.
 - **[audiobook-maker](https://github.com/pblsketch/audiobook-maker)** (pblsketch님): 문장마다 시작 시각을 남겨, 누른 문장부터 읽는 방식을 배웠습니다.
 - **[design-diversity](https://github.com/epoko77-ai/design-diversity)** (epoko77-ai님): 예시 발표 장표의 디자인을 이 팩의 명세대로 만들었습니다.
 - **[github-markdown-css](https://github.com/sindresorhus/github-markdown-css)**, **[Tailwind Typography](https://github.com/tailwindlabs/tailwindcss-typography)**, W3C **[한국어 조판 요구사항](https://www.w3.org/International/klreq/)**: 읽기 좋은 글의 간격과 표를 배웠습니다.
