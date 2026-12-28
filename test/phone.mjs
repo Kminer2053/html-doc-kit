@@ -148,7 +148,14 @@ const make = async (W, H, touch) => {
   await b.touch(5, 160, 250, 160);
   const gone = !(await b.ev('!!window.dkKit'));
   check('화면 왼쪽 끝에서 미는 것은 브라우저의 뒤로 가기로 둠', gone || ((await b.st()).index === 1 && !(await b.ev(STAY))), gone ? '뒤로 감' : '');
-  if (gone) await b.go(deck);
+  if (gone) {
+    // 눕히기 전에 편집을 켜 둔 자리로 되돌린다
+    await b.size(393, 700);
+    await b.go(deck);
+    await b.ev('dkKit.setEditing(true)');
+    await b.size(740, 320);
+    await sleep(3700);
+  }
   await b.ev('dkKit.go(1)');
   await b.bend(250, 100, 24, 500);
   check('아래로 조금 움직인 뒤 오른쪽으로 밀어도 문서에 남음', (await b.ev('!!window.dkKit')) && (await b.ev(STAY)));

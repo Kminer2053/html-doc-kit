@@ -211,6 +211,7 @@ try {
   const flag = '--edge-skip-compat-layer-relaunch';
   const uses = (exe) => chromeArgs(exe, 'p').includes(flag);
   ok('Edge는 자기를 다시 띄우지 않게 띄우고, 다른 브라우저에는 그 옵션을 주지 않음', ['C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'].every(uses) && !['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', '/usr/bin/chromium', '/tmp/msedge/chrome'].some(uses));
+  ok('검사용 브라우저는 계정과 동기화하지 않고 확장도 쓰지 않음', ['msedge.exe', '/usr/bin/chromium'].every((exe) => ['--disable-sync', '--disable-extensions'].every((f) => chromeArgs(exe, 'p').includes(f))));
   ok('정리: 한 시간 넘은 Chrome 프로필 모양 doc-kit-* 폴더만 지움', ![a, b, c].some((d) => fs.existsSync(d)) && [fresh, plain, other, notDir].every((d) => fs.existsSync(d)));
   sweepProfiles({dir: path.join(root, 'no-such-dir')});
   ok('정리: 임시 폴더가 없어도 오류 없음', true);

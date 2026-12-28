@@ -40,7 +40,8 @@ const live = new Map();
 export function chromeArgs(chrome, profile, more = []) {
   // Edge는 호환성 설정(__COMPAT_LAYER)이 든 환경에서 뜨면 바로 끝나고 자기를 다시 띄운다. 그러면 관이 끊겨 브라우저 시험을 하지 못하므로 다시 띄우지 않게 한다
   const edge = /(^|[\\/])(msedge(\.exe)?|microsoft edge)$/i.test(chrome) ? ['--edge-skip-compat-layer-relaunch'] : [];
-  return ['--headless=new', `--user-data-dir=${profile}`, '--no-first-run', '--disable-gpu', '--hide-scrollbars', ...edge, ...more, '--remote-debugging-port=0', '--remote-debugging-pipe', 'about:blank'];
+  // Windows의 Edge는 새 프로필에도 PC에 로그인한 계정을 이어, 동기화 창을 띄우고 확장을 받아 온다. 검사하던 문서가 가려지고 확장이 문서에 끼어들 수 있어 둘 다 끈다
+  return ['--headless=new', `--user-data-dir=${profile}`, '--no-first-run', '--disable-sync', '--disable-extensions', '--disable-gpu', '--hide-scrollbars', ...edge, ...more, '--remote-debugging-port=0', '--remote-debugging-pipe', 'about:blank'];
 }
 // 화면 없는 Chrome을 띄운다. 쓰지 않는 관(3, 4번)을 함께 이어 둔다. 이쪽이 어떻게 끝나든 관이 끊기면 Chrome이 스스로 끝난다
 export function launchChrome(chrome, profile, more = []) {

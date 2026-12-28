@@ -14,7 +14,8 @@ html,.dk-page{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 /* flow-root는 첫 제목의 위 여백이 쪽 요소 밖으로 새어 쪽 전체를 아래로 미는 것을 막는다(바닥글이 그만큼 잘린다) */
 :where(.dk-page[data-dk-fixed]>.dk-page-inner>.dk-source-page){box-sizing:border-box;height:100%;display:flow-root}
 body.dk-js{margin:0;height:100vh;overflow:hidden;background:#24384c}
-html:has(>body.dk-stay),body.dk-stay{overscroll-behavior-x:none}
+html:has(>body.dk-stay){overscroll-behavior-x:none}
+body.dk-stay{overscroll-behavior-x:none}
 body.dk-js #dk-document>.dk-page:not(.dk-active){display:none}
 body.dk-js.dk-reading #dk-document>.dk-page:not(.dk-active){display:block}
 /* 다른 보기의 쪽(보고서의 화면용·서면용)은 보지도 찍지도 않는다 */
