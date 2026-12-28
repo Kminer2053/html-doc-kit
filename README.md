@@ -14,9 +14,9 @@ _코딩 에이전트에게 **"이 내용 HTML로 만들어줘"** 한마디면 �
 
 [바로 시작](#5분-시작) · [사용 예시](#이렇게-씁니다-초간단-3단계) · [결과물과 예시 문서](#결과물은-이렇게-생겼습니다) · [문서](#문서)
 
-https://github.com/user-attachments/assets/296cbfc6-51db-434e-8e7b-6471c58b9ccd
+https://github.com/user-attachments/assets/342878f0-edcf-45d4-9242-442887a94478
 
-<sub><b>소개 영상(1분 33초, 내레이션·자막)</b> · 1.8 화면입니다. 1.9부터는 글자를 두 번 눌러 고칩니다<br>요청하면 키트가 입힘 → 눌러서 고치고 ⌘S 저장 → 서식 막대 → ⌘F 모든 쪽 찾기 → 링크와 돌아가기 → 장표 발표·인쇄 → 장표·A4·마크다운 → 지침을 어겨도 훅이 고침 → 예시 문서 3종</sub>
+<sub><b>소개 영상(40초, 내레이션·자막)</b><br>배지를 누르면 숫자가 움직임 → 값을 밀면 결론이 뒤집힘 → 보고서가 스스로 보고 → 결재용 서면형·한글 파일 → 시킬 말은 한마디</sub>
 
 </div>
 
@@ -67,14 +67,36 @@ https://github.com/user-attachments/assets/296cbfc6-51db-434e-8e7b-6471c58b9ccd
 | <img src="docs/media/feat-find.jpg" width="290" alt="핸드북에서 센터를 찾아 28곳을 노랗게 칠하고 지금 곳은 주황으로 보인 화면"> | <img src="docs/media/feat-notes.jpg" width="290" alt="사건 연표 차트 장표 오른쪽에 발표 메모를 띄운 화면"> | <img src="docs/media/feat-edit.jpg" width="290" alt="문단에 글을 더 치고 낱말을 골라 굵게·크기·색 서식 막대를 띄운 화면, 막대에 저장 안 됨"> |
 | 모든 쪽에서 낱말을 찾아 칠하고, Enter로 쪽을 넘나들며 옮겨 갑니다 | 장표 옆에 메모를 띄워 보며 발표합니다. 메모도 고칠 수 있습니다 | 글자를 두 번 누르면 고치고, 고른 글자는 굵게·크기·색을 바꿉니다. ⌘S·Ctrl+S로 저장합니다 |
 
+**영상으로 보기 (24초)**: 두 번 눌러 고치고 저장하기 → 모든 쪽에서 찾기 → 메모 띄우고 발표하기
+
+https://github.com/user-attachments/assets/99cb5c4e-034e-4626-84c2-9de0546f1d5b
+
 ### 결정을 받는 보고서 (1.9.0)
 
 "2안으로 할지 결재받을 한 장짜리 보고서 만들어줘"처럼 **결정을 받으려고 올리는 보고서**를 시키면 익숙한 공공기관 보고서 모양 그대로 나옵니다. 평소에는 보고서만 보이고, 배지를 누를 때만 옆에 설명이 열립니다.
 
-| 각안 비교 | 바꿔 보기 |
-|---|---|
-| <img src="docs/media/ex-report-compare.jpg" width="430" alt="왼쪽에 한 장짜리 보고서, 오른쪽에 세 안의 인건비 막대와 한도선. 표의 176.7 칸을 커서가 짚고 아래에 자막이 나온 화면"> | <img src="docs/media/ex-report-whatif.jpg" width="430" alt="희망률 조절바를 85%로 밀자 2안 막대가 한도선을 넘어 214.6억, 한도보다 14.6억 많음으로 바뀐 화면"> |
-| 막대가 솟고, 커서가 표에서 읽는 칸을 짚고, 자막과 목소리가 함께 나옵니다 | 희망률이나 한도를 밀어 보며 결론이 어디서 뒤집히는지 봅니다. 보고서 본문은 그대로입니다 |
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**자동 보고 (30초)**
+
+https://github.com/user-attachments/assets/c75586f1-448d-4bce-80f1-1b8fe056b04f
+
+읽는 곳을 짚어 가며 스스로 보고합니다. 듣고 싶은 곳을 누르면 거기부터 들려줍니다.
+
+</td>
+<td width="50%" valign="top">
+
+**각안 비교·바꿔 보기 (23초)**
+
+https://github.com/user-attachments/assets/51403eff-ba12-485d-b48d-2b50fa9e707e
+
+안마다 막대가 솟고, 희망률이나 한도를 밀어 보면 결론이 어디서 뒤집히는지 보입니다. 보고서 본문은 그대로입니다.
+
+</td>
+</tr>
+</table>
 
 - **자동 보고** — 처음부터 끝까지 이어 설명합니다. 누르거나 스크롤하면 멈추고, **이어 듣기**로 듣던 데부터 잇습니다.
 - **화면과 서면** — `서면`을 누르면 개조식 문장이 인쇄용 문장으로 바뀝니다. 둘 다 PDF와 한글 파일(HWPX)로 저장합니다.
@@ -90,6 +112,10 @@ https://github.com/user-attachments/assets/296cbfc6-51db-434e-8e7b-6471c58b9ccd
 **휴대폰**에서도 A4 한 쪽을 화면 폭에 맞춰 그대로 보여 줍니다. `크기` 조절바를 밀면 1%씩, 세 배까지 커집니다. 배지를 누르면 설명은 위에, 보고서는 아래에 나옵니다.
 
 <img src="docs/media/ex-report-phone.jpg" width="440" alt="휴대폰 화면 둘: 왼쪽은 A4 보고서 전체와 크기 조절바, 오른쪽은 위에 설명 그림과 자막, 아래에 보고서">
+
+**영상으로 보기 (19초)**: 화면형과 서면형 → 한글 파일과 줄·쪽 맞춰 보기 → 휴대폰에서 크기 밀기
+
+https://github.com/user-attachments/assets/61480ddb-82b9-478a-83f5-88396947aa5f
 
 직접 열어 보세요: [`one-page.html`](docs/examples/decision-report/one-page.html)(한 장짜리, 원고 [`one-page.md`](docs/examples/decision-report/one-page.md)) · [`full.html`](docs/examples/decision-report/full.html)(여덟 쪽, 원고 [`full.md`](docs/examples/decision-report/full.md)). 부서와 숫자는 지어낸 것입니다. 한글 파일을 만드는 부품까지 들어 있어 한 파일이 850KB쯤 됩니다.
 
@@ -155,6 +181,10 @@ https://github.com/user-attachments/assets/296cbfc6-51db-434e-8e7b-6471c58b9ccd
 | 모델이 뷰어·편집기까지 매번 새로 씀 | 모델은 본문만 쓰고 `build`가 입힘 |
 | 빠지거나 망가져도 모름 | `check`가 완성·미완성을 종료 코드로 판정 |
 | 고치려면 다시 에이전트에게 부탁 | 브라우저에서 바로 고치고 저장 |
+
+**영상으로 보기 (25초)**: 뷰어 없이 나온 파일에 훅이 넣기 → 쪽을 넘친 글은 모델에게 돌려보내기 → 네 에이전트에 설치하기
+
+https://github.com/user-attachments/assets/daa1e380-f43c-4410-af81-ac4e30acafdf
 
 ---
 
