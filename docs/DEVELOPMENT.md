@@ -1,5 +1,33 @@
 # 개발과 릴리스
 
+## 저장소 구성
+
+```text
+html-doc-kit/
+├── skill/html-doc-kit/        # 설치되는 스킬 (실행에 필요한 것 전부)
+│   ├── SKILL.md               # 에이전트가 읽는 지침
+│   ├── references/            # 본문 표기법(input.md), 의사결정 보고서 원고 규격(decision-report.md)
+│   ├── scripts/doc-kit.mjs    # 빌드된 단일 실행 파일
+│   └── assets/                # 내장 글꼴(OFL.txt)·글자 자르기(HARFBUZZ-LICENSE.txt)·한글 파일(HWPX-LICENSE.txt) 라이선스
+├── src/
+│   ├── kit/                   # 뷰어·편집기 코드와 글꼴, 버전별 해시
+│   ├── report/                # 의사결정 보고서(원고 해석, 조판, 도식, 자동 보고, 한글 파일)
+│   └── cli/                   # 명령·설치·훅
+├── test/                      # 회귀·편집기·복구 시험, 에이전트 실측
+├── reference/                 # 회귀 목록
+├── tools/                     # 번들러, 글꼴 생성, 릴리스 가드
+├── docs/
+│   ├── INSTALL.md             # 에이전트별 설치와 명령어
+│   ├── FEATURES.md            # 기능 자세히
+│   ├── FAQ.md                 # 자주 묻는 질문과 주의할 점
+│   ├── HOOKS.md               # 훅이 건드리는 파일과 남는 한계
+│   ├── DEVELOPMENT.md         # 버전 올리기와 릴리스 절차
+│   ├── WINDOWS_TEST.md        # Windows 시험 안내
+│   ├── examples/              # 가명 데이터로 만든 예시 문서
+│   └── media/                 # 사용 설명 영상과 화면
+└── LICENSE                    # MIT
+```
+
 ## 빌드와 시험
 
 ```bash
