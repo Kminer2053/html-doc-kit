@@ -375,7 +375,7 @@ run('build', ef('n.md'), '-o', ef('n.html'));
 fs.writeFileSync(ef('n.html'), fs.readFileSync(ef('n.html'), 'utf-8').replace('첫판', '사용자수정'));
 fs.writeFileSync(ef('n.md'), '# 둘째판\n');
 const b2 = run('build', ef('n.md'), '-o', ef('n.html'));
-ok('36 다시 build하면 사용자 수정본을 백업하고 경고', backups('n.html').some((n) => fs.readFileSync(path.join(EDGE, '.doc-kit/backup', n), 'utf-8').includes('사용자수정')) && b2.stdout.includes('백업'), b2.stdout);
+ok('36 사용자 수정본이 있으면 build가 멈추고 그대로 둔다(1.9.1)', b2.status === 2 && fs.readFileSync(ef('n.html'), 'utf-8').includes('사용자수정') && b2.stderr.includes('extract'), b2.stdout + b2.stderr);
 fs.writeFileSync(ef('notes.html'), '<h1>손으로쓴내용</h1>');
 fs.writeFileSync(ef('notes.md'), '# 새글\n');
 const b3 = run('build', ef('notes.md'), '-o', ef('notes.html'));
@@ -1069,7 +1069,7 @@ ok('설치: 기존 설정 보존, 두 번 설치해도 중복 없음', cl.theme 
   const cmdOf = (e) => (ch[e] || []).map((x) => x.command).join(' ');
   ok('설치: Cursor 세션 시작·끝 훅(print 모드 대비), 기존 stop 보존, 중복 없음', /hook cursor start$/.test(cmdOf('sessionStart')) && /hook cursor end$/.test(cmdOf('sessionEnd')) && ch.sessionEnd.length === 1 && ch.sessionStart.length === 1 && cmdOf('stop').includes('mine') && ch.stop.length === 2, JSON.stringify(ch));
   const rule = fs.readFileSync(path.join(ih, '.cursor/rules/html-doc-kit.mdc'), 'utf-8');
-  ok('설치: Cursor 지침에 대화창 출력 금지·셸 거절 시 파일로 쓰기', rule.includes('대화창에 출력하지 말고') && rule.includes('셸 명령이 거절돼'), rule);
+  ok('설치: Cursor 지침에 대화창 출력 금지·셸 거절 시 파일로 쓰기', rule.includes('대화창에 출력하지 말고') && rule.includes('셸 명령이 거절됐을 때만'), rule);
 }
 // Antigravity: 쓰는 흔적이 없는 PC에는 폴더를 만들지 않고, 흔적이 있거나 골라 넣으면 넣는다
 ok('설치: Antigravity 흔적이 없으면 건너뜀', !fs.existsSync(path.join(ih, '.gemini')));

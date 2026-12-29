@@ -728,10 +728,15 @@ try {
   const back = cli(['extract', at('saved.html'), '-o', at('saved.body.md')]);
   const md = back.code === 0 ? fs.readFileSync(at('saved.body.md'), 'utf-8') : '';
   check('화면에서 고친 글과 결정이 원고로도 나온다', md.includes('타자시험') && md.includes('본부장') && md.includes('해마다 희망률을 조사'), back.text);
-  // 결정이 적힌 파일에 처음 원고를 다시 넣어도 결정이 사라지지 않는다
+  // 결정이 적힌 파일에 처음 원고를 다시 넣으면 멈춘다(1.9.1). 결정은 잇더라도 화면에서 고친 글은 처음 원고에 없다
   fs.copyFileSync(at('saved.html'), at('kept.html'));
-  const kept = cli(['build', at('one.md'), '-o', at('kept.html')]);
-  check('다시 만들어도 결정 기록과 음성을 이어 둔다', kept.code === 0 && kept.text.includes('결정 기록을 이어') && fs.readFileSync(at('kept.html'), 'utf-8').includes('본부장') && /시험 목소리|준성/.test(cli(['voice', at('kept.html')]).text), kept.text);
+  const over = cli(['build', at('one.md'), '-o', at('kept.html')]);
+  check('고친 글과 결정이 든 파일은 처음 원고로 덮어쓰지 않는다', over.code === 2 && fs.readFileSync(at('kept.html'), 'utf-8') === fs.readFileSync(at('saved.html'), 'utf-8'), over.text);
+  // 꺼낸 원고에서 결정 줄이 빠져도 파일에 있던 기록을 잇는다
+  cli(['extract', at('kept.html'), '-o', at('kept.body.md')]);
+  fs.writeFileSync(at('kept.body.md'), fs.readFileSync(at('kept.body.md'), 'utf-8').replace(/^::: 결정[\s\S]*?^:::$/m, (d) => d.replace(/^(결정|조건|날짜|정한 사람):.*\n/gm, '')));
+  const kept = cli(['apply', at('kept.body.md'), at('kept.html')]);
+  check('다시 만들어도 결정 기록과 음성을 이어 둔다', kept.code === 0 && kept.text.includes('결정 기록을 이어') && fs.readFileSync(at('kept.html'), 'utf-8').includes('본부장') && fs.readFileSync(at('kept.html'), 'utf-8').includes('타자시험') && /시험 목소리|준성/.test(cli(['voice', at('kept.html')]).text), kept.text);
 
   // ── 8-1. 독립 검증에서 걸렸던 화면 동작 ──
   const cmd = async (letter, code, vk, commands = []) => {

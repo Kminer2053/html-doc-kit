@@ -3,7 +3,7 @@ import {draw, svg, tall, withRows} from './figs.mjs';
 import {keep} from './keep.mjs';
 import {lineCount, width} from './measure.mjs';
 import {modelSource, pending} from './parse.mjs';
-import {decisionSign, decisionText, noTags, ownTitle, padOf, ROMAN, sheet, shortDate, signs, tableNote, valuesOf, wordy} from './spec.mjs';
+import {decisionSign, decisionText, noTags, ownTitle, padOf, ROMAN, sheet, shortDate, signs, tableNote, TIGHT, valuesOf, wordy} from './spec.mjs';
 
 const esc = (s) => String(s ?? '').replace(/&(?!(?:[a-z]+|#\d+);)/gi, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 // 굵게(**)와, 편집기가 남긴 글자 모양(색·크기·밑줄·링크)만 되살린다
@@ -44,6 +44,7 @@ function columns(rows, px, total) {
   return w.map((x) => (x / all) * 100);
 }
 
+const SLACK = 0.004; // 줄 폭을 셀 때 남겨 두는 여유
 export function layout(doc) {
   const src = modelSource(doc);
   const full = doc.form === 'full';
@@ -59,11 +60,12 @@ export function layout(doc) {
   }).join('');
 
   // ── 덩어리: html과 종이에서의 높이 ──
-  const maker = (m, snug) => {
+  const maker = (m, snug, tight) => {
     const paper = m === 'ppr';
-    const S = {...valuesOf(paper, full, snug), ...sheet(doc.form)};
-    // 글자 폭은 화면과 한글 파일이 같게 맞춰 두었다. 풀버전은 그 폭을 믿고 촘촘히 센다. 넉넉히 세면 쪽 아래가 비고 한글과 어긋난다
-    const lines = (t, px, w, o) => lineCount(t, px, w, {slack: full ? 0.004 : 0.03, ...o});
+    const S = {...valuesOf(paper, full, snug, tight), ...sheet(doc.form)};
+    // 글자 폭은 화면과 한글 파일이 같게 맞춰 두었다. 그 폭을 믿고 촘촘히 센다. 넉넉히 세면 풀버전은 쪽 아래가 비고 한글과 어긋난다.
+    // 1쪽 보고서는 한 쪽에 드는 글을 넘친다고 알리게 된다(1.9.0까지 여유 3%: 보고서 63벌 가운데 서면 20벌을 잘못 셈)
+    const lines = (t, px, w, o) => lineCount(t, px, w, {slack: SLACK, ...o});
     // 배지 묶음의 폭(.r-bds). 풀버전은 배지도 여백 안에 둔다. 한 쪽 보고서는 줄이 늘지 않게 오른쪽 여백으로 64px까지 내보낸다
     const bundle = (o) => (o.badges || []).reduce((a, kind, i) => a + (i ? 7 : 0) + 39 + width(kind, 13.5, 700), 0);
     const tail = (o) => (paper || !full || !o.badges?.length ? [] : [7.5, bundle(o)]);
@@ -90,7 +92,7 @@ export function layout(doc) {
           ? `<p class="r-cp"><b>표 ${++tn}.${x.title ? ` ${title}` : ''}</b>${u ? ` (${say(u)})` : ''}</p>`
           : `<div class="r-un">${x.title && x.inAtt !== false ? `<b>${title}</b>` : ''}${badge(x, true)}<span>${u ? `(${say(u)})` : ''}</span></div>`;
         const named = x.title && (paper || x.inAtt !== false);
-        const capN = full ? lines([paper ? `표 ${tn}.` : '', named ? `**${plain(x.title)}**` : '', u && `(${plain(u)})`].filter(Boolean).join(' '), S.un, S.w, {tail: paper || !x.badges.length ? [] : [bundle(x) + 14]}) : 1;
+        const capN = full || paper ? lines([paper ? `표 ${tn}.` : '', named ? `**${plain(x.title)}**` : '', u && `(${plain(u)})`].filter(Boolean).join(' '), S.un, S.w, {tail: paper || !x.badges.length ? [] : [bundle(x) + 14]}) : 1;
         const capH = (paper ? capN * S.un * 1.6 + S.gt : Math.max(24, capN * S.un * 1.5) + S.gt + 4) + (full ? RULE : 0);
         const [probe, ...thins] = [0, 0.5, 1, 1.5].map((thin) => tableOf(x, x.rows.slice(1), 0, !paper, thin));
         const whole = capH + probe.head + probe.rows.reduce((a, b) => a + b, 0) + S.gb;
@@ -226,9 +228,9 @@ ${doc.atts.map((a, i) => row('r-t1 r-t3', `붙임${many ? ` ${i + 1}` : ''}. `, 
     let page = null;
     const fresh = () => out.push((page = {html: [], h: 0, end: 0, chapter: '', ids: []}));
     fresh();
-    // 이어 놓았을 때의 높이. 한 쪽 보고서(open)는 넉넉히 세어 넘침을 미리 알린다
+    // 이어 놓았을 때의 높이
     const stack = (list, from) => list.reduce((a, b) => {
-      const lost = open ? 0 : a.any ? Math.min(a.end, b.top || 0) : b.head ? b.top : 0;
+      const lost = a.any ? Math.min(a.end, b.top || 0) : b.head ? b.top : 0;
       return {h: a.h + b.h - lost, end: b.end || 0, any: true};
     }, from);
     const here = () => ({h: page.h, end: page.end, any: page.html.length > 0});
@@ -279,6 +281,12 @@ ${doc.atts.map((a, i) => row('r-t1 r-t3', `붙임${many ? ` ${i + 1}` : ''}. `, 
     return out;
   };
 
+  // 1쪽 보고서를 한 줄로 이어 놓은 높이
+  const heightOf = (K) => {
+    const secs = doc.chapters.flatMap((c) => c.sections);
+    return flow([...K.title(), ...K.sum(), ...secs.flatMap((s, i) => [...K.sec(s, i, true), ...K.items(s.items, s.title ? 1 : 0)]), ...K.decision(), ...K.attLines()], K.S.room, {open: true})[0].h;
+  };
+
   const build = (m, snug) => {
     const K = maker(m, snug);
     const paper = m === 'ppr';
@@ -327,7 +335,9 @@ ${doc.atts.map((a, i) => row('r-t1 r-t3', `붙임${many ? ` ${i + 1}` : ''}. `, 
     if (!full) {
       const over = Math.round(body[0].h - room);
       if (over > 0 && !snug) return build(m, true); // 줄 사이를 규격 안에서 좁혀 한 번 더 담아 본다
-      if (over > 0) warnings.push({view: paper ? 'paper' : 'screen', over});
+      // 결정을 기록한 보고서는 브라우저가 줄 간격을 더 줄여 담는다. 줄여도 넘칠 때만 알린다
+      const left = over > 0 && decisionText(doc.decision) ? Math.ceil(Math.min(over, ...TIGHT.map(([k, more]) => heightOf(maker(m, snug, k)) - room - more))) : over;
+      if (left > 0) warnings.push({view: paper ? 'paper' : 'screen', over: left});
     }
     const page = (cls, html, title, first) => ({
       html: `<div class="r-doc ${paper ? 'r-ppr' : 'r-scr'}${full ? ' r-full' : ''}${snug ? ' r-snug' : ''}${cls}">${html}</div>`,

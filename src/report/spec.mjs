@@ -11,7 +11,15 @@ export const SPEC = {
   fullp: {ct: 20, gs: 17, go: 5, gt: 11, gb: 11, fig: 240}, // 풀버전 서면형도 항목 사이를 더 띄운다(ppr에 덮어쓴다)
   snug: {lh: 1.5, gs: 12, cell: 5, gt: 7, gb: 8}, // 1쪽이 조금 넘칠 때 화면형에 덮어쓴다
   snugp: {lh: 1.5, ct: 10, gs: 7, go: 0, cell: 3, gt: 5, gb: 4}, // 1쪽이 조금 넘칠 때 서면형에 덮어쓴다
+  // 결정을 기록해 한 쪽을 넘칠 때 차례로 덮어쓴다(viewer.js의 overPrint). 3단계는 위아래 여백도 5mm씩 줄인다
+  t1: {lh: 1.5, gs: 12, cell: 5, gt: 7, gb: 8},
+  t2: {lh: 1.45, gs: 9, cell: 4, gt: 6, gb: 6, go: 0},
+  t3: {lh: 1.4, gs: 7, cell: 3, gt: 5, gb: 5, go: 0},
+  t1p: {lh: 1.52, ct: 10, gs: 7, go: 0, gt: 6, gb: 5, cell: 3},
+  t2p: {lh: 1.46, ct: 8, gs: 6, go: 0, gt: 5, gb: 4, cell: 2.5},
+  t3p: {lh: 1.4, ct: 7, gs: 5, go: 0, gt: 4, gb: 3, cell: 2},
 };
+export const TIGHT = [[1, 0], [2, 0], [3, 10 * MM]]; // 단계, 늘어나는 높이(px)
 // A4(210×297mm)의 여백(mm): 위 오른쪽 아래 왼쪽. 보고서 규격(문서지능)의 값이고 화면, 인쇄, 한글 파일이 같이 쓴다
 export const MARGIN = {one: [25, 25, 20, 25], full: [25, 20, 25, 20]};
 // 종이 한 장에서 글이 들어가는 폭과 높이(px)
@@ -20,7 +28,7 @@ export const sheet = (form) => {
   return {w: (210 - l - r) * MM, room: Math.floor((296.5 - t - b) * MM)};
 };
 // 한 모양에서 쓰는 값 한 벌
-export const valuesOf = (paper, full, snug) => ({...SPEC[paper ? 'ppr' : 'scr'], ...(full ? SPEC[paper ? 'fullp' : 'full'] : {}), ...(snug ? SPEC[paper ? 'snugp' : 'snug'] : {})});
+export const valuesOf = (paper, full, snug, tight = 0) => ({...SPEC[paper ? 'ppr' : 'scr'], ...(full ? SPEC[paper ? 'fullp' : 'full'] : {}), ...(snug ? SPEC[paper ? 'snugp' : 'snug'] : {}), ...(tight ? SPEC[`t${tight}${paper ? 'p' : ''}`] : {})});
 // 항목의 글이 시작하는 자리(px). 서면형은 단계마다 26px씩 들이고, 기호가 없으면(하나뿐인 항목) 한 단계 덜 들인다
 export const padOf = (paper, lv, depth, sign) => (paper ? (lv === 0 ? 40 : Math.max(sign ? 26 : 0, 20 + 26 * (depth - 1) + (sign ? 26 : 0))) : lv === 1 ? 26 : 44);
 export const ROMAN = ['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ', 'Ⅴ', 'Ⅵ', 'Ⅶ', 'Ⅷ', 'Ⅸ', 'Ⅹ'];
@@ -57,7 +65,7 @@ export const varsCss = (m) => Object.entries(SPEC[m]).map(([k, v]) => `--${k}:${
 
 // report.css의 @scr@ 자리를 값으로, @pad-one@ 자리를 여백으로, @em-ga@ 자리를 글자 폭으로 바꾸고, @printlike 묶음을 인쇄용과 재기용(.r-asprint) 두 벌로 편다
 export function reportCss(text) {
-  const css = text.replace(/@(scr|ppr|fullp?|snugp?)@/g, (m, k) => varsCss(k)).replace(/@em-(ga|sp|comma|0)@/g, (m, k) => emOf({ga: 0xac00, sp: 0x20, comma: 0x2c, 0: 0x30}[k]).toFixed(5)).replace(/@pad-(one|full)@/g, (m, k) => `padding:${MARGIN[k].map((v) => `${v}mm`).join(' ')}`).replace(/^\/\*[\s\S]*?\*\/\n?/gm, '');
+  const css = text.replace(/@(scr|ppr|fullp?|snugp?|t[123]p?)@/g, (m, k) => varsCss(k)).replace(/@em-(ga|sp|comma|0)@/g, (m, k) => emOf({ga: 0xac00, sp: 0x20, comma: 0x2c, 0: 0x30}[k]).toFixed(5)).replace(/@pad-(one|full)@/g, (m, k) => `padding:${MARGIN[k].map((v) => `${v}mm`).join(' ')}`).replace(/^\/\*[\s\S]*?\*\/\n?/gm, '');
   return css.replace(/@printlike\{([\s\S]*?)\n\}/, (m, body) => {
     const twin = body.trim().split('\n').map((l) => l.replace(/\.r-scr/, '.r-scr.r-asprint')).join('\n');
     return `@media print{${body}\n}\n${twin}`;
