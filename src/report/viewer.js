@@ -1415,17 +1415,19 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
       box.replaceChildren(c);
       const h = () => Math.round(c.getBoundingClientRect().height - limit);
       let px = h();
+      let short = px; // 줄 간격을 줄이고도 모자란 높이. 알릴 때는 이 값을 쓴다. 줄이기 전 값을 알리면 멀쩡한 문장까지 덜어 내게 된다
       // 결정 기록 한 줄이 더해져 넘치는 만큼은 줄 간격을 조금 줄여 한 장에 담는다
       const fit = px > 1 && $('[data-r=dec]:not([hidden])', c) ? TIGHT.find((k) => {
         c.classList.remove(...TIGHT);
         c.classList.add(k);
-        return h() <= 1;
+        short = Math.min(short, h());
+        return short <= 1;
       }) : '';
       if (fit) px = 0;
       doc.classList.remove(...TIGHT);
       if (fit) doc.classList.add(fit);
       doc.classList.toggle('r-over', px > 20); // 그보다 적으면 아래 여백이 줄 뿐 글은 잘리지 않는다. 늘리면 거의 빈 종이가 한 장 더 나온다
-      if (px > 1) out.push({i, px});
+      if (px > 1) out.push({i, px: short});
     });
     box.remove();
     return out;

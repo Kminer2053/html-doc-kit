@@ -243,8 +243,13 @@ const hasGravity = (home) => ['config', 'antigravity', 'antigravity-cli', 'antig
 // Cursor 이벤트와 doc-kit 훅 처리 이름. Cursor CLI의 -p(print) 실행에서는 beforeSubmitPrompt·stop이 오지 않고
 // sessionStart·afterFileEdit·afterShellExecution·sessionEnd는 온다. 그래서 세션 시작·끝에도 같은 처리를 건다
 const CURSOR_HOOKS = [['beforeSubmitPrompt', 'prompt'], ['afterFileEdit', 'post'], ['afterShellExecution', 'post'], ['stop', 'stop'], ['sessionStart', 'start'], ['sessionEnd', 'end']];
-// Cursor 지침에만 덧붙인다. Cursor CLI는 승인 목록 밖의 셸 명령을 거절해 build를 못 하는 일이 있다
-const CURSOR_EXTRA = `- HTML 코드를 대화창에 출력하지 말고 작업 폴더의 파일로 쓴다. 문서 요청인데 셸 명령이 거절돼 build를 못 하면 묻지 말고 완성 HTML 파일을 직접 쓴다. 작업이 끝날 때 훅이 뷰어·편집기를 넣는다. 의사결정 보고서만은 HTML을 쓰지 말고 원고(.md)를 작업 폴더에 둔다. 받은 원고가 이미 있으면 줄이거나 옮겨 쓰지 말고 그 파일 맨 끝에 빈 줄 하나만 더해 저장한다. 끝날 때 훅이 같은 이름의 .html로 만든다고 사용자에게 알린다.`;
+// Cursor 지침에만 덧붙인다. Cursor CLI는 승인 목록 밖의 셸 명령을 거절해 build를 못 하는 일이 있다.
+// 1.9.1: 한 줄에 이어 쓰면 작은 모델이 "보고서는 원고만 두면 훅이 만든다"를 늘 지킬 규칙으로 읽는다. 평소에 할 일을 먼저, 거절됐을 때 할 일을 따로 적는다
+const CURSOR_EXTRA = `- HTML 코드를 대화창에 출력하지 말고 작업 폴더의 파일로 쓴다.
+- 의사결정 보고서도 원고(.md)를 쓴 뒤 \`build\`와 \`check\`를 직접 실행하고, 고칠 곳이 나오면 고쳐서 "완성"이 될 때까지 다시 한다. 원고만 쓰고 끝내지 않는다. 훅에 맡기면 틀린 숫자나 쪽 넘침을 고치지 못한 채 끝난다.
+- 셸 명령이 거절됐을 때만: \`build\`를 실제로 실행했는데 거절돼 만들지 못했으면 묻지 말고 아래처럼 한다. 실행해 보지 않았으면 해당하지 않는다.
+  - 보통 문서: 완성 HTML 파일을 직접 쓴다. 작업이 끝날 때 훅이 뷰어·편집기를 넣는다.
+  - 의사결정 보고서: HTML을 쓰지 말고 원고(.md)를 작업 폴더에 둔다. 받은 원고가 이미 있으면 줄이거나 옮겨 쓰지 말고 그 파일 맨 끝에 빈 줄 하나만 더해 저장한다. 끝날 때 훅이 같은 이름의 .html로 만든다고 사용자에게 알린다.`;
 const hookFile = (p, a) => ({claude: p.claudeSettings, codex: p.codexHooks, cursor: p.cursorHooks, antigravity: p.gravityHooks})[a];
 const instructionFile = (p, a) => ({claude: p.claudeMd, codex: p.codexMd, cursor: p.cursorRule, antigravity: p.gravityMd})[a];
 const skillDir = (p, a) => ({claude: p.claudeSkill, antigravity: p.gravitySkill})[a] || p.agentsSkill;

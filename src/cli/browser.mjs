@@ -304,6 +304,37 @@ const VISIBLE = `(()=>{
     }
     return false;
   };
+  // 1.9.1: 직접 그린 그림(SVG)의 글자가 그림 밖으로 잘리거나 서로 겹쳤는지. 보고서의 도식은 키트가 그리므로 보지 않는다.
+  // 줄(글 조각)마다 칸을 재고, 글자 둘레의 빈 곳은 빼고 견준다. 돌린 글자는 칸이 실제보다 커서 겹침을 보지 않는다
+  const figures=(p,name)=>{
+    const say=(t)=>'"'+(t.length>24?t.slice(0,24)+'…':t)+'"';
+    p.querySelectorAll('svg').forEach((g)=>{
+      if(g.parentElement.closest('svg')||g.closest('.r-pic,.r-film,[data-dk-lock],[aria-hidden="true"]')||!g.querySelector('text'))return;
+      const s=g.getBoundingClientRect();if(s.width<40||s.height<20)return;
+      const open=getComputedStyle(g).overflowX==='visible';
+      const bits=[];
+      g.querySelectorAll('text').forEach((e)=>{
+        if(e.closest('defs,symbol,clipPath,mask,pattern,marker'))return;
+        const c=getComputedStyle(e);if(c.visibility!=='visible'||c.display==='none'||opacity(e,p)<0.4)return;
+        const m=e.getScreenCTM();const flat=!!m&&Math.abs(m.b)<0.02*Math.abs(m.a)&&Math.abs(m.c)<0.02*Math.abs(m.d)&&!/vertical/.test(c.writingMode);
+        const w=document.createTreeWalker(e,NodeFilter.SHOW_TEXT);
+        for(let n=w.nextNode();n;n=w.nextNode()){
+          const t=n.nodeValue.replace(/\\s+/g,' ').trim();if(!t)continue;
+          const r=document.createRange();r.selectNodeContents(n);
+          for(const b of r.getClientRects())if(b.width>1&&b.height>1)bits.push({e,t,flat,l:b.left,r:b.right,t0:b.top+b.height*0.22,b0:b.bottom-b.height*0.22,z:Math.min(b.height,b.width)*0.7});
+        }
+      });
+      const cut=open?[]:bits.filter((x)=>x.l<s.left-x.z*0.2||x.r>s.right+x.z*0.2||x.t0<s.top-1||x.b0>s.bottom+1);
+      if(cut.length)warnings.push(name+' 그림의 글자가 그림 밖으로 잘립니다: '+[...new Set(cut.map((x)=>say(x.t)))].slice(0,3).join(', '));
+      const hit=[];
+      bits.forEach((a,k)=>bits.slice(k+1).forEach((b)=>{
+        if(!a.flat||!b.flat||a.e===b.e||a.t===b.t)return;
+        const z=Math.min(a.z,b.z);
+        if(Math.min(a.r,b.r)-Math.max(a.l,b.l)>z*0.35&&Math.min(a.b0,b.b0)-Math.max(a.t0,b.t0)>z*0.2)hit.push(say(a.t)+'와 '+say(b.t));
+      }));
+      if(hit.length)warnings.push(name+' 그림의 글자끼리 겹칩니다: '+hit.slice(0,3).join(', '));
+    });
+  };
   pages.forEach((p,i)=>{
     dkKit.go(i);
     const fixed=p.hasAttribute('data-dk-fixed');
@@ -361,6 +392,7 @@ const VISIBLE = `(()=>{
     else if(below)warnings.push(label(i)+' 내용이 쪽 아래로 넘칩니다');
     if(!fixed&&inner.scrollWidth>inner.clientWidth+2)warnings.push(label(i)+' 내용이 쪽 폭을 '+(inner.scrollWidth-inner.clientWidth)+'px 넘습니다');
     if(!all&&!p.querySelector('img,svg,table'))warnings.push(label(i)+'이 비어 있습니다');
+    figures(p,label(i));
     p.querySelectorAll('img').forEach(im=>{if(im.complete&&!im.naturalWidth&&!/^https?:/.test(im.src))warnings.push(label(i)+' 그림을 읽지 못했습니다')});
   });
   dkKit.go(0);

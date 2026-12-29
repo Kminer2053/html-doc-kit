@@ -1655,13 +1655,16 @@ export function askReason(asks) {
 // 1.8.1: 고정 크기 쪽(장표·A4)에서 내용이 쪽 높이를 넘으면 넘친 아래가 잘려 보이지 않는다.
 // 끝날 때 이런 파일이 있으면 한 번 모델에게 돌려보내 넘친 부분을 새 쪽으로 나누게 한다(같은 파일은 세션에 한 번)
 const OVERFLOW = /^(화면 |서면 )?(\d+)쪽 내용이 쪽 높이를 (?:약 )?(\d+)px 넘습니다$/;
+// 1.9.1: 직접 그린 그림의 글자가 잘리거나 겹친 것도 모델이 고칠 수 있다
+const FIGURE = /^(?:화면 |서면 )?\d+쪽 그림의 글자(?:가 그림 밖으로 잘립니다|끼리 겹칩니다): /;
 export function overflowsOf(results, sent = []) {
   const out = [];
   for (const r of results) {
     if (!r.result || sent.includes(r.file)) continue;
     const pages = [...new Set(r.result.warnings || [])].map((w) => OVERFLOW.exec(w)).filter(Boolean).map((m) => ({page: Number(m[2]), px: Number(m[3]), ...(m[1] ? {view: m[1]} : {})}));
     const numbers = r.result.mismatch || [];
-    if (pages.length || numbers.length) out.push({file: r.file, pages, ...(numbers.length ? {numbers} : {})});
+    const figures = [...new Set(r.result.warnings || [])].filter((w) => FIGURE.test(w));
+    if (pages.length || numbers.length || figures.length) out.push({file: r.file, pages, ...(numbers.length ? {numbers} : {}), ...(figures.length ? {figures} : {})});
   }
   return out;
 }
@@ -1679,10 +1682,22 @@ function reportReason(list) {
     '고친 뒤 사용자에게는 무엇을 고쳤는지 한 줄로 알리세요.',
   ].filter(Boolean).join('\n');
 }
+function figureReason(list) {
+  const cli = selfCli();
+  return [
+    'html-doc-kit: 아래 문서에서 직접 그린 그림(SVG)의 글자가 잘리거나 겹쳐 읽을 수 없습니다. 이번 응답을 끝내기 전에 고치세요.',
+    ...list.flatMap((o) => o.figures.map((w) => `- ${o.file}: ${w}`)),
+    `node "${cli}" extract "<파일>" 로 본문을 꺼내 그 그림만 고칩니다. 잘린 글자는 viewBox를 넓히거나 글자를 안쪽으로 옮기고, 겹친 글자는 자리를 띄우거나 글자 크기를 줄입니다. 숫자와 글은 바꾸지 마세요.`,
+    `node "${cli}" apply "<본문 파일>" "<파일>" 로 되돌리고 node "${cli}" check "<파일>" 로 이 경고가 사라졌는지 확인합니다.`,
+  ].join('\n');
+}
 export function overflowReason(all) {
   const cli = selfCli();
   const isReport = (o) => o.numbers || o.pages.some((p) => p.view);
   const reports = all.filter(isReport);
+  const drawn = all.filter((o) => o.figures);
+  if (drawn.length) return [overflowReason(all.map(({figures, ...o}) => o).filter((o) => o.numbers || o.pages.length)), figureReason(drawn)].filter(Boolean).join('\n\n');
+  if (!all.length) return '';
   const overflows = all.filter((o) => !isReport(o));
   if (reports.length) return [overflows.length ? overflowReason(overflows) : '', reportReason(reports)].filter(Boolean).join('\n\n');
   return [
@@ -1713,8 +1728,10 @@ function describe(results, state, extra, fixing = []) {
     (res?.notices || []).forEach(important);
     let warnings = [...new Set(res?.warnings || [])];
     if (fixing.includes(r.file)) {
-      warnings = warnings.filter((w) => !OVERFLOW.test(w) && !w.startsWith('숫자 대조: '));
-      lines.push(`${r.file}: ${res?.mismatch ? '숫자나 쪽 넘침을' : '쪽 넘침을'} 고치도록 모델에게 돌려보냈습니다`);
+      const drawn = warnings.some((w) => FIGURE.test(w));
+      const long = warnings.some((w) => OVERFLOW.test(w));
+      warnings = warnings.filter((w) => !OVERFLOW.test(w) && !FIGURE.test(w) && !w.startsWith('숫자 대조: '));
+      lines.push(`${r.file}: ${[res?.mismatch && '숫자', long && '쪽 넘침', drawn && '그림의 글자'].filter(Boolean).join(', ') || '쪽 넘침'} 문제를 고치도록 모델에게 돌려보냈습니다`);
     }
     warnings.slice(0, WARNINGS_PER_FILE).forEach((w) => important(`경고(${path.basename(r.file)}): ${w}`));
     if (warnings.length > WARNINGS_PER_FILE) important(`경고(${path.basename(r.file)}): 외 ${warnings.length - WARNINGS_PER_FILE}건`);

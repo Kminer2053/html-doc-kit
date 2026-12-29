@@ -252,10 +252,10 @@ body.dk-js.r-mini #dk-document:not(.dk-measuring) .dk-page-inner{width:var(--dk-
 .r-scr .r-un:not(:has(b)){min-height:0}
 }
 /* 결정 기록 한 줄이 더해진 만큼 줄 간격을 줄여 한 장을 지킨다 */
-.r-scr.r-tight1{--lh:1.5;--gs:12px;--cell:5px;--gt:7px;--gb:8px}
-.r-scr.r-tight2{--lh:1.45;--gs:9px;--cell:4px;--gt:6px;--gb:6px;--go:0px}
-.r-scr.r-tight3{--lh:1.4;--gs:7px;--cell:3px;--gt:5px;--gb:5px;--go:0px;padding-top:20mm;padding-bottom:15mm}
-.r-ppr.r-tight1{--lh:1.52;--ct:10px;--gs:7px;--go:0px;--gt:6px;--gb:5px;--cell:3px}.r-ppr.r-tight2{--lh:1.46;--ct:8px;--gs:6px;--go:0px;--gt:5px;--gb:4px;--cell:2.5px}.r-ppr.r-tight3{--lh:1.4;--ct:7px;--gs:5px;--go:0px;--gt:4px;--gb:3px;--cell:2px;padding-top:20mm;padding-bottom:15mm}
+.r-scr.r-tight1{@t1@}
+.r-scr.r-tight2{@t2@}
+.r-scr.r-tight3{@t3@;padding-top:20mm;padding-bottom:15mm}
+.r-ppr.r-tight1{@t1p@}.r-ppr.r-tight2{@t2p@}.r-ppr.r-tight3{@t3p@;padding-top:20mm;padding-bottom:15mm}
 /* 나누지 못해 한 쪽을 넘은 쪽은 잘라 감추지 않고 그만큼 길어진다. 인쇄하면 다음 종이로 이어진다 */
 .dk-page:has(>.dk-page-inner>.r-over){height:auto!important;min-height:var(--dk-h);overflow:visible}.dk-page>.dk-page-inner:has(>.r-over),.r-ppr.r-over{height:auto}
 @media print{

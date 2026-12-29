@@ -46,12 +46,66 @@ function remember(file, html) {
   writeJson(f, {...readJson(f), [path.basename(file)]: hashOf(html)});
 }
 const isOurs = (file) => readJson(generatedFile(file))[path.basename(file)] === hashOf(fs.readFileSync(file));
+const hasKit = (file) => /data-doc-kit=/.test(fs.readFileSync(file, 'latin1'));
+
+// 1.9.1: 사용자가 브라우저에서 고친 글은 처음 원고(.md)에 없다. 한 번이라도 그런 글이 든 파일이면 적어 둔다.
+// 키트가 apply·ensure로 다시 쓰면 해시는 "우리 것"이 되지만 그 글은 여전히 원고에 없다. 그래서 해시와 따로 적는다
+const editedFile = (file) => path.join(dirOf(file), '.doc-kit', 'edited.json');
+// 키트가 쓴 파일을 이름만 바꿔 복사한 것은 내용이 같으니 고친 파일이 아니다
+function holdsEdits(file) {
+  if (!fs.existsSync(file) || !hasKit(file)) return false;
+  const all = readJson(generatedFile(file));
+  const hash = hashOf(fs.readFileSync(file));
+  const as = isOurs(file) ? path.basename(file) : Object.keys(all).find((n) => all[n] === hash);
+  return !as || !!readJson(editedFile(file))[as];
+}
+// 결과 파일을 쓰는 자리는 모두 이곳을 거친다. 있던 파일의 글을 이어 쓴 것이면 고친 글이 있다는 표시도 잇는다(from: 글을 가져온 파일)
+function put(file, html, from = file) {
+  const edits = !!from && holdsEdits(from);
+  const before = from && samePath(from, file) && fs.existsSync(file) ? hashOf(fs.readFileSync(file)) : null;
+  fs.writeFileSync(file, html);
+  remember(file, html);
+  if (before) keepTaken(file, before, hashOf(html));
+  const f = editedFile(file);
+  const {[path.basename(file)]: was, ...rest} = readJson(f);
+  if (edits) writeJson(f, {...rest, [path.basename(file)]: true});
+  else if (was) writeJson(f, rest);
+}
+// extract로 꺼낸 본문이 파일의 어느 판에서 나왔는지. 꺼낸 뒤에 브라우저에서 또 고쳤거나, 꺼낸 본문이 아닌 옛 원고이면 apply가 그 글을 지운다
+const takenFile = (file) => path.join(dirOf(file), '.doc-kit', 'extracted.json');
+// 같은 폴더를 다른 경로로 불러도(맥의 /tmp와 /private/tmp, 링크 폴더, 윈도의 짧은 이름) 같은 본문으로 알아본다
+const realPath = (f) => {
+  try {
+    return fs.realpathSync.native(f);
+  } catch {
+    return path.resolve(f);
+  }
+};
+const takenKey = (bodyFile, file) => path.relative(realPath(dirOf(file)), realPath(bodyFile)); // 폴더째 옮겨도 이어지게
+function recordTaken(bodyFile, file) {
+  const f = takenFile(file);
+  writeJson(f, {...readJson(f), [takenKey(bodyFile, file)]: {file: path.basename(file), hash: hashOf(fs.readFileSync(file))}});
+}
+// 키트가 파일을 다시 써도(apply·ensure·upgrade·voice) 바로 앞 판에서 꺼낸 본문은 그대로 쓸 수 있다.
+// 그보다 앞서 꺼낸 본문은 잇지 않는다. 그 사이에 브라우저에서 고친 글이 그 본문에는 없다
+function keepTaken(file, was, now) {
+  const f = takenFile(file);
+  const all = readJson(f);
+  const mine = Object.entries(all).filter(([, t]) => t.file === path.basename(file) && t.hash === was);
+  if (mine.length && was !== now) writeJson(f, {...all, ...Object.fromEntries(mine.map(([k, t]) => [k, {...t, hash: now}]))});
+}
+function tookFrom(bodyFile, file) {
+  const t = readJson(takenFile(file))[takenKey(bodyFile, file)];
+  return t && (t.file === path.basename(file) || t.hash === hashOf(fs.readFileSync(file))) ? t.hash : null;
+}
+const cliName = () => `node "${path.resolve(process.argv[1] || 'doc-kit.mjs')}"`;
+const EDIT_STEPS = (file) => `1. ${cliName()} extract "${file}"  (고친 내용까지 든 본문을 꺼내고 경로를 알려 줍니다)\n2. 알려 준 본문 파일을 고칩니다\n3. ${cliName()} apply "<꺼낸 본문>" "${file}"`;
 
 // 사본·결과 파일을 쓸 경로를 정한다. 있던 파일은 항상 백업하고, 사용자가 고친 파일은 덮어쓰지 않고 새 이름을 쓴다
 function placeOutput(output, notices, opts) {
   if (!fs.existsSync(output)) return output;
   const keep = (f) => (opts.backup === false ? '건너뜀' : backup(f));
-  if (isOurs(output)) {
+  if (isOurs(output) && !holdsEdits(output)) {
     notices.push(`${output}을 새로 만들었습니다. 이전 판: ${keep(output)}`);
     return output;
   }
@@ -60,7 +114,7 @@ function placeOutput(output, notices, opts) {
   const stem = output.slice(0, output.length - ext.length);
   for (let n = 2; ; n++) {
     const to = `${stem}_${n}${ext}`;
-    if (fs.existsSync(to) && !isOurs(to)) continue;
+    if (fs.existsSync(to) && (!isOurs(to) || holdsEdits(to))) continue;
     if (fs.existsSync(to)) keep(to);
     notices.push(`${output}에 사용자가 고친 내용이 있어 그대로 두고 ${to}를 새로 만들었습니다. 원본이 바뀐 내용은 새 파일에 있으니 필요하면 옮겨 주세요. 백업: ${saved}`);
     return to;
@@ -111,17 +165,22 @@ function inherit(src, file, warn) {
   }
 }
 // 숫자 대조와 1쪽 넘침. 브라우저로 재지 못했으면 글자 폭으로 어림한 값을 쓴다
+const ONE_LINE = 30; // 한 줄의 높이(px)
 const OVER = /쪽 높이를 (?:약 )?\d+px 넘습니다$/;
 function reviewReport(r, c6) {
   if (!r) return {bad: [], over: [], notes: []};
   const {bad, notes} = auditReport(r);
-  const guessed = c6?.status === 'pass' ? [] : r.warnings.filter((w) => w.over).map((w) => `${w.view === 'paper' ? '서면' : '화면'} 1쪽 내용이 쪽 높이를 약 ${w.over}px 넘습니다`);
+  // 어림은 줄을 하나 잘못 셀 수 있다. 한 줄 안쪽이면 넘쳤다고 하지 않고, 넘칠지 모른다고만 알린다. 멀쩡한 보고서를 넘친다고 사용자에게 전하는 모델이 있었다
+  const seems = c6?.status === 'pass' ? [] : r.warnings.filter((w) => w.over);
+  const side = (w) => (w.view === 'paper' ? '서면' : '화면');
+  const guessed = seems.filter((w) => w.over > ONE_LINE).map((w) => `${side(w)} 1쪽 내용이 쪽 높이를 약 ${w.over}px 넘습니다`);
+  const close = seems.filter((w) => w.over <= ONE_LINE).map((w) => `${side(w)} 1쪽이 거의 꽉 찼습니다. 브라우저로 재지 못해 한 쪽에 다 드는지는 확인하지 못했습니다`);
   const crowded = r.warnings.filter((w) => w.badges).map((w) => `화면 ${w.page}쪽의 배지가 ${w.badges}개입니다. 한 쪽에 5개까지 두세요`);
   const measured = (c6?.warnings || []).filter((w) => OVER.test(w));
   // 풀버전은 쪽을 나누므로 넘칠 일이 없다. 표의 한 줄이 한 쪽보다 길 때처럼 나눌 수 없는 것만 남는다. 몇 px은 글꼴 차이라 알리기만 한다
   const short = r.doc.form === 'short';
   const tall = measured.filter((w) => +/(\d+)px/.exec(w)[1] > 40);
-  return {bad, notes: [...notes, ...crowded], guessed, measured: measured.length > 0, short, over: short ? [...measured, ...guessed] : tall};
+  return {bad, notes: [...notes, ...crowded, ...close], guessed, measured: measured.length > 0, short, over: short ? [...measured, ...guessed] : tall};
 }
 const SHORTER = '문장을 줄이거나 자세한 내용을 붙임(::: 붙임)으로 옮기세요';
 const UNCUT = '한 쪽보다 긴 것은 나누지 못해 인쇄하면 여러 장으로 이어집니다. 표의 한 줄이 길면 여러 줄로 나누세요';
@@ -196,20 +255,18 @@ export async function build(input, output, opts = {}) {
   const warnings = [];
   const warn = (m) => warnings.push(m);
   if (MD.test(input) && samePath(input, output)) throw new Error('결과 파일이 입력 마크다운과 같습니다. -o로 .html 경로를 지정하세요');
+  // 경고만 하고 덮어쓰면 "고친 적 없으니 괜찮다"고 넘기는 모델이 있어 사용자의 글이 사라졌다. 만들기 전에 멈춘다
+  if (!samePath(input, output) && holdsEdits(output)) throw new Error(`${output}을 덮어쓰지 않았습니다. 만든 뒤에 브라우저에서 고친 내용이 들어 있을 수 있고, ${input}에는 그 내용이 없습니다. 이 파일을 고치려면 이렇게 하세요\n${EDIT_STEPS(output)}\n고친 내용을 잇지 않고 새 문서로 만들려면 -o로 다른 파일 이름을 쓰세요`);
   const src = inherit(readSource(input, opts, warn), output, warn);
   const {html, c6} = await renderChecked(src, opts, warn);
   const rep = reportNotes(src.report, c6);
   if (fs.existsSync(output) && opts.backup !== false) {
-    const edited = !isOurs(output);
+    const ours = isOurs(output);
     const saved = backup(output);
-    if (!edited && src.other) warn(`앞의 "${src.other}" 파일은 따로 남겼습니다. 백업: ${saved}`);
-    if (edited) {
-      const isKit = /data-doc-kit=/.test(fs.readFileSync(saved, 'latin1'));
-      warn(isKit ? `기존 파일을 새로 만들었습니다. 브라우저에서 고친 내용은 새 파일에 없습니다. 키트 파일을 고칠 때는 extract와 apply를 쓰세요. 백업: ${saved}` : `기존 파일을 덮어썼습니다. 백업: ${saved}`);
-    }
+    if (ours && src.other) warn(`앞의 "${src.other}" 파일은 따로 남겼습니다. 백업: ${saved}`);
+    if (!ours) warn(`기존 파일을 덮어썼습니다. 백업: ${saved}`);
   }
-  fs.writeFileSync(output, html);
-  remember(output, html);
+  put(output, html, samePath(input, output) ? output : null);
   recordInput(input, output, !!src.report);
   stashInput(input, output, warn);
   return {file: output, ...(rep.mismatch.length ? {mismatch: rep.mismatch} : {}), warnings: [...warnings, ...rep.warnings, ...c6.warnings], notices: [], c6, changed: true};
@@ -243,8 +300,7 @@ export async function ensure(file, opts = {}) {
     let to = wanted;
     if (!inPlace) {
       to = placeOutput(wanted, notices, opts);
-      fs.copyFileSync(file, to);
-      remember(to, fs.readFileSync(to));
+      put(to, fs.readFileSync(file), file);
     }
     const rep = reportNotes(report.isReport && readSourceText(source, dirOf(file), false, {}, () => {}).report, c6);
     return {file: to, ...(rep.mismatch.length ? {mismatch: rep.mismatch} : {}), warnings: [...warnings, ...rep.warnings, ...(c6 ? c6.warnings : [])], notices, c6: c6 || {status: 'skip', reason: '--no-browser', warnings: []}, changed: !inPlace};
@@ -256,8 +312,7 @@ export async function ensure(file, opts = {}) {
   let to = wanted;
   if (!inPlace) to = placeOutput(wanted, notices, opts);
   const saved = inPlace && opts.backup !== false ? backup(file) : null;
-  fs.writeFileSync(to, done.html);
-  remember(to, done.html);
+  put(to, done.html, isMd ? null : file);
   const rep = reportNotes(src.report, done.c6);
   return {file: to, ...(rep.mismatch.length ? {mismatch: rep.mismatch} : {}), warnings: [...warnings, ...rep.warnings, ...done.c6.warnings], notices, c6: done.c6, changed: true, repaired: report.errors, ...(fill ? {filled: report.missing} : {}), backup: saved};
 }
@@ -293,6 +348,7 @@ export function extract(file, output) {
   fs.writeFileSync(to, body);
   if (assets.length) fs.writeFileSync(assetsFile(to), JSON.stringify(assets));
   if (md) recordInput(to, file, true);
+  recordTaken(to, file);
   return {file: to, warnings};
 }
 
@@ -307,6 +363,9 @@ export async function apply(bodyFile, file, opts = {}) {
     if (newer) throw new Error(`${file}은 더 새 키트(${version})로 만든 파일이라 고치지 않았습니다. update로 키트(지금 ${VERSION})를 올린 뒤 다시 실행하세요`);
     const old = readSourceText(readHtml(file), dirOf(file), false, {}, () => {});
     if (!old.kit) throw new Error(`${file}은 키트 파일이 아니라 덮어쓰지 않았습니다. 새로 만들려면 build를 쓰세요`);
+    // 처음 원고나 앞서 꺼낸 본문으로 되돌리면 그 뒤에 브라우저에서 고친 글이 사라진다
+    const taken = tookFrom(bodyFile, file);
+    if (holdsEdits(file) && taken !== hashOf(fs.readFileSync(file))) throw new Error(`${file}을 고치지 않았습니다. ${taken ? `${bodyFile}을 꺼낸 뒤에 브라우저에서 고친 내용이 있습니다` : `브라우저에서 고친 내용이 들어 있을 수 있는데, ${bodyFile}은 이 파일에서 꺼낸 본문이 아니라 그 내용이 없습니다`}. 다시 꺼내 고친 뒤 되돌리세요\n${EDIT_STEPS(file)}`);
     if (old.report && !src.report) throw new Error(`${file}은 의사결정 보고서입니다. extract로 꺼낸 원고(.md)를 고쳐 되돌리세요. 파일을 고치지 않았습니다`);
     src = carry(src, old, warn, true);
     src.kit = {...old.kit, base: ''};
@@ -323,8 +382,7 @@ export async function apply(bodyFile, file, opts = {}) {
   }
   const {html, c6} = await renderChecked(src, opts, warn);
   const saved = fs.existsSync(file) ? backup(file) : null;
-  fs.writeFileSync(file, html);
-  remember(file, html);
+  put(file, html);
   recordInput(bodyFile, file, !!src.report);
   const shrunk = oldCount !== null && src.pages.length < oldCount;
   if (shrunk) warn(`${oldCount}쪽이 ${src.pages.length}쪽으로 줄었습니다. 일부 쪽만 담은 본문이었다면 extract로 전체를 꺼내 다시 apply 하세요(일부러 지운 것이면 --shrink). 백업: ${saved}`);
@@ -345,8 +403,7 @@ export async function voice(file, opts = {}, log) {
   if (!done.put?.length) return {file, warnings, notices: [], changed: false, list, ...done, c6: {status: 'pass', warnings: []}};
   const {html, c6} = await renderChecked(src, opts, (m) => warnings.push(m));
   const saved = backup(file);
-  fs.writeFileSync(file, html);
-  remember(file, html);
+  put(file, html);
   if (done.lost?.length) warnings.push(`이름이 맞지 않아 넣지 않은 파일: ${done.lost.join(', ')}`);
   return {file, warnings: [...warnings, ...c6.warnings], notices: [], c6, changed: true, list, backup: saved, size: html.length, ...done};
 }
