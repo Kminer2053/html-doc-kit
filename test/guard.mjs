@@ -66,6 +66,30 @@ const typed = (n, from, to) => {
   const stale = fast('apply', body, 'a.html');
   check('꺼낸 뒤에 또 고쳤으면 다시 꺼내게 한다', stale.code === 2 && /꺼낸 뒤에 브라우저에서 고친/.test(stale.text) && read('a.html').includes('두 번 고침'), stale);
 
+  // 고친 뒤에 키트가 파일을 다시 쓰면 해시는 "우리 것"이 된다. 그래도 고치기 전에 꺼낸 본문에는 그 글이 없다
+  fast('ensure', 'a.html', '--edit', 'on');
+  const again2 = fast('apply', body, 'a.html');
+  check('고친 뒤 키트가 다시 쓴 파일에도 고치기 전에 꺼낸 본문은 되돌리지 않는다', again2.code === 2 && read('a.html').includes('두 번 고침'), again2);
+  fast('extract', 'a.html');
+  fast('ensure', 'a.html', '--edit', 'off');
+  const kept = fast('apply', body, 'a.html');
+  check('꺼낸 뒤에 키트만 다시 쓴 파일에는 되돌릴 수 있다', kept.code === 0 && read('a.html').includes('두 번 고침'), kept);
+  // 같은 폴더를 다른 경로로 부른다
+  let linked = true;
+  try {
+    fs.symlinkSync(OUT, at('../guard-link'), 'junction');
+  } catch (e) {
+    linked = e.code === 'EEXIST';
+  }
+  if (linked) {
+    const far = (n) => path.join(OUT, '../guard-link', n);
+    typed('a.html', '두 번 고침.', '두 번 고침. 링크로 부름.');
+    fast('extract', far('a.html'));
+    const mixed = fast('apply', far(body), 'a.html');
+    check('같은 폴더를 다른 경로로 불러도 꺼낸 본문을 알아본다', mixed.code === 0 && read('a.html').includes('링크로 부름'), mixed);
+    fs.rmSync(at('../guard-link'), {force: true});
+  } else console.log('SKIP 링크 폴더를 만들 수 없어 다른 경로로 부르는 것을 보지 못함');
+
   fs.copyFileSync(at('a_새로.html'), at('a_사본.html'));
   const copy = fast('build', 'a.md', '-o', 'a_사본.html');
   check('키트가 만든 파일을 이름만 바꿔 복사한 것은 고친 파일로 보지 않는다', copy.code === 0, copy);
@@ -124,6 +148,14 @@ const typed = (n, from, to) => {
   let k = 0;
   while (k < 40 && !decided(k).length) k++;
   check('결정을 적은 보고서의 모자란 높이는 줄 간격을 줄인 뒤의 값이다', k > first && k < 40 && Math.max(...decided(k).map((w) => w.over)) < 60, [k, decided(k)]);
+  // 브라우저로 재도 같은 값을 알려야 한다(1.9.1 검토: 어림은 40px인데 줄이기 전 높이인 170px을 알렸다)
+  write('tight.md', `${grow(k + 2)}\n\n::: 결정\n- 1안\n- 2안\n결정: 2안\n날짜: 2026. 12. 29.\n정한 사람: 살림반장\n:::\n`);
+  const tight = cli('build', 'tight.md', '-o', 'tight.html');
+  if (!/브라우저 시험 미실행/.test(tight.text)) {
+    const told = Object.fromEntries([...tight.text.matchAll(/(화면|서면) 1쪽 내용이 쪽 높이를 (\d+)px/g)].map((m) => [m[1] === '화면' ? 'screen' : 'paper', +m[2]]));
+    const guess = decided(k + 2);
+    check('결정을 적은 보고서는 브라우저로 재도 줄 간격을 줄인 뒤 모자란 높이를 알린다', guess.length > 0 && guess.every((w) => Math.abs((told[w.view] || 0) - w.over) <= 6), [told, guess]);
+  }
   write('far.md', grow(first + 3));
   fast('build', 'far.md', '-o', 'far.html');
   const far = fast('check', 'far.html');

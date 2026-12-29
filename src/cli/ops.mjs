@@ -62,8 +62,10 @@ function holdsEdits(file) {
 // 결과 파일을 쓰는 자리는 모두 이곳을 거친다. 있던 파일의 글을 이어 쓴 것이면 고친 글이 있다는 표시도 잇는다(from: 글을 가져온 파일)
 function put(file, html, from = file) {
   const edits = !!from && holdsEdits(from);
+  const before = from && samePath(from, file) && fs.existsSync(file) ? hashOf(fs.readFileSync(file)) : null;
   fs.writeFileSync(file, html);
   remember(file, html);
+  if (before) keepTaken(file, before, hashOf(html));
   const f = editedFile(file);
   const {[path.basename(file)]: was, ...rest} = readJson(f);
   if (edits) writeJson(f, {...rest, [path.basename(file)]: true});
@@ -71,10 +73,26 @@ function put(file, html, from = file) {
 }
 // extract로 꺼낸 본문이 파일의 어느 판에서 나왔는지. 꺼낸 뒤에 브라우저에서 또 고쳤거나, 꺼낸 본문이 아닌 옛 원고이면 apply가 그 글을 지운다
 const takenFile = (file) => path.join(dirOf(file), '.doc-kit', 'extracted.json');
-const takenKey = (bodyFile, file) => path.relative(dirOf(file), path.resolve(bodyFile)); // 폴더째 옮겨도 이어지게
+// 같은 폴더를 다른 경로로 불러도(맥의 /tmp와 /private/tmp, 링크 폴더, 윈도의 짧은 이름) 같은 본문으로 알아본다
+const realPath = (f) => {
+  try {
+    return fs.realpathSync.native(f);
+  } catch {
+    return path.resolve(f);
+  }
+};
+const takenKey = (bodyFile, file) => path.relative(realPath(dirOf(file)), realPath(bodyFile)); // 폴더째 옮겨도 이어지게
 function recordTaken(bodyFile, file) {
   const f = takenFile(file);
   writeJson(f, {...readJson(f), [takenKey(bodyFile, file)]: {file: path.basename(file), hash: hashOf(fs.readFileSync(file))}});
+}
+// 키트가 파일을 다시 써도(apply·ensure·upgrade·voice) 바로 앞 판에서 꺼낸 본문은 그대로 쓸 수 있다.
+// 그보다 앞서 꺼낸 본문은 잇지 않는다. 그 사이에 브라우저에서 고친 글이 그 본문에는 없다
+function keepTaken(file, was, now) {
+  const f = takenFile(file);
+  const all = readJson(f);
+  const mine = Object.entries(all).filter(([, t]) => t.file === path.basename(file) && t.hash === was);
+  if (mine.length && was !== now) writeJson(f, {...all, ...Object.fromEntries(mine.map(([k, t]) => [k, {...t, hash: now}]))});
 }
 function tookFrom(bodyFile, file) {
   const t = readJson(takenFile(file))[takenKey(bodyFile, file)];
@@ -347,7 +365,7 @@ export async function apply(bodyFile, file, opts = {}) {
     if (!old.kit) throw new Error(`${file}은 키트 파일이 아니라 덮어쓰지 않았습니다. 새로 만들려면 build를 쓰세요`);
     // 처음 원고나 앞서 꺼낸 본문으로 되돌리면 그 뒤에 브라우저에서 고친 글이 사라진다
     const taken = tookFrom(bodyFile, file);
-    if (holdsEdits(file) && (isOurs(file) ? !taken : taken !== hashOf(fs.readFileSync(file)))) throw new Error(`${file}을 고치지 않았습니다. ${taken ? `${bodyFile}을 꺼낸 뒤에 브라우저에서 고친 내용이 있습니다` : `브라우저에서 고친 내용이 들어 있을 수 있는데, ${bodyFile}은 이 파일에서 꺼낸 본문이 아니라 그 내용이 없습니다`}. 다시 꺼내 고친 뒤 되돌리세요\n${EDIT_STEPS(file)}`);
+    if (holdsEdits(file) && taken !== hashOf(fs.readFileSync(file))) throw new Error(`${file}을 고치지 않았습니다. ${taken ? `${bodyFile}을 꺼낸 뒤에 브라우저에서 고친 내용이 있습니다` : `브라우저에서 고친 내용이 들어 있을 수 있는데, ${bodyFile}은 이 파일에서 꺼낸 본문이 아니라 그 내용이 없습니다`}. 다시 꺼내 고친 뒤 되돌리세요\n${EDIT_STEPS(file)}`);
     if (old.report && !src.report) throw new Error(`${file}은 의사결정 보고서입니다. extract로 꺼낸 원고(.md)를 고쳐 되돌리세요. 파일을 고치지 않았습니다`);
     src = carry(src, old, warn, true);
     src.kit = {...old.kit, base: ''};
