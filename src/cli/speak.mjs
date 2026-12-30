@@ -137,7 +137,7 @@ export function wavOf(pcm, rate = RATE) {
 }
 // 맥에 든 도구로 wav를 m4a로 줄인다. 다른 PC에서는 null
 export function shrink(wav) {
-  if (process.platform !== 'darwin' || process.env.DOC_KIT_SHRINK === 'browser') return null;
+  if (process.platform !== 'darwin') return null;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-kit-voice-'));
   const drop = guardTemp(dir);
   try {
@@ -150,16 +150,14 @@ export function shrink(wav) {
     drop();
   }
 }
-// 소리 → {b64, mime, late}. late는 줄이면서 앞에 붙은 무음(초). 맥이 아니면 브라우저가 줄이고, 그것도 안 되면 wav 그대로 둔다
+// 소리 → {b64, mime, late}. late는 줄이면서 앞에 붙은 무음(초). 브라우저가 줄이고, 못 줄이면 맥의 도구로, 그것도 없으면 wav 그대로 둔다
 async function packAll(list) {
-  const small = list.map((pcm) => shrink(wavOf(pcm)));
-  const rest = list.filter((_, i) => !small[i]);
-  const got = rest.length ? await encodeSpeech(rest, RATE).catch(() => null) : [];
-  let k = 0;
+  const got = process.env.DOC_KIT_SHRINK === 'mac' ? null : await encodeSpeech(list, RATE).catch(() => null);
   return list.map((pcm, i) => {
-    if (small[i]) return {b64: small[i].toString('base64'), mime: 'audio/mp4', late: 0};
-    const g = got?.[k++];
-    return g?.b64 ? {b64: g.b64, mime: 'audio/mp4', late: g.late} : {b64: wavOf(pcm).toString('base64'), mime: 'audio/wav', late: 0};
+    if (got?.[i]) return {b64: got[i].b64, mime: 'audio/webm', late: got[i].late};
+    const wav = wavOf(pcm);
+    const small = shrink(wav);
+    return small ? {b64: small.toString('base64'), mime: 'audio/mp4', late: 0} : {b64: wav.toString('base64'), mime: 'audio/wav', late: 0};
   });
 }
 

@@ -33,7 +33,7 @@
 
 <img src="media/ex-report-phone.jpg" width="440" alt="휴대폰 화면 둘: 왼쪽은 A4 보고서 전체와 크기 조절바, 오른쪽은 위에 설명 그림과 자막, 아래에 보고서">
 
-직접 열어 보세요: [`one-page.html`](examples/decision-report/one-page.html)(한 장짜리, 원고 [`one-page.md`](examples/decision-report/one-page.md)) · [`full.html`](examples/decision-report/full.html)(여덟 쪽, 원고 [`full.md`](examples/decision-report/full.md)). 부서와 숫자는 지어낸 것입니다. 한 장짜리는 태강이, 여덟 쪽짜리는 단아가 읽습니다. 한글 파일을 만드는 부품과 목소리까지 들어 있어 한 파일이 1.4~1.6MB쯤 됩니다.
+직접 열어 보세요: [`one-page.html`](examples/decision-report/one-page.html)(한 장짜리, 원고 [`one-page.md`](examples/decision-report/one-page.md)) · [`full.html`](examples/decision-report/full.html)(여덟 쪽, 원고 [`full.md`](examples/decision-report/full.md)). 부서와 숫자는 지어낸 것입니다. 한 장짜리는 태강이, 여덟 쪽짜리는 단아가 읽습니다. 한글 파일을 만드는 부품과 목소리까지 들어 있어 한 파일이 1.1~1.2MB쯤 됩니다.
 
 원고 규격은 [`decision-report.md`](../skill/html-doc-kit/references/decision-report.md)에 있습니다. 회의록이나 일반 보고서는 전과 똑같이 만들어집니다.
 

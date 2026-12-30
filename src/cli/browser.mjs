@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {inspect} from './check.mjs';
-import {m4aOf} from './m4a.mjs';
+import {webmOf} from './webm.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // 다른 일과 경주시키는 타이머. 끄지 않으면 판정이 끝나도 프로세스가 시간만큼 살아 있다
@@ -442,57 +442,43 @@ export async function decodeRecordings(file, list, name) {
   }
 }
 
-// 소리(-1~1 한 줄)를 브라우저의 AAC로 줄인다. 맥이 아닌 PC에는 소리를 줄이는 도구가 따로 없다.
-// Windows의 AAC는 48kHz에 96kbps부터 받으므로, 작은 것부터 되는 설정을 고른다. [{b64, late}]를 준다. late는 줄이면서 앞에 붙은 무음(초)
+// 소리(-1~1 한 줄)를 브라우저에 든 Opus로 줄인다. 어느 PC에서나 같은 크기가 나온다. AAC는 Windows에서 네 배 크게만 줄어든다.
+// [{b64, late}]를 준다. late는 줄이면서 앞에 붙은 무음(초)
+const STEP = 60; // 조각 하나의 길이(ms)
 const ENCODE = `async (b64, rate) => {
   const raw = new Int16Array(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer);
-  let pick = null;
-  for (const [sampleRate, bitrate] of [[rate, 48000], [48000, 48000], [48000, 64000], [48000, 96000], [48000, 128000]]) {
-    const c = {codec: 'mp4a.40.2', sampleRate, numberOfChannels: 1, bitrate};
-    if ((await AudioEncoder.isConfigSupported(c).catch(() => ({}))).supported) { pick = c; break; }
-  }
-  if (!pick) return null;
-  const src = new AudioBuffer({length: raw.length, sampleRate: rate, numberOfChannels: 1});
-  const plain = src.getChannelData(0);
-  for (let i = 0; i < raw.length; i++) plain[i] = raw[i] / 32768;
-  let pcm = plain;
-  if (pick.sampleRate !== rate) {
-    const oc = new OfflineAudioContext(1, Math.ceil(raw.length * pick.sampleRate / rate), pick.sampleRate);
-    const n = oc.createBufferSource();
-    n.buffer = src;
-    n.connect(oc.destination);
-    n.start();
-    pcm = (await oc.startRendering()).getChannelData(0);
-  }
+  const pick = {codec: 'opus', sampleRate: rate, numberOfChannels: 1, bitrate: 24000, bitrateMode: 'variable', opus: {frameDuration: ${STEP * 1000}, application: 'audio', signal: 'voice', complexity: 10}};
+  if (!(await AudioEncoder.isConfigSupported(pick).catch(() => ({}))).supported) return null;
+  const pcm = Float32Array.from(raw, (v) => v / 32768);
   const frames = [];
-  let config = null;
+  let head = null;
   let wrong = null;
+  const b = (d) => btoa(String.fromCharCode(...d));
   const enc = new AudioEncoder({
     output: (c, m) => {
       const d = new Uint8Array(c.byteLength);
       c.copyTo(d);
-      frames.push(btoa(String.fromCharCode(...d)));
+      frames.push(b(d));
       const x = m?.decoderConfig?.description;
-      if (x && !config) config = [...new Uint8Array(x.buffer ? x.buffer.slice(x.byteOffset, x.byteOffset + x.byteLength) : x)];
+      if (x && !head) head = b(new Uint8Array(x.buffer ? x.buffer.slice(x.byteOffset, x.byteOffset + x.byteLength) : x));
     },
     error: (e) => (wrong = e),
   });
   enc.configure(pick);
   for (let at = 0; at < pcm.length; at += 4800) {
     const data = pcm.slice(at, at + 4800);
-    const a = new AudioData({format: 'f32-planar', sampleRate: pick.sampleRate, numberOfFrames: data.length, numberOfChannels: 1, timestamp: Math.round(at / pick.sampleRate * 1e6), data});
+    const a = new AudioData({format: 'f32-planar', sampleRate: rate, numberOfFrames: data.length, numberOfChannels: 1, timestamp: Math.round(at / rate * 1e6), data});
     enc.encode(a);
     a.close();
   }
   await enc.flush();
   enc.close();
-  if (wrong || !config || !frames.length) return null;
-  return {frames, config, rate: pick.sampleRate, bitrate: pick.bitrate};
+  return wrong || !head || !frames.length ? null : {frames, head};
 }`;
 // 줄인 파일이 정말 열리는지 보고, 원래 소리보다 얼마나 늦게 시작하는지 잰다
-const LATE = `async (m4a, b64, rate) => {
+const LATE = `async (small, b64, rate) => {
   const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-  const got = (await new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes(m4a).buffer)).getChannelData(0);
+  const got = (await new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes(small).buffer)).getChannelData(0);
   const raw = new Int16Array(bytes(b64).buffer);
   const n = Math.min(raw.length, rate * 3);
   let best = -1, at = 0;
@@ -522,7 +508,7 @@ export async function encodeSpeech(list, rate) {
         out.push(null);
         continue;
       }
-      const small = m4aOf(r.frames.map((f) => Buffer.from(f, 'base64')), r).toString('base64');
+      const small = webmOf(r.frames.map((f) => Buffer.from(f, 'base64')), {step: STEP, head: Buffer.from(r.head, 'base64'), long: pcm.length / rate * 1000}).toString('base64');
       const seen = await b.ev(`(${LATE})(${JSON.stringify(small)},${JSON.stringify(b64)},${rate})`).catch(() => null);
       // 길이가 많이 다르면 잘못 줄인 것이다
       out.push(seen && seen.best > 0 && Math.abs(seen.long - pcm.length / rate) < 0.4 ? {b64: small, late: Math.round(seen.late * 1000) / 1000} : null);

@@ -10679,12 +10679,12 @@ function fitWidths(ttf) {
   const n = glyphs.length;
   for (const { g, w: w2 } of homes.values()) {
     if (metric[g][0] === w2) continue;
-    const box3 = glyphs[g];
-    if (box3.length) {
-      const [a3, b] = [box3.readInt16BE(2), box3.readInt16BE(6)];
+    const box2 = glyphs[g];
+    if (box2.length) {
+      const [a3, b] = [box2.readInt16BE(2), box2.readInt16BE(6)];
       const room = w2 - 2 * EDGE * em;
       const k = b - a3 > room && room > 0 ? room / (b - a3) : 1;
-      const next = squeeze(box3, k, (w2 - (b - a3) * k) / 2 - a3 * k);
+      const next = squeeze(box2, k, (w2 - (b - a3) * k) / 2 - a3 * k);
       if (next) glyphs[g] = next;
       metric[g] = [w2, next ? next.readInt16BE(2) : metric[g][1] + Math.round((w2 - metric[g][0]) / 2)];
     } else metric[g] = [w2, 0];
@@ -11662,8 +11662,8 @@ function bars(spec, env) {
   const name = limitName(spec);
   const val = (v) => Math.abs(v) < 1e-9 ? scaleOf(u2) > 1 ? "0" : `0${u2}` : `${fmt(v, dec)}${u2}`;
   const hi = d2.hi;
-  const tag3 = hasL ? `${name} ${fmt(L2, decOf(String(L2)))}${u2}` : "";
-  const tuck = hasL && d2.v[0] > limitOf(spec) ? Math.max(0, env.w(tag3, 18, 700) + 12 - (x1 - x0) / n * 0.21) : 0;
+  const tag2 = hasL ? `${name} ${fmt(L2, decOf(String(L2)))}${u2}` : "";
+  const tuck = hasL && d2.v[0] > limitOf(spec) ? Math.max(0, env.w(tag2, 18, 700) + 12 - (x1 - x0) / n * 0.21) : 0;
   const xb = (x1 - x0 - tuck) / n >= 64 ? x0 + tuck : x0;
   const slot = (x1 - xb) / n;
   const bw = Math.min(124, slot * 0.58);
@@ -11758,7 +11758,7 @@ function bars(spec, env) {
   if (hasL) {
     const hit = env.done || env.still ? 0 : env.p(knob ? "!\uB118\uC74C" : "!\uD55C\uB3C4", 0.7, 0.72);
     const wob = hit > 0 && hit < 1 && (hi < 0 || amount2[hi] > L2) ? Math.sin(hit * 22) * 3 * (1 - hit) : 0;
-    s += `<g${wob ? ` transform="translate(0 ${wob.toFixed(1)})"` : ""}><line x1="${x0}" y1="${r1(ly)}" x2="${r1(x0 + (x1 - x0) * pre)}" y2="${r1(ly)}" stroke="${C.grn}" stroke-width="3"/>${T(x0 + 2, ly - 10, tag3, 18, 700, C.grnT, "start", pre)}</g>`;
+    s += `<g${wob ? ` transform="translate(0 ${wob.toFixed(1)})"` : ""}><line x1="${x0}" y1="${r1(ly)}" x2="${r1(x0 + (x1 - x0) * pre)}" y2="${r1(ly)}" stroke="${C.grn}" stroke-width="3"/>${T(x0 + 2, ly - 10, tag2, 18, 700, C.grnT, "start", pre)}</g>`;
   }
   return s + lab.join("");
 }
@@ -11905,11 +11905,11 @@ function people(spec, env) {
     const name = `${g.n} ${fmt(g.c)}${u2}`;
     if (g.n) s += T(32 + colW * (j2 + 0.5), H2 - 18, name, Math.min(16.5, 16.5 * (colW - 4) / env.w(name, 16.5, 400)), 400, C.ink, "middle", clamp((come * (n + 0.6) - j2) * 2));
   });
-  const num = come >= 1 ? all : Math.min(all, seen * per);
+  const num2 = come >= 1 ? all : Math.min(all, seen * per);
   const nw = env.w(`${fmt(all)}${u2}`, 42, 700);
   const stays = `${fmt(stay)}${u2}${spec["\uB0A8\uC74C\uB9D0"] ? ` ${spec["\uB0A8\uC74C\uB9D0"]}` : ""}`;
   const rest2 = `${fmt(all - stay)}${u2}${spec["\uB098\uBA38\uC9C0\uB9D0"] ? ` ${spec["\uB098\uBA38\uC9C0\uB9D0"]}` : ""}`;
-  s += G(clamp(1 - gone * 2.2), T(34, 58, `${fmt(num)}${u2}`, 42, 700, C.ink, "start", clamp(come * 8)) + (nar ? T(34, 88, spec["\uC804\uCCB4\uB9D0"] || "", 18, 400, C.ink, "start", known2) : T(48 + nw, 56, spec["\uC804\uCCB4\uB9D0"] || "", 19, 400, C.ink, "start", known2)));
+  s += G(clamp(1 - gone * 2.2), T(34, 58, `${fmt(num2)}${u2}`, 42, 700, C.ink, "start", clamp(come * 8)) + (nar ? T(34, 88, spec["\uC804\uCCB4\uB9D0"] || "", 18, 400, C.ink, "start", known2) : T(48 + nw, 56, spec["\uC804\uCCB4\uB9D0"] || "", 19, 400, C.ink, "start", known2)));
   s += G(clamp(gone * 2.2 - 1.2), T(34, 58, stays, nar ? Math.min(32, 32 * (W2 - 60) / env.w(stays, 32, 700)) : 34, 700, C.blue, "start") + (nar ? T(34, 88, rest2, 19, 700, "#5b6975", "start") : T(W2 - 34, 56, rest2, 21, 700, "#5b6975", "end")));
   if (per > 1) s += T(W2 - 34, nar ? 104 : 82, `${folk ? "\uC0AC\uB78C \uD558\uB098\uB294" : "\uD55C \uCE78\uC740"} ${fmt(per)}${u2}`, 14, 400, "#4d5a66", "end");
   return s;
@@ -12022,17 +12022,17 @@ function key(spec, env) {
   const nar = W2 < WIDE;
   const u2 = spec["\uB2E8\uC704"] || "";
   const opts = spec["\uC548"] ? env.options(spec["\uC548"]).map((o2) => /\d$/.test(o2.note) ? { ...o2, note: o2.note + u2 } : o2) : null;
-  const num = spec["\uD070\uC218"];
-  const f = evenLines(env, spec["\uB9D0"] || spec["\uC81C\uBAA9"] || "", (opts || num ? 30 : 40) * (nar ? 0.86 : 1), 700, nar ? W2 - 36 : 640, num || opts ? 2 : 3, 20);
+  const num2 = spec["\uD070\uC218"];
+  const f = evenLines(env, spec["\uB9D0"] || spec["\uC81C\uBAA9"] || "", (opts || num2 ? 30 : 40) * (nar ? 0.86 : 1), 700, nar ? W2 - 36 : 640, num2 || opts ? 2 : 3, 20);
   let s = "";
   const room = opts ? H2 * (nar ? 0.44 : 0.52) : H2;
-  let y = num ? room * 0.36 : room * 0.5 - (f.l.length - 1) * f.z * 1.32 / 2 + 8;
-  if (num) {
+  let y = num2 ? room * 0.36 : room * 0.5 - (f.l.length - 1) * f.z * 1.32 / 2 + 8;
+  if (num2) {
     const p = env.p("!\uD070\uC218", 0.7, 0.3);
-    s += T(W2 / 2, y + (1 - out3(p)) * 18, num, Math.min(92, H2 * 0.2), 700, C.redT, "middle", p);
+    s += T(W2 / 2, y + (1 - out3(p)) * 18, num2, Math.min(92, H2 * 0.2), 700, C.redT, "middle", p);
     y += Math.min(56, H2 * 0.13);
   }
-  const say2 = env.p("!\uB9D0", num ? 0.6 : 1.4, num ? 0.04 : 0.02);
+  const say2 = env.p("!\uB9D0", num2 ? 0.6 : 1.4, num2 ? 0.04 : 0.02);
   let k = 0;
   const total = f.l.join(" ").split(" ").length;
   f.l.forEach((ln, i) => {
@@ -12353,13 +12353,13 @@ function parse2(source2, title) {
     if (/^\s*\|/.test(l)) {
       const c2 = cells(l);
       const rule = c2.every((x3) => /^:?-+:?$/.test(x3));
-      let box3 = top && (top.t === "table" || top.t === "fig") ? top : bare3;
-      if (!box3) {
+      let box2 = top && (top.t === "table" || top.t === "fig") ? top : bare3;
+      if (!box2) {
         const owner = top?.t === "att" ? top : null;
-        box3 = bare3 = withBadge({ t: "table", id: idOf({}, "t", "t"), title: owner?.tt || owner?.title || "", base: owner?.base || "", unit: owner?.unit || "", rows: [], why: [] }, {});
-        place().push(box3);
+        box2 = bare3 = withBadge({ t: "table", id: idOf({}, "t", "t"), title: owner?.tt || owner?.title || "", base: owner?.base || "", unit: owner?.unit || "", rows: [], why: [] }, {});
+        place().push(box2);
       }
-      if (!rule) box3.rows.push(c2);
+      if (!rule) box2.rows.push(c2);
       last = null;
       continue;
     }
@@ -12898,19 +12898,19 @@ function advise(doc) {
 }
 function totals(doc) {
   const out = [];
-  const num = (s) => /^[△-]?[\d,]+(\.\d+)?$/.test(String(s).trim()) ? Number(String(s).replace(/,/g, "").replace("\u25B3", "-")) : NaN;
+  const num2 = (s) => /^[△-]?[\d,]+(\.\d+)?$/.test(String(s).trim()) ? Number(String(s).replace(/,/g, "").replace("\u25B3", "-")) : NaN;
   for (const t of tablesOf2(doc)) {
     const at3 = t.rows[0].findIndex((h, i) => i && /^(합계|계|총계)$/.test(h.replace(/\s/g, "")));
     if (at3 > 1) for (const r of t.rows.slice(1)) {
-      const v = r.slice(1, at3).map(num);
+      const v = r.slice(1, at3).map(num2);
       const sum = Math.round(v.reduce((a3, b) => a3 + b, 0) * 1e3) / 1e3;
-      if (Number.isFinite(sum) && Number.isFinite(num(r[at3])) && Math.abs(sum - num(r[at3])) > 0.051 * v.length && !/율|평균|비중/.test(r[0])) out.push({ table: t.id, cell: `${t.id}-${t.rows.indexOf(r)}-${at3}`, m: `\uD45C #${t.id} "${r[0]}" \uD589: \uB354\uD558\uBA74 ${sum.toLocaleString("ko-KR")}\uC778\uB370 \uD569\uACC4\uB294 ${r[at3]}\uC785\uB2C8\uB2E4` });
+      if (Number.isFinite(sum) && Number.isFinite(num2(r[at3])) && Math.abs(sum - num2(r[at3])) > 0.051 * v.length && !/율|평균|비중/.test(r[0])) out.push({ table: t.id, cell: `${t.id}-${t.rows.indexOf(r)}-${at3}`, m: `\uD45C #${t.id} "${r[0]}" \uD589: \uB354\uD558\uBA74 ${sum.toLocaleString("ko-KR")}\uC778\uB370 \uD569\uACC4\uB294 ${r[at3]}\uC785\uB2C8\uB2E4` });
     }
     const last = t.rows[t.rows.length - 1];
     if (t.rows.length > 3 && /^(합계|계|총계)$/.test(last[0].replace(/\s/g, ""))) for (let c2 = 1; c2 < last.length; c2++) {
-      const v = t.rows.slice(1, -1).map((r) => num(r[c2]));
+      const v = t.rows.slice(1, -1).map((r) => num2(r[c2]));
       const sum = Math.round(v.reduce((a3, b) => a3 + b, 0) * 1e3) / 1e3;
-      if (Number.isFinite(sum) && Number.isFinite(num(last[c2])) && Math.abs(sum - num(last[c2])) > 0.051 * v.length && !/율|평균|비중/.test(t.rows[0][c2])) out.push({ table: t.id, cell: `${t.id}-${t.rows.length - 1}-${c2}`, m: `\uD45C #${t.id} "${t.rows[0][c2]}" \uCE78: \uB354\uD558\uBA74 ${sum.toLocaleString("ko-KR")}\uC778\uB370 \uD569\uACC4\uB294 ${last[c2]}\uC785\uB2C8\uB2E4` });
+      if (Number.isFinite(sum) && Number.isFinite(num2(last[c2])) && Math.abs(sum - num2(last[c2])) > 0.051 * v.length && !/율|평균|비중/.test(t.rows[0][c2])) out.push({ table: t.id, cell: `${t.id}-${t.rows.length - 1}-${c2}`, m: `\uD45C #${t.id} "${t.rows[0][c2]}" \uCE78: \uB354\uD558\uBA74 ${sum.toLocaleString("ko-KR")}\uC778\uB370 \uD569\uACC4\uB294 ${last[c2]}\uC785\uB2C8\uB2E4` });
     }
   }
   return out;
@@ -13014,7 +13014,7 @@ function layout(doc) {
       const cols = columns(x3.rows, S2.tb, S2.w);
       const long = x3.rows[0].map((h, i) => wordy(x3.rows.slice(1).map((r) => plain(r[i]))));
       const name = x3.title ? ` aria-label="${esc2(plain(x3.title)).replace(/"/g, "&quot;")}${from ? " (\uC774\uC5B4\uC9D0)" : ""}"` : "";
-      const cell = (c2, r, j2, tag3) => `<${tag3}${ids ? ` id="${x3.id}-${r}-${j2}"` : ""} data-dk-text="" data-c="${x3.id}-${r}-${j2}"${tag3 === "th" ? ` scope="${r ? "row" : "col"}"` : ""}${r && long[j2] ? ' class="r-l"' : ""}>${keep(rich(c2), (S2.w * cols[j2] / 100 - 12) / S2.tb)}</${tag3}>`;
+      const cell = (c2, r, j2, tag2) => `<${tag2}${ids ? ` id="${x3.id}-${r}-${j2}"` : ""} data-dk-text="" data-c="${x3.id}-${r}-${j2}"${tag2 === "th" ? ` scope="${r ? "row" : "col"}"` : ""}${r && long[j2] ? ' class="r-l"' : ""}>${keep(rich(c2), (S2.w * cols[j2] / 100 - 12) / S2.tb)}</${tag2}>`;
       const high = (r, head) => Math.max(...r.map((c2, j2) => lines2(plain(c2), S2.tb, S2.w * cols[j2] / 100 - 12, { weight: head || !j2 && !paper2 ? 700 : 400 }))) * S2.tb * S2.lt + (S2.cell - thin) * 2 + 1;
       return {
         html: `<table class="r-tb" data-t="${x3.id}"${name}${thin ? ` style="--cell:${S2.cell - thin}px"` : ""}><colgroup>${cols.map((c2) => `<col style="width:${c2.toFixed(2)}%">`).join("")}</colgroup><thead><tr>${x3.rows[0].map((c2, j2) => from ? cell(c2, 0, j2, "th").replace(/ id="[^"]*"/, "") : cell(c2, 0, j2, "th")).join("")}</tr></thead><tbody>${rows.map((r, i) => `<tr>${r.map((c2, j2) => cell(c2, from + i + 1, j2, j2 ? "td" : "th")).join("")}</tr>`).join("")}</tbody></table>`,
@@ -13707,55 +13707,50 @@ function inspect(source2) {
   return { errors: [...new Set(errors)], version, pages: pages.length, ...isReport2 ? { views: { screen: pages.filter((p) => attr(p, "data-dk-view") === "screen").length, paper: pages.filter((p) => attr(p, "data-dk-view") === "paper").length, att: pages.filter((p) => attr(p, "data-dk-view") === "screen" && find(p, (c2) => classes(c2).includes("r-attp"))).length } } : {}, newer: future && !errors.length, missing, loose, isReport: isReport2 };
 }
 
-// src/cli/m4a.mjs
-var u32 = (...n) => {
-  const b = Buffer.alloc(n.length * 4);
-  n.forEach((v, i) => b.writeUInt32BE(v >>> 0, i * 4));
+// src/cli/webm.mjs
+var num = (v) => {
+  const b = [];
+  do
+    b.unshift(v % 256);
+  while ((v = Math.floor(v / 256)) > 0);
+  return Buffer.from(b);
+};
+var real2 = (v) => {
+  const b = Buffer.alloc(8);
+  b.writeDoubleBE(v);
   return b;
 };
-var u16 = (...n) => {
-  const b = Buffer.alloc(n.length * 2);
-  n.forEach((v, i) => b.writeUInt16BE(v, i * 2));
-  return b;
-};
-var box2 = (type, ...parts) => {
+var el = (id, ...parts) => {
   const body = Buffer.concat(parts);
-  return Buffer.concat([u32(body.length + 8), Buffer.from(type, "latin1"), body]);
+  const n = body.length;
+  const size = n < 127 ? Buffer.from([128 | n]) : n < 16383 ? Buffer.from([64 | n >> 8, n & 255]) : Buffer.from([16 | n >> 24, n >> 16 & 255, n >> 8 & 255, n & 255]);
+  return Buffer.concat([Buffer.from(id, "hex"), size, body]);
 };
-var MATRIX = u32(65536, 0, 0, 0, 65536, 0, 0, 0, 1073741824);
-var tag2 = (id, body) => Buffer.concat([Buffer.from([id, body.length]), body]);
-function m4aOf(frames, { rate, config, bitrate = 48e3 }) {
-  const long = frames.length * 1024;
-  const esds = tag2(3, Buffer.concat([u16(1), Buffer.from([0]), tag2(4, Buffer.concat([Buffer.from([64, 21, 0, 0, 0]), u32(bitrate, bitrate), tag2(5, Buffer.from(config))])), tag2(6, Buffer.from([2]))]));
-  const mp4a = box2("mp4a", Buffer.alloc(6), u16(1), Buffer.alloc(8), u16(1, 16, 0, 0), u32(rate * 65536), box2("esds", u32(0), esds));
-  const head = box2("ftyp", Buffer.from("M4A \0\0\0\0M4A mp42isom", "latin1"));
-  const moov = (at3) => box2(
-    "moov",
-    box2("mvhd", u32(0, 0, 0, rate, long, 65536), u16(256, 0), u32(0, 0), MATRIX, Buffer.alloc(24), u32(2)),
-    box2(
-      "trak",
-      box2("tkhd", u32(7, 0, 0, 1, 0, long, 0, 0), u16(0, 0, 256, 0), MATRIX, u32(0, 0)),
-      box2(
-        "mdia",
-        box2("mdhd", u32(0, 0, 0, rate, long), u16(21956, 0)),
-        box2("hdlr", u32(0, 0), Buffer.from("soun", "latin1"), Buffer.alloc(13)),
-        box2(
-          "minf",
-          box2("smhd", u32(0, 0)),
-          box2("dinf", box2("dref", u32(0, 1), box2("url ", u32(1)))),
-          box2(
-            "stbl",
-            box2("stsd", u32(0, 1), mp4a),
-            box2("stts", u32(0, 1, frames.length, 1024)),
-            box2("stsc", u32(0, 1, 1, frames.length, 1)),
-            box2("stsz", u32(0, 0, frames.length, ...frames.map((f) => f.length))),
-            box2("stco", u32(0, 1, at3))
-          )
-        )
-      )
-    )
-  );
-  return Buffer.concat([head, moov(head.length + moov(0).length + 8), box2("mdat", ...frames)]);
+var str = (s) => Buffer.from(s, "latin1");
+function webmOf(frames, { step, head, long }) {
+  const skip = Math.round(head.readUInt16LE(10) / 48 * 1e6);
+  const EACH = Math.max(1, Math.round(1e3 / step));
+  const clusters = [];
+  for (let i = 0; i < frames.length; i += EACH) {
+    const blocks = frames.slice(i, i + EACH).map((f, k) => el("a3", Buffer.from([129, k * step >> 8, k * step & 255, 128]), f));
+    clusters.push({ at: i * step, buf: el("1f43b675", el("e7", num(i * step)), ...blocks) });
+  }
+  const info = el("1549a966", el("2ad7b1", num(1e6)), el("4489", real2(long)), el("4d80", str("html-doc-kit")), el("5741", str("html-doc-kit")));
+  const tracks = el("1654ae6b", el("ae", el("d7", num(1)), el("73c5", num(1)), el("83", num(2)), el("9c", num(0)), el("86", str("A_OPUS")), el("63a2", head), el("56aa", num(skip)), el("56bb", num(8e7)), el("e1", el("b5", real2(48e3)), el("9f", num(1)))));
+  const cues = (first2) => {
+    let at3 = first2;
+    return el("1c53bb6b", ...clusters.map((c2) => {
+      const pos2 = Buffer.alloc(4);
+      pos2.writeUInt32BE(at3);
+      at3 += c2.buf.length;
+      const t = Buffer.alloc(4);
+      t.writeUInt32BE(c2.at);
+      return el("bb", el("b3", t), el("b7", el("f7", num(1)), el("f1", pos2)));
+    }));
+  };
+  const first = info.length + tracks.length + cues(0).length;
+  const top = el("1a45dfa3", el("4286", num(1)), el("42f7", num(1)), el("42f2", num(4)), el("42f3", num(8)), el("4282", str("webm")), el("4287", num(4)), el("4285", num(2)));
+  return Buffer.concat([top, el("18538067", info, tracks, cues(first), ...clusters.map((c2) => c2.buf))]);
 }
 
 // src/cli/browser.mjs
@@ -14168,54 +14163,40 @@ async function decodeRecordings(file, list2, name) {
     });
   }
 }
+var STEP = 60;
 var ENCODE = `async (b64, rate) => {
   const raw = new Int16Array(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)).buffer);
-  let pick = null;
-  for (const [sampleRate, bitrate] of [[rate, 48000], [48000, 48000], [48000, 64000], [48000, 96000], [48000, 128000]]) {
-    const c = {codec: 'mp4a.40.2', sampleRate, numberOfChannels: 1, bitrate};
-    if ((await AudioEncoder.isConfigSupported(c).catch(() => ({}))).supported) { pick = c; break; }
-  }
-  if (!pick) return null;
-  const src = new AudioBuffer({length: raw.length, sampleRate: rate, numberOfChannels: 1});
-  const plain = src.getChannelData(0);
-  for (let i = 0; i < raw.length; i++) plain[i] = raw[i] / 32768;
-  let pcm = plain;
-  if (pick.sampleRate !== rate) {
-    const oc = new OfflineAudioContext(1, Math.ceil(raw.length * pick.sampleRate / rate), pick.sampleRate);
-    const n = oc.createBufferSource();
-    n.buffer = src;
-    n.connect(oc.destination);
-    n.start();
-    pcm = (await oc.startRendering()).getChannelData(0);
-  }
+  const pick = {codec: 'opus', sampleRate: rate, numberOfChannels: 1, bitrate: 24000, bitrateMode: 'variable', opus: {frameDuration: ${STEP * 1e3}, application: 'audio', signal: 'voice', complexity: 10}};
+  if (!(await AudioEncoder.isConfigSupported(pick).catch(() => ({}))).supported) return null;
+  const pcm = Float32Array.from(raw, (v) => v / 32768);
   const frames = [];
-  let config = null;
+  let head = null;
   let wrong = null;
+  const b = (d) => btoa(String.fromCharCode(...d));
   const enc = new AudioEncoder({
     output: (c, m) => {
       const d = new Uint8Array(c.byteLength);
       c.copyTo(d);
-      frames.push(btoa(String.fromCharCode(...d)));
+      frames.push(b(d));
       const x = m?.decoderConfig?.description;
-      if (x && !config) config = [...new Uint8Array(x.buffer ? x.buffer.slice(x.byteOffset, x.byteOffset + x.byteLength) : x)];
+      if (x && !head) head = b(new Uint8Array(x.buffer ? x.buffer.slice(x.byteOffset, x.byteOffset + x.byteLength) : x));
     },
     error: (e) => (wrong = e),
   });
   enc.configure(pick);
   for (let at = 0; at < pcm.length; at += 4800) {
     const data = pcm.slice(at, at + 4800);
-    const a = new AudioData({format: 'f32-planar', sampleRate: pick.sampleRate, numberOfFrames: data.length, numberOfChannels: 1, timestamp: Math.round(at / pick.sampleRate * 1e6), data});
+    const a = new AudioData({format: 'f32-planar', sampleRate: rate, numberOfFrames: data.length, numberOfChannels: 1, timestamp: Math.round(at / rate * 1e6), data});
     enc.encode(a);
     a.close();
   }
   await enc.flush();
   enc.close();
-  if (wrong || !config || !frames.length) return null;
-  return {frames, config, rate: pick.sampleRate, bitrate: pick.bitrate};
+  return wrong || !head || !frames.length ? null : {frames, head};
 }`;
-var LATE = `async (m4a, b64, rate) => {
+var LATE = `async (small, b64, rate) => {
   const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-  const got = (await new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes(m4a).buffer)).getChannelData(0);
+  const got = (await new OfflineAudioContext(1, 1, rate).decodeAudioData(bytes(small).buffer)).getChannelData(0);
   const raw = new Int16Array(bytes(b64).buffer);
   const n = Math.min(raw.length, rate * 3);
   let best = -1, at = 0;
@@ -14245,7 +14226,7 @@ async function encodeSpeech(list2, rate) {
         out.push(null);
         continue;
       }
-      const small = m4aOf(r.frames.map((f) => Buffer.from(f, "base64")), r).toString("base64");
+      const small = webmOf(r.frames.map((f) => Buffer.from(f, "base64")), { step: STEP, head: Buffer.from(r.head, "base64"), long: pcm.length / rate * 1e3 }).toString("base64");
       const seen = await b.ev(`(${LATE})(${JSON.stringify(small)},${JSON.stringify(b64)},${rate})`).catch(() => null);
       out.push(seen && seen.best > 0 && Math.abs(seen.long - pcm.length / rate) < 0.4 ? { b64: small, late: Math.round(seen.late * 1e3) / 1e3 } : null);
     }
@@ -16064,10 +16045,10 @@ function joinHtml(lines2, fenced) {
   return lines2.flatMap((line, i) => {
     if (fenced[i]) return blank2 = false, [line];
     if (!line.trim()) return blank2 = true, svg2 ? [] : [line];
-    const tag3 = /^[ \t]*<[a-z/!]/i.test(line);
-    const out = depth && blank2 && /^(?: {4}|\t| +\t)/.test(line) && tag3 ? line.trimStart() : line;
+    const tag2 = /^[ \t]*<[a-z/!]/i.test(line);
+    const out = depth && blank2 && /^(?: {4}|\t| +\t)/.test(line) && tag2 ? line.trimStart() : line;
     blank2 = false;
-    if (svg2 || depth || tag3) {
+    if (svg2 || depth || tag2) {
       depth = Math.max(0, depth + countOf(line, HTML_OPEN) - countOf(line, HTML_CLOSE));
       svg2 = Math.max(0, svg2 + (i < lastSvg || svg2 ? countOf(line, /<svg\b(?![^>]*\/>)/gi) : 0) - countOf(line, /<\/svg\s*>/gi));
     }
@@ -16168,22 +16149,22 @@ function sanitize(root, baseDir, warn) {
       n.tagName = "pre";
       n.nodeName = "pre";
     }
-    const tag3 = n.tagName;
+    const tag2 = n.tagName;
     if (isScriptAnimation(n)) {
       remove(n);
       return false;
     }
-    if (DROP2.has(tag3)) {
-      if (tag3 === "script" && !(attr(n, "id") || "").startsWith("dk-")) scripts++;
-      if (tag3 !== "script") dropped.set(tag3, (dropped.get(tag3) || 0) + 1);
+    if (DROP2.has(tag2)) {
+      if (tag2 === "script" && !(attr(n, "id") || "").startsWith("dk-")) scripts++;
+      if (tag2 !== "script") dropped.set(tag2, (dropped.get(tag2) || 0) + 1);
       remove(n);
       return false;
     }
-    if (tag3 === "meta" && (attr(n, "http-equiv") || "").toLowerCase() === "refresh") {
+    if (tag2 === "meta" && (attr(n, "http-equiv") || "").toLowerCase() === "refresh") {
       remove(n);
       return false;
     }
-    if (tag3 === "style") {
+    if (tag2 === "style") {
       const text2 = inlineCssUrls(n.childNodes.map((c2) => c2.value || "").join(""), baseDir, warn);
       if (inSvg2(n)) {
         const scoped = scopeCss(text2).replace(/<\//g, "<\\/");
@@ -16194,7 +16175,7 @@ function sanitize(root, baseDir, warn) {
       remove(n);
       return false;
     }
-    if (tag3 === "link") {
+    if (tag2 === "link") {
       const href = attr(n, "href") || "";
       if ((attr(n, "rel") || "").toLowerCase().includes("stylesheet")) {
         const file = !/^\s*(https?:)?\/\//i.test(href) ? localFile(href, baseDir) : null;
@@ -16214,12 +16195,12 @@ function sanitize(root, baseDir, warn) {
       const k = a3.name.toLowerCase();
       if (k.startsWith("on")) return false;
       if (isScriptAttr(k, a3.value)) return false;
-      if (k === "name" && (tag3 === "img" || tag3 === "form")) return false;
+      if (k === "name" && (tag2 === "img" || tag2 === "form")) return false;
       return !["contenteditable", "data-dk-host", "data-dk-deco", "data-dk-img", "spellcheck"].includes(k);
     });
     const inlineStyle = attr(n, "style");
     if (inlineStyle) setAttr(n, "style", fixViewportUnits(inlineCssUrls(inlineStyle, baseDir, warn)));
-    if (tag3 === "image") {
+    if (tag2 === "image") {
       for (const a3 of n.attrs) if (a3.name === "href" || a3.name === "xlink:href") a3.value = inlineRef(a3.value, baseDir, warn);
     }
     const id = attr(n, "id");
@@ -16229,16 +16210,16 @@ function sanitize(root, baseDir, warn) {
       if (cs.length) setAttr(n, "class", cs.join(" "));
       else delAttr(n, "class");
     }
-    if (tag3 === "img") {
+    if (tag2 === "img") {
       const src = attr(n, "src") || "";
       delAttr(n, "srcset");
       if (src) setAttr(n, "src", inlineRef(src, baseDir, warn));
       else warn("src\uAC00 \uC5C6\uB294 \uADF8\uB9BC\uC774 \uC788\uC2B5\uB2C8\uB2E4");
     }
-    if (MEDIA[tag3]) {
-      const up = n.parentNode?.tagName, kind = tag3 === "source" ? MEDIA[up] : MEDIA[tag3];
+    if (MEDIA[tag2]) {
+      const up = n.parentNode?.tagName, kind = tag2 === "source" ? MEDIA[up] : MEDIA[tag2];
       if (kind && hasAttr(n, "src")) setAttr(n, "src", inlineRef(attr(n, "src"), baseDir, warn, kind));
-      if (tag3 === "video" && hasAttr(n, "poster")) setAttr(n, "poster", inlineRef(attr(n, "poster"), baseDir, warn));
+      if (tag2 === "video" && hasAttr(n, "poster")) setAttr(n, "poster", inlineRef(attr(n, "poster"), baseDir, warn));
     }
     return true;
   });
@@ -16337,9 +16318,9 @@ function boxOf(decl, vars = {}) {
 }
 var classRule = (name) => new RegExp(`(?:^|[\\s>+~])[a-z]*\\.${name}$`, "i");
 function pageRule(nodes) {
-  const tag3 = nodes.every((n) => n.tagName === nodes[0].tagName) && ["section", "article"].includes(nodes[0].tagName) ? `${nodes[0].tagName}|` : "";
+  const tag2 = nodes.every((n) => n.tagName === nodes[0].tagName) && ["section", "article"].includes(nodes[0].tagName) ? `${nodes[0].tagName}|` : "";
   const shared = classes(nodes[0]).filter((c2) => /^[\w-]+$/.test(c2) && nodes.every((n) => classes(n).includes(c2)));
-  return new RegExp(`(?:^|[\\s>+~])(?:${tag3}[a-z]*\\[data-page\\]${shared.length ? `|[a-z]*\\.(?:${shared.join("|")})` : ""})$`, "i");
+  return new RegExp(`(?:^|[\\s>+~])(?:${tag2}[a-z]*\\[data-page\\]${shared.length ? `|[a-z]*\\.(?:${shared.join("|")})` : ""})$`, "i");
 }
 function topRules(css, each) {
   const s = css.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -16358,9 +16339,9 @@ function rootVars(css) {
   return vars;
 }
 function boxInCss(css, own, vars) {
-  let box3 = null;
-  topRules(css, (sels, decl) => sels.some((x3) => own.test(x3)) && (box3 = boxOf(decl, vars) || box3));
-  return box3;
+  let box2 = null;
+  topRules(css, (sels, decl) => sels.some((x3) => own.test(x3)) && (box2 = boxOf(decl, vars) || box2));
+  return box2;
 }
 function laysOut(css, nodes, own) {
   const set = /(?:^|[;\s])display\s*:\s*(?:inline-)?(?:flex|grid|table|flow-root)/i;
@@ -16400,13 +16381,13 @@ function pagesFromHtml(source2, baseDir, opts, warn) {
       const h = Number(attr(n, "data-h")) || void 0;
       const own = attr(n, "data-type");
       const name = ["slide", "page"].find((x3) => classes(n).includes(x3));
-      const box3 = !w2 && name && (own || kind) === (name === "slide" ? "slide" : "auto") ? boxOf(attr(n, "style") || "", vars) || (drawn[name] ??= boxInCss(css, classRule(name), vars) || 0) : 0;
+      const box2 = !w2 && name && (own || kind) === (name === "slide" ? "slide" : "auto") ? boxOf(attr(n, "style") || "", vars) || (drawn[name] ??= boxInCss(css, classRule(name), vars) || 0) : 0;
       const std = SIZES[name === "slide" ? "slide" : "auto"];
-      const size = box3 && !(box3.w === std.w && (!std.h || box3.h === std.h)) ? sheet2(box3) : { w: w2, h };
+      const size = box2 && !(box2.w === std.w && (!std.h || box2.h === std.h)) ? sheet2(box2) : { w: w2, h };
       const wrapper = hasAttr(n, "data-dk-src");
       const seen = !type && !own && !w2 && !name && !wrapper ? boxOf(attr(n, "style") || "", vars) || plainBox : null;
       const wide2 = !!seen && seen.w / seen.h >= 1.2;
-      if (seen || box3) boxed++;
+      if (seen || box2) boxed++;
       if (!wrapper) addClass(n, "dk-source-page", "active");
       remove(n);
       out.push({ html: wrapper ? inner(n) : framed(serialize({ nodeName: "#document-fragment", childNodes: [n] })), kind: own || (wide2 ? "slide" : kind), notes, key: key2, seconds, title, ...seen ? (wide2 ? seen.w === SIZES.slide.w && seen.h === SIZES.slide.h : seen.grows && seen.w === SIZES.auto.w) ? {} : sheet2(seen, wide2) : size, fromSource: !wrapper });
@@ -16630,19 +16611,19 @@ function readKit(source2, baseDir, opts, warn) {
   const pageEls = findOuter(docEl, (c2) => classes(c2).includes("dk-page"));
   const pages = [];
   const bookPages = book.pages || [];
-  const sizeOf = (el) => {
-    const style = attr(el, "style") || "";
+  const sizeOf = (el2) => {
+    const style = attr(el2, "style") || "";
     const w2 = /--dk-w:\s*([\d.]+)px/.exec(style);
     const h = /--dk-h:\s*([\d.]+)px/.exec(style);
-    const named = attr(el, "data-dk-size");
+    const named = attr(el2, "data-dk-size");
     return SIZES[named] ? { kind: named } : { kind: "custom", w: w2 ? Number(w2[1]) : void 0, h: h ? Number(h[1]) : void 0 };
   };
   css += "\n" + sanitize(docEl, baseDir, warn);
-  pageEls.forEach((el, i) => {
-    const innerEl = find(el, (c2) => classes(c2).includes("dk-page-inner")) || el;
+  pageEls.forEach((el2, i) => {
+    const innerEl = find(el2, (c2) => classes(c2).includes("dk-page-inner")) || el2;
     const b = bookPages[i] || {};
-    pages.push({ html: inner(innerEl), ...sizeOf(el), notes: b.notes || "", key: b.key || "", seconds: b.seconds, id: b.id, title: b.title, fromSource: false });
-    remove(el);
+    pages.push({ html: inner(innerEl), ...sizeOf(el2), notes: b.notes || "", key: b.key || "", seconds: b.seconds, id: b.id, title: b.title, fromSource: false });
+    remove(el2);
   });
   const rest2 = parse("<body></body>");
   const leftover2 = bodyOf(rest2);
@@ -16853,7 +16834,7 @@ function wavOf(pcm, rate = RATE2) {
   return b;
 }
 function shrink(wav) {
-  if (process.platform !== "darwin" || process.env.DOC_KIT_SHRINK === "browser") return null;
+  if (process.platform !== "darwin") return null;
   const dir = fs4.mkdtempSync(path3.join(os2.tmpdir(), "doc-kit-voice-"));
   const drop = guardTemp(dir);
   try {
@@ -16867,14 +16848,12 @@ function shrink(wav) {
   }
 }
 async function packAll(list2) {
-  const small = list2.map((pcm) => shrink(wavOf(pcm)));
-  const rest2 = list2.filter((_2, i) => !small[i]);
-  const got = rest2.length ? await encodeSpeech(rest2, RATE2).catch(() => null) : [];
-  let k = 0;
+  const got = process.env.DOC_KIT_SHRINK === "mac" ? null : await encodeSpeech(list2, RATE2).catch(() => null);
   return list2.map((pcm, i) => {
-    if (small[i]) return { b64: small[i].toString("base64"), mime: "audio/mp4", late: 0 };
-    const g = got?.[k++];
-    return g?.b64 ? { b64: g.b64, mime: "audio/mp4", late: g.late } : { b64: wavOf(pcm).toString("base64"), mime: "audio/wav", late: 0 };
+    if (got?.[i]) return { b64: got[i].b64, mime: "audio/webm", late: got[i].late };
+    const wav = wavOf(pcm);
+    const small = shrink(wav);
+    return small ? { b64: small.toString("base64"), mime: "audio/mp4", late: 0 } : { b64: wav.toString("base64"), mime: "audio/wav", late: 0 };
   });
 }
 async function houseSynth(cues, name) {
@@ -17086,14 +17065,14 @@ var voiceList = (report2) => report2.doc.cues.map((c2) => ({ id: c2.id, name: c2
 var MD = /\.(md|markdown)$/i;
 var dirOf = (file) => path5.dirname(path5.resolve(file));
 var samePath = (a3, b) => {
-  const real3 = (f) => {
+  const real4 = (f) => {
     try {
       return fs6.realpathSync(f);
     } catch {
       return path5.resolve(f);
     }
   };
-  return real3(a3) === real3(b);
+  return real4(a3) === real4(b);
 };
 var readJson = (f) => {
   try {
@@ -17480,14 +17459,14 @@ function putOurs(list2, entry) {
 }
 var hasOurs = (list2) => Array.isArray(list2) && list2.some((h) => isOurCommand(h?.command) || Array.isArray(h?.hooks) && h.hooks.some((x3) => isOurCommand(x3?.command)));
 var samePath2 = (a3, b) => {
-  const real3 = (f) => {
+  const real4 = (f) => {
     try {
       return fs7.realpathSync(f);
     } catch {
       return path6.resolve(f);
     }
   };
-  return real3(a3) === real3(b);
+  return real4(a3) === real4(b);
 };
 var envGet = (env, k) => env[Object.keys(env).find((x3) => x3.toUpperCase() === k)];
 function probeNode(file) {
@@ -18017,7 +17996,7 @@ var api = () => (process.env.DOC_KIT_UPDATE_API || "https://api.github.com").rep
 var home = () => process.env.DOC_KIT_HOME || os5.homedir();
 var stateFile = (h) => path7.join(h, ".doc-kit", "state", "update.json");
 var HEADERS = { "User-Agent": "html-doc-kit-updater" };
-var real2 = (f) => {
+var real3 = (f) => {
   try {
     return fs8.realpathSync(f);
   } catch {
@@ -18040,8 +18019,8 @@ var writeState = (h, s) => {
 };
 function isInstalledCopy(file = process.argv[1], h = home()) {
   if (!file) return false;
-  const me = real2(file);
-  return [binPath(h), ...skillDirs(h).map((d2) => path7.join(d2, "scripts", "doc-kit.mjs"))].some((f) => fs8.existsSync(f) && real2(f) === me);
+  const me = real3(file);
+  return [binPath(h), ...skillDirs(h).map((d2) => path7.join(d2, "scripts", "doc-kit.mjs"))].some((f) => fs8.existsSync(f) && real3(f) === me);
 }
 async function get(url, ms, accept) {
   const r = await fetch(url, { headers: { ...HEADERS, Accept: accept }, signal: AbortSignal.timeout(ms), redirect: "follow" });
@@ -18075,8 +18054,8 @@ async function selfUpdate({ force = false, home: h = home() } = {}) {
   } catch (e) {
     return { status: "offline", reason: e.name === "TimeoutError" ? "\uC2DC\uAC04 \uCD08\uACFC" : e.message };
   }
-  const tag3 = String(rel?.tag_name || "");
-  const latest = tag3.replace(/^v/, "");
+  const tag2 = String(rel?.tag_name || "");
+  const latest = tag2.replace(/^v/, "");
   if (!/^\d+\.\d+\.\d+$/.test(latest) || !newerThan(latest, VERSION)) return { status: "latest", latest: latest || VERSION };
   const agents = installedAgents(h);
   if (!agents.length) return { status: "failed", latest, reason: "\uD6C5\uC774 \uC124\uCE58\uB41C \uC5D0\uC774\uC804\uD2B8\uAC00 \uC5C6\uC5B4 install\uC744 \uB2E4\uC2DC \uC2E4\uD589\uD574\uC57C \uD569\uB2C8\uB2E4" };
@@ -18084,7 +18063,7 @@ async function selfUpdate({ force = false, home: h = home() } = {}) {
   const drop = guardTemp(tmp);
   try {
     const asset = (rel.assets || []).find((a3) => a3?.name === ASSET && a3.browser_download_url);
-    const url = asset ? asset.browser_download_url : `${api()}/repos/${REPO}/tarball/${encodeURIComponent(tag3)}`;
+    const url = asset ? asset.browser_download_url : `${api()}/repos/${REPO}/tarball/${encodeURIComponent(tag2)}`;
     const res = await get(url, 12e4, "application/octet-stream");
     if (Number(res.headers.get("content-length")) > MAX_BYTES) throw new Error("\uBC1B\uC744 \uD30C\uC77C\uC774 \uB108\uBB34 \uD07D\uB2C8\uB2E4");
     const buf = Buffer.from(await res.arrayBuffer());
@@ -18370,12 +18349,12 @@ function shellCommands(src) {
       if (src[i] !== "\n") word = (word ?? "") + (src[i] === "$" ? LITERAL_DOLLAR : src[i] ?? "");
     } else if (c2 === "\n") {
       end();
-      for (const { tag: tag3, dash } of heredocs.splice(0)) {
+      for (const { tag: tag2, dash } of heredocs.splice(0)) {
         for (; ; ) {
           const nl = src.indexOf("\n", i + 1);
           const line = src.slice(i + 1, nl < 0 ? src.length : nl);
           i = nl < 0 ? src.length : nl;
-          if (nl < 0 || (dash ? line.trim() : line) === tag3) break;
+          if (nl < 0 || (dash ? line.trim() : line) === tag2) break;
         }
       }
     } else if (c2 === " " || c2 === "	") flush();

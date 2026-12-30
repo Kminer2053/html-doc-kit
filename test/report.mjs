@@ -322,7 +322,11 @@ for (const [a, b] of [['378억 7천만 원', '삼백칠십팔억 칠천만 원']
   check('보고서를 만들면 설명마다 태강 목소리가 저절로 담긴다', r.code === 0 && one.doc.cues.length === 7 && one.doc.cues.every((c) => c.voice?.name === '태강' && c.voice.made === 'kit' && one.audio[c.id]?.length > 5000), r.text);
   check('AI 목소리이고 글이 밖으로 나가지 않았다고 알린다', r.text.includes('AI로 만든 가상 목소리') && r.text.includes('PC 밖으로 나가지 않았습니다'), r.text);
   check('글자마다 시작 시각이 있고 뒤로 가지 않는다', one.doc.cues.every((c) => c.voice.at.length === c.say.length + 1 && c.voice.at.every((t, i, a) => Number.isFinite(t) && t <= c.voice.dur && (!i || t >= a[i - 1])) && c.voice.at.at(-1) > c.voice.dur * 0.7), one.doc.cues.map((c) => [c.voice.at.length, c.say.length, c.voice.dur, c.voice.at.at(-1)]));
-  check('목소리를 담은 1쪽 보고서는 3MB보다 작다', process.platform !== 'darwin' || fs.statSync(at('kit.html')).size < 3e6, fs.statSync(at('kit.html')).size);
+  check('목소리를 담은 1쪽 보고서는 1.2MB보다 작다', fs.statSync(at('kit.html')).size < 1.2e6, fs.statSync(at('kit.html')).size);
+  const heads = one.doc.cues.map((c) => Buffer.from(one.audio[c.id], 'base64').subarray(0, 38).toString('latin1'));
+  check('첫 38바이트 안에 형식 이름이 있어 사파리도 알아본다', heads.every((h) => h.startsWith('\x1aE\xdf\xa3') && h.includes('webm')), heads[0]);
+  const each = one.doc.cues.reduce((a, c) => a + one.audio[c.id].length * 0.75, 0) / one.doc.cues.reduce((a, c) => a + c.voice.dur, 0);
+  check('목소리는 어느 PC에서나 1초에 3.3KB 안으로 줄여 담는다', one.doc.cues.every((c) => c.voice.mime === 'audio/webm') && each < 3300, each);
   check('목소리를 담은 보고서도 완성으로 본다', cli(['check', at('kit.html')]).code === 0);
   cli(['extract', at('kit.html'), '-o', at('kit.body.md')]);
   fs.writeFileSync(at('kit.body.md'), swap(fs.readFileSync(at('kit.body.md'), 'utf-8'), '월급도 연금도 없습니다', '월급과 연금이 모두 없습니다'));
@@ -354,11 +358,10 @@ for (const [a, b] of [['378억 7천만 원', '삼백칠십팔억 칠천만 원']
   const mix = cli(['apply', at('mix.body.md'), at('mix.html'), '--no-browser'], on);
   const named = read('mix.html').doc.cues.map((c) => c.voice.name);
   check('다른 목소리와 섞이면 어느 설명인지 알린다', mix.code === 0 && named.filter((n) => n === '태강').length === 1 && named.includes('시험 목소리') && /설명 1개\(인원\).*나머지는/.test(mix.text), mix.text + named);
-  // 맥이 아닌 PC에서는 브라우저가 소리를 줄인다
-  const web = make('web', ONE, {DOC_KIT_SHRINK: 'browser'});
-  const w = read('web.html');
-  const size = w.doc.cues.reduce((a, c) => a + w.audio[c.id].length * 0.75, 0) / w.doc.cues.reduce((a, c) => a + c.voice.dur, 0);
-  check('맥의 도구 없이도 브라우저로 소리를 줄인다', web.code === 0 && w.doc.cues.every((c) => c.voice.mime === 'audio/mp4') && size < 20000, [web.text, size]);
+  // 브라우저로 줄이지 못하면 맥은 맥의 도구로, 다른 PC는 줄이지 않은 채로 담는다
+  const alone = make('alone', ONE, {DOC_KIT_SHRINK: 'mac'});
+  const w = read('alone.html');
+  check('브라우저로 소리를 줄이지 못해도 담긴다', alone.code === 0 && w.doc.cues.every((c) => c.voice.mime === (process.platform === 'darwin' ? 'audio/mp4' : 'audio/wav') && w.audio[c.id]?.length > 5000), alone.text);
   const t = timesFrom('안은 3.5% 늘어', [{i: 0, n: 2, start: 0.1, end: 0.4}, {i: 3, n: 4, start: 0.5, end: 1.5}, {i: 8, n: 2, start: 1.6, end: 2}], '안은 삼 점 오 퍼센트 늘어', 2.2);
   check('숫자를 말로 푼 글에도 어절의 시각을 맞춘다', t.length === 16 && t[0] === 0.1 && t[3] === 0.5 && t[13] === 1.6 && t[15] === 2, t);
   // 설치: 목소리는 한곳에만 두고, 설치한 키트로 만들어도 담긴다. 지우면 함께 없어진다
