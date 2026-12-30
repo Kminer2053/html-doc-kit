@@ -1038,7 +1038,9 @@ import {mdOf, modelOf, overlay, recap, refresh} from './sync.mjs';
     const v = voices();
     const n = recorded().length;
     const row = (m, t, d, x = '') => `<label><input type="radio" name="r-vo" value="${m}"${sound.mode === m ? ' checked' : ''}${x}><span>${t}<small>${d}</small></span></label>`;
-    return (n ? row('rec', esc(recName()), n < model.cues.length ? `설명 ${model.cues.length}개 가운데 ${n}개가 담겨 있습니다. 나머지는 ${HERE} 목소리로 읽습니다` : '이 파일에 담겨 있어 인터넷 없이 나옵니다') : '')
+    // 키트 목소리는 사람이 녹음한 것이 아님을 밝힌다
+    const ai = recorded().some((c) => c.voice.made === 'kit') ? 'AI로 만든 가상 목소리입니다. ' : '';
+    return (n ? row('rec', esc(recName()), ai + (n < model.cues.length ? `설명 ${model.cues.length}개 가운데 ${n}개가 담겨 있습니다. 나머지는 ${HERE} 목소리로 읽습니다` : '이 파일에 담겨 있어 인터넷 없이 나옵니다')) : '')
       + row('pc', `${HERE} 목소리`, v.length ? `이 ${HERE}의 목소리로 읽습니다. 기기마다 다릅니다` : `이 ${HERE}에 한국어 목소리가 없습니다. 인터넷으로 읽는 목소리는 내용이 밖으로 나가서 쓰지 않습니다`, v.length ? '' : ' disabled')
       + (v.length > 1 ? `<select aria-label="${HERE} 목소리 고르기">${v.map((x) => `<option value="${esc(x.voiceURI)}"${x.voiceURI === sound.pc ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : '')
       + row('none', '소리 없이', '자막과 움직임만 봅니다')

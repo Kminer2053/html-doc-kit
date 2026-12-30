@@ -101,6 +101,8 @@ export function cueText(cue) {
   cue.say = text.replace(/\s+$/, '');
   cue.marks.forEach((m) => (m.at = Math.min(m.at, cue.say.length)));
 }
+// 키트 목소리에 줄 글. 직접 적은 읽는 글이 있으면 그대로, 없으면 자막에서 숫자를 남긴 채로
+export const speechOf = (cue) => (cue.sayRaw ? cue.say : takeMarks(cue.capRaw || '').map((p) => (p.k ? '' : `${/^\s/.test(p.text) ? ' ' : ''}${sayOf(p.text, {digits: true})}${/\s$/.test(p.text) ? ' ' : ''}`)).join('').replace(/\s+/g, ' ').trim());
 const bareLen = (s) => s.replace(/[\s,]/g, '').length;
 // 음성이 없을 때: 글자 수로 조각 길이와 표시의 시각을 어림한다
 export const timeAt = (cue, at) => Math.round(bareLen(cue.say.slice(0, at)) * RATE * 100) / 100;

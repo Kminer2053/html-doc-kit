@@ -65,7 +65,7 @@ https://github.com/user-attachments/assets/c75586f1-448d-4bce-80f1-1b8fe056b04f
 
 듣고 싶은 곳을 누르면 거기부터 들려줍니다. 질문이 나와 멈췄다면 `이어 듣기`로 듣던 데부터 잇습니다.
 
-지금은 문서를 여는 PC나 휴대폰의 한국어 목소리로 읽습니다. 직접 녹음한 파일이나 타입캐스트 음성을 문서에 담을 수도 있습니다. 어느 기기에서나 같은 목소리로 들리는 내장 목소리는 준비하고 있습니다.
+설명은 키트에 든 목소리 **태강**(남)이 읽습니다. **단아**(여)로 바꿀 수도 있습니다. 보고서를 만들 때 PC 안에서 녹음해 문서에 담으므로 글이 인터넷으로 나가지 않고, PC와 휴대폰 어디서 열어도 같은 목소리로 들립니다. 둘 다 AI로 만든 가상 목소리입니다. 직접 녹음한 파일이나 타입캐스트 음성을 담을 수도 있습니다.
 
 ### 3. 발표 장표: 움직이는 화면으로 발표합니다
 
@@ -88,7 +88,7 @@ https://github.com/user-attachments/assets/99cb5c4e-034e-4626-84c2-9de0546f1d5b
 - **글꼴을 문서에 담습니다**: 보고서와 장표는 쓴 글자만 골라 글꼴을 싣습니다. 받는 PC에 그 글꼴이 없어도 줄이 밀리지 않습니다. 마크다운으로 만든 가벼운 글은 PC의 한글 글꼴로 보입니다.
 - **휴대폰에서도 A4 그대로**: 쪽을 통째로 줄여 보여 주고, 조절바를 밀면 커집니다.
 - **에이전트를 가리지 않습니다**: 뷰어와 편집기는 모델이 쓰지 않고 키트가 넣습니다. 모델이 빠뜨리면 끝날 때 훅이 채우고, 쪽을 넘친 글은 모델에게 돌려보냅니다. [어느 모델부터 되는지](#어느-모델부터-되나요)도 재 두었습니다.
-- **가볍습니다**: 내려받기 2.7MB, 설치하면 14MB쯤입니다(에이전트 하나 기준).
+- **가볍습니다**: 내려받기 8MB, 설치하면 20MB쯤입니다(에이전트 하나 기준). 이 가운데 6MB가 목소리입니다.
 - **문서는 이 컴퓨터에 있습니다**: 만들고 고치고 확인하는 일은 인터넷 없이 됩니다. 인터넷을 쓰는 경우는 [따로 적어 두었습니다](docs/FAQ.md#내-파일은-어떻게-되나요).
 
 https://github.com/user-attachments/assets/daa1e380-f43c-4410-af81-ac4e30acafdf
@@ -166,7 +166,7 @@ node html-doc-kit/scripts/doc-kit.mjs install
 | Claude Code | Sonnet 5.6 |
 | Codex | GPT-6.1 Terra |
 | Antigravity | Gemini Helium. 직접 그린 그림은 글자가 겹치지 않는지 한 번 보세요 |
-| Cursor | Sonnet 5.6. Cursor의 Grok을 쓰면 4.7부터, 키트 1.9.1에서는 4.5부터 |
+| Cursor | Sonnet 5.6. Cursor의 Grok을 쓰면 4.5부터 |
 
 더 낮은 모델(Haiku 5.5, GPT-6 Luna, Composer 2.5)도 문서는 대개 만들어 냅니다. 다만 고친 글을 지우거나 숫자를 틀리게 쓴 적이 있으니 결과를 꼭 확인하세요. Windows에서 조합마다 한두 번씩 돌린 작은 시험입니다. 자세한 횟수와 안 된 까닭은 [시험 기록](test/probe/RESULTS.md#2026-12-29-결과에이전트별-최소-모델-windows-10)에 있습니다.
 
@@ -212,4 +212,4 @@ node html-doc-kit/scripts/doc-kit.mjs install
 
 버전마다 바뀐 것은 [릴리스 노트](https://github.com/Kminer2053/html-doc-kit/releases)에 있습니다. 써 보고 느낀 점은 [이슈](https://github.com/Kminer2053/html-doc-kit/issues)로 남겨 주세요.
 
-[MIT License](LICENSE)로 배포합니다. 내장 글꼴은 [SIL Open Font License 1.1](skill/html-doc-kit/assets/OFL.txt)을 따르고, 글자 자르기와 한글 파일 저장에 든 코드의 고지는 [HARFBUZZ-LICENSE.txt](skill/html-doc-kit/assets/HARFBUZZ-LICENSE.txt)와 [HWPX-LICENSE.txt](skill/html-doc-kit/assets/HWPX-LICENSE.txt)에 있습니다.
+[MIT License](LICENSE)로 배포합니다. 내장 글꼴은 [SIL Open Font License 1.1](skill/html-doc-kit/assets/OFL.txt)을 따르고, 글자 자르기와 한글 파일 저장에 든 코드의 고지는 [HARFBUZZ-LICENSE.txt](skill/html-doc-kit/assets/HARFBUZZ-LICENSE.txt)와 [HWPX-LICENSE.txt](skill/html-doc-kit/assets/HWPX-LICENSE.txt)에 있습니다. 보고서를 읽는 목소리 엔진은 [Apache License 2.0](skill/html-doc-kit/assets/voice/LICENSE)을 따릅니다. [tiny-voca](https://github.com/n4ze3m/tiny-voca)와 [풀잎TTS](https://github.com/heavyrain39/PulipTTS)를 바탕으로 했고, 고지는 [NOTICE](skill/html-doc-kit/assets/voice/NOTICE)에 있습니다.

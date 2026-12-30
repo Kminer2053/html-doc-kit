@@ -17,8 +17,8 @@ const USAGE = `html-doc-kit ${VERSION}: HTML 문서에 뷰어와 편집기를 �
   extract <파일.html> [-o 본문.html]   완성 파일에서 본문만 꺼냅니다(기본 위치 .doc-kit/)
   apply <본문.html> <파일.html> [--shrink]  고친 본문을 완성 파일로 되돌립니다. 쪽을 일부러 줄였으면 --shrink
   upgrade <파일.html>                  키트를 최신으로 바꿉니다
-  voice <보고서.html> [--voice 이름 --agree | --from 폴더 [--name 이름] | --script 폴더] [--only 설명,설명] [--all]
-                                       의사결정 보고서의 설명에 목소리를 담습니다. --voice는 대본을 타입캐스트로 보냅니다
+  voice <보고서.html> [--voice 태강|단아 | --voice 이름 --agree | --from 폴더 [--name 이름] | --script 폴더] [--only 설명,설명] [--all]
+                                       의사결정 보고서의 목소리를 바꿉니다(만들 때 태강이 저절로 담깁니다). 태강·단아는 이 PC 안에서 녹음하고, 그 밖의 이름은 대본을 타입캐스트로 보냅니다
   install | uninstall | doctor         에이전트 설치·제거·점검(--home 경로, --agents claude,codex,cursor,antigravity)
   update                               새 버전이 있으면 받아 다시 설치합니다
 공통: --no-browser 브라우저 시험 생략
@@ -35,7 +35,7 @@ const TAKES = {
   '--minutes': ['minutes', null, '--minutes 15'],
   '--home': ['home', null, '--home 폴더'],
   '--agents': ['agents', null, '--agents claude,codex'],
-  '--voice': ['voice', null, '--voice 준성'],
+  '--voice': ['voice', null, '--voice 단아'],
   '--from': ['from', null, '--from 녹음폴더'],
   '--name': ['name', null, '--name "김주임 녹음"'],
   '--script': ['script', null, '--script 대본폴더'],
@@ -126,7 +126,7 @@ const DOC_COMMANDS = new Set(['build', 'ensure', 'check', 'extract', 'apply', 'u
 if (DOC_COMMANDS.has(cmd)) {
   const u = await selfUpdate();
   if (u.status === 'updated') {
-    console.error(`알림: html-doc-kit을 ${u.from}에서 ${u.to}로 업데이트했습니다. 새 버전으로 이어서 실행합니다`);
+    console.error(`알림: html-doc-kit을 ${u.from}에서 ${u.to}${/[036]$/.test(u.to) ? '으로' : '로'} 업데이트했습니다. 새 버전으로 이어서 실행합니다`);
     const r = spawnSync(process.execPath, [u.bin, ...process.argv.slice(2)], {stdio: 'inherit', env: {...process.env, DOC_KIT_NO_UPDATE: '1'}});
     process.exit(r.status ?? 1);
   }
@@ -172,9 +172,9 @@ try {
     const r = await voice(pos[0], o, (m) => console.log(m));
     if (r.scripts) console.log(`읽을 글 ${r.scripts}개를 ${o.script}에 냈습니다. 같은 이름으로 녹음해 --from ${o.script} 로 넣으세요`);
     else {
-      for (const c of r.list) console.log(`- ${c.id}: ${c.name ? `${c.name}${c.fresh ? '' : ' (글이 바뀌어 다시 합성 필요)'}` : 'PC 목소리'} ${c.dur}초`);
+      for (const c of r.list) console.log(`- ${c.id}: ${c.name ? `${c.name}${c.fresh ? '' : ' (글이 바뀌어 다시 합성 필요)'}` : '여는 기기의 목소리'} ${c.dur}초`);
       report(r);
-      if (r.changed) console.log(`음성 ${r.put.length}개를 담았습니다. 파일 크기 ${(r.size / 1048576).toFixed(1)}MB`);
+      if (r.changed) console.log(`${[r.put.length && `음성 ${r.put.length}개를 담았습니다`, r.small && `담긴 녹음 ${r.small}개를 줄였습니다`].filter(Boolean).join('. ')}. 파일 크기 ${(r.size / 1048576).toFixed(1)}MB`);
     }
   } else if (cmd === 'install') {
     console.log(`설치: ${install(o).join(', ')}`);

@@ -1,13 +1,13 @@
 // voice: 의사결정 보고서의 설명 대본에 목소리를 담는다(1.9.0)
-//   --voice 이름   타입캐스트로 합성한다. 대본이 인터넷으로 나가므로 --agree 없이는 보내지 않는다
+//   --voice 태강   키트에 든 목소리(태강, 단아)로 이 PC 안에서 녹음한다. 인터넷을 쓰지 않는다(1.10.0)
+//   --voice 이름   그 밖의 이름은 타입캐스트로 합성한다. 대본이 인터넷으로 나가므로 --agree 없이는 보내지 않는다
 //   --from 폴더    이미 만든 음성(직접 녹음, PC에서 만든 음성)을 넣는다. 인터넷을 쓰지 않는다
 //   --script 폴더  읽을 글을 조각마다 .txt로 낸다. 녹음하거나 다른 목소리 프로그램에 넣을 때 쓴다
-import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import {decodeRecordings} from './browser.mjs';
-import {estimate, fresh} from '../report/parse.mjs';
+import {HOUSE, houseSynth, putVoices, shrink, tighten} from './speak.mjs';
+import {fresh} from '../report/parse.mjs';
 
 const API = () => process.env.TYPECAST_API_URL || 'https://api.typecast.ai';
 const MODEL = 'ssfm-v31';
@@ -16,21 +16,6 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // 설명 이름을 파일 이름으로 쓸 때: 폴더를 벗어나거나 파일 이름에 못 쓰는 글자를 바꾼다
 const fileOf = (id) => String(id).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+/, '_');
 const squash = (s) => String(s).normalize('NFC').replace(/\s/g, '');
-
-// 맥에 든 도구로 wav를 m4a로 줄인다. 다른 PC에서는 받은 그대로 둔다
-function shrink(wav) {
-  if (process.platform !== 'darwin') return null;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-kit-voice-'));
-  try {
-    fs.writeFileSync(path.join(dir, 'a.wav'), wav);
-    const r = spawnSync('/usr/bin/afconvert', ['-f', 'm4af', '-d', 'aac', '-b', '48000', path.join(dir, 'a.wav'), path.join(dir, 'a.m4a')], {stdio: 'ignore'});
-    return r.status === 0 ? fs.readFileSync(path.join(dir, 'a.m4a')) : null;
-  } catch {
-    return null;
-  } finally {
-    fs.rmSync(dir, {recursive: true, force: true});
-  }
-}
 
 async function ask(url, key, body) {
   for (let i = 0; ; i++) {
@@ -165,17 +150,18 @@ export async function giveVoice(report, file, opts, log = () => {}) {
   }
   let out = [];
   let lost = [];
+  let small = 0;
   if (opts.from) ({out, lost} = await recordings(picked, opts.from, opts.name || '직접 녹음', file));
   else if (opts.voice) {
     // 글이 그대로이고 같은 목소리인 조각은 다시 합성하지 않는다
-    const todo = picked.filter((c) => opts.all || !(fresh(c) && c.voice.name === opts.voice && audio[c.id]));
-    out = todo.length ? await synth(todo, doc.cues, opts.voice, {...opts, file}, log) : [];
+    const kit = HOUSE.find((n) => n === squash(opts.voice));
+    const todo = picked.filter((c) => opts.all || !(fresh(c) && c.voice.name === (kit || opts.voice) && audio[c.id]));
+    small = await tighten(report, todo);
+    if (todo.length) out = kit ? await houseSynth(todo, kit) : await synth(todo, doc.cues, opts.voice, {...opts, file}, log);
+    // 다음에 원고를 고쳐 만들 때도 같은 목소리를 쓴다
+    if (kit && !only) doc.meta['목소리'] = kit;
   }
-  for (const {c, b64, voice} of out) {
-    c.voice = voice;
-    audio[c.id] = b64;
-    estimate(c);
-  }
-  return {put: out.map((x) => x.c.id), lost};
+  putVoices(report, out);
+  return {put: out.map((x) => x.c.id), lost, small};
 }
 export const voiceList = (report) => report.doc.cues.map((c) => ({id: c.id, name: c.voice && report.audio[c.id] ? c.voice.name : '', fresh: fresh(c), dur: Math.round(c.dur * 10) / 10, bytes: Math.round((report.audio[c.id]?.length || 0) * 0.75)}));

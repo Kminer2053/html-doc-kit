@@ -6,7 +6,7 @@
 
 Node 22 이상. 보안 수정이 들어간 버전(22.24.0, 24.24.0, 26.15.0 이상)을 권합니다. 그보다 낮아도 동작하고, `install`과 `doctor`가 알려 줍니다.
 
-배포 묶음(2.7MB)을 받아 풉니다. Windows에서는 `curl` 대신 `curl.exe`를 씁니다.
+배포 묶음(8MB)을 받아 풉니다. Windows에서는 `curl` 대신 `curl.exe`를 씁니다.
 
 ```bash
 curl -L -o html-doc-kit.tar.gz https://github.com/Kminer2053/html-doc-kit/releases/latest/download/html-doc-kit-skill.tar.gz
@@ -74,8 +74,9 @@ check <파일.html>                    완성 여부 판정. 0 완성, 1 미완�
 extract <파일.html> [-o 본문.html]   완성 파일에서 본문만 꺼냅니다(기본 위치 .doc-kit/)
 apply <본문.html> <파일.html> [--shrink]  고친 본문을 완성 파일로 되돌립니다. 쪽을 일부러 줄였으면 --shrink
 upgrade <파일.html>                  키트를 최신으로 바꿉니다
-voice <보고서.html>                  의사결정 보고서에 담긴 목소리를 보여 줍니다
-      --voice 이름 [--agree]         타입캐스트로 합성해 담습니다(환경변수 TYPECAST_API_KEY)
+voice <보고서.html>                  의사결정 보고서에 담긴 목소리를 보여 줍니다(만들 때 태강이 저절로 담깁니다)
+      --voice 태강|단아              키트에 든 목소리로 바꿉니다. PC 안에서 녹음합니다
+      --voice 이름 [--agree]         그 밖의 이름은 타입캐스트로 합성해 담습니다(환경변수 TYPECAST_API_KEY)
       --script 폴더 | --from 폴더    읽을 글을 내주고, 녹음한 파일을 담습니다
 install | uninstall | doctor         에이전트 설치·제거·점검(--home 경로, --agents claude,codex,cursor,antigravity)
 update                               새 버전이 있으면 받아 다시 설치합니다

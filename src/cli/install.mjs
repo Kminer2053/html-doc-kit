@@ -9,6 +9,7 @@ import {findChrome} from './browser.mjs';
 import {newerThan} from './check.mjs';
 import {VERSION} from './core.mjs';
 import {STYLE_NAME, ttfOf} from './font.mjs';
+import {HOUSE, voiceHome, voiceState} from './speak.mjs';
 
 const START = '<!-- html-doc-kit:start -->';
 const END = '<!-- html-doc-kit:end -->';
@@ -315,6 +316,20 @@ function findSource(p) {
   if (!src) throw new Error('스킬 원본을 찾지 못해 아무것도 바꾸지 않았습니다. skill/html-doc-kit/scripts/doc-kit.mjs로 설치하세요');
   return src;
 }
+// 1.10.0: 목소리 엔진(5.6MB)은 에이전트마다 두지 않고 ~/.doc-kit/voice 한곳에 둔다
+const VOICE = path.join('assets', 'voice');
+function installVoice(src, home) {
+  const to = voiceHome(home);
+  const from = path.join(src, VOICE);
+  const have = voiceState(fs.existsSync(to) ? to : null);
+  if (!fs.existsSync(from)) {
+    if (have.ok) return;
+    throw new Error(have.why);
+  }
+  const want = voiceState(from);
+  if (!want.ok) throw new Error(want.why);
+  if (!have.ok || fs.readFileSync(path.join(from, 'manifest.json'), 'utf-8') !== fs.readFileSync(path.join(to, 'manifest.json'), 'utf-8')) copySkill(from, to);
+}
 // 임시 폴더에 다 복사한 뒤 바꿔 넣는다. 복사가 실패해도 있던 스킬은 남는다. 설치된 위치에서 돌리면 그대로 둔다
 function copySkill(src, to) {
   if (samePath(src, to)) return;
@@ -322,13 +337,14 @@ function copySkill(src, to) {
   const tmp = `${to}.tmp-${process.pid}`;
   dropTmp(to);
   try {
-    fs.cpSync(src, tmp, {recursive: true});
+    const filter = (f) => path.relative(src, f) !== VOICE;
+    fs.cpSync(src, tmp, {recursive: true, filter});
     try {
       wipe(to);
       again(() => fs.renameSync(tmp, to));
     } catch {
       // 다른 프로그램이 폴더를 끝내 놓지 않으면 제자리에 덮어쓴다. 있던 파일을 이미 지웠을 수 있어 스킬을 빈 채로 두지 않는다
-      fs.cpSync(src, to, {recursive: true, force: true});
+      fs.cpSync(src, to, {recursive: true, force: true, filter});
     }
   } finally {
     try {
@@ -419,6 +435,12 @@ export function install({home = os.homedir(), agents = ALL_AGENTS.filter((a) => 
     // 글꼴을 못 넣어도 키트는 돈다(새로 친 글자만 PC 글꼴로 보인다). doctor가 알린다
     done.fontError = e.message;
   }
+  try {
+    installVoice(src, home);
+  } catch (e) {
+    // 목소리가 없어도 보고서는 만든다(여는 기기의 목소리로 읽는다). doctor가 알린다
+    done.voiceError = e.message;
+  }
   return done;
 }
 
@@ -454,6 +476,8 @@ export function uninstall({home = os.homedir(), agents = ALL_AGENTS} = {}) {
     // 훅이 쓰던 기록. 원본 백업(.doc-kit/backup)은 사용자 것이므로 남긴다
     const own = path.join(home, '.doc-kit');
     fs.rmSync(path.join(own, 'state'), {recursive: true, force: true});
+    wipe(voiceHome(home));
+    dropTmp(voiceHome(home), 0);
     fs.rmSync(path.join(own, 'hook.log'), {force: true});
     for (const d of [path.dirname(p.bin), own]) {
       try {
@@ -539,8 +563,15 @@ export function doctor({home = os.homedir(), agents, platform = process.platform
   say(...nodeNote());
   const chrome = findChrome();
   say(chrome ? true : null, chrome ? `브라우저 시험: ${chrome}` : '브라우저를 찾지 못해 C6이 미실행됩니다');
-  say(fs.existsSync(p.bin), `실행 파일 ${p.bin} (키트 ${VERSION})`);
+  // 다른 폴더의 키트로 살펴볼 수 있으니, 돌린 키트가 아니라 깔린 파일에 적힌 버전을 적는다
+  const put = fs.existsSync(p.bin) ? /^var VERSION = "([\d.]+)"/m.exec(fs.readFileSync(p.bin, 'utf-8'))?.[1] : null;
+  say(fs.existsSync(p.bin), `실행 파일 ${p.bin}${put ? ` (키트 ${put})` : ''}`);
+  if (put && put !== VERSION) say(null, `지금 실행한 키트는 ${VERSION}입니다. 깔린 키트를 바꾸려면 이 키트로 install을 실행하세요`);
   if (fs.existsSync(p.bin)) say(fontsInstalled({home, platform, env}) ? true : null, fontsInstalled({home, platform, env}) ? `글꼴 DocKit Sans KR ${fontDir({home, platform, env})}` : '글꼴 DocKit Sans KR이 이 PC에 없습니다. 브라우저에서 새로 친 글자가 다른 글꼴로 보입니다. install을 다시 실행하세요');
+  if (fs.existsSync(p.bin)) {
+    const v = voiceState(fs.existsSync(voiceHome(home)) ? voiceHome(home) : null);
+    say(v.ok ? true : null, v.ok ? `보고서 목소리 ${HOUSE.join('·')} ${v.dir}` : `보고서 목소리(${HOUSE.join('·')})를 쓸 수 없습니다: ${v.why}. 보고서는 여는 기기의 목소리로 읽습니다. install을 다시 실행하세요`);
+  }
   const hasRules = (a) => {
     const f = instructionFile(p, a);
     return fs.existsSync(f) && fs.readFileSync(f, 'utf-8').includes('html-doc-kit');

@@ -4,11 +4,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {browserCheck, guardTemp} from './browser.mjs';
-import {inspect, isOff} from './check.mjs';
+import {inspect, isOff, newerThan} from './check.mjs';
 import {assetsFile, extractBody, nameOf, pageTitleOf, readSource, readSourceText, render, VERSION} from './core.mjs';
 import {hidesEverything} from './css.mjs';
 import {bodyOf, delAttr, findAll, hasAttr, inner, parse, readHtml} from './html.mjs';
 import {auditReport, carry} from '../report/build.mjs';
+import {fillVoices} from './speak.mjs';
 import {giveVoice, voiceList} from './voice.mjs';
 
 const MD = /\.(md|markdown)$/i;
@@ -258,6 +259,8 @@ export async function build(input, output, opts = {}) {
   // 경고만 하고 덮어쓰면 "고친 적 없으니 괜찮다"고 넘기는 모델이 있어 사용자의 글이 사라졌다. 만들기 전에 멈춘다
   if (!samePath(input, output) && holdsEdits(output)) throw new Error(`${output}을 덮어쓰지 않았습니다. 만든 뒤에 브라우저에서 고친 내용이 들어 있을 수 있고, ${input}에는 그 내용이 없습니다. 이 파일을 고치려면 이렇게 하세요\n${EDIT_STEPS(output)}\n고친 내용을 잇지 않고 새 문서로 만들려면 -o로 다른 파일 이름을 쓰세요`);
   const src = inherit(readSource(input, opts, warn), output, warn);
+  const notices = [];
+  if (src.report) await fillVoices(src.report, warn, (m) => notices.push(m));
   const {html, c6} = await renderChecked(src, opts, warn);
   const rep = reportNotes(src.report, c6);
   if (fs.existsSync(output) && opts.backup !== false) {
@@ -269,7 +272,7 @@ export async function build(input, output, opts = {}) {
   put(output, html, samePath(input, output) ? output : null);
   recordInput(input, output, !!src.report);
   stashInput(input, output, warn);
-  return {file: output, ...(rep.mismatch.length ? {mismatch: rep.mismatch} : {}), warnings: [...warnings, ...rep.warnings, ...c6.warnings], notices: [], c6, changed: true};
+  return {file: output, ...(rep.mismatch.length ? {mismatch: rep.mismatch} : {}), warnings: [...warnings, ...rep.warnings, ...c6.warnings], notices, c6, changed: true};
 }
 
 // 어떤 HTML이 와도 완성 파일로 만든다. 이미 완성이면 손대지 않는다. 입력 마크다운은 절대 쓰지 않는다
@@ -308,6 +311,8 @@ export async function ensure(file, opts = {}) {
   const raw = readSourceText(source, dirOf(file), isMd, opts, warn);
   if (inPlace && !raw.kit && warnings.includes('본문이 비어 있습니다')) throw new Error(`${file}: 본문이 비어 있어 파일을 고치지 않았습니다. 다 쓰지 못한 파일이거나, 닫지 않은 <style>·<script> 때문에 글이 보이지 않는 것일 수 있습니다`);
   const src = isMd ? inherit(raw, wanted, warn) : raw;
+  // 목소리가 없던 판(1.9)의 보고서는 올릴 때 담는다. 그 뒤로는 글이 바뀐 조각만 다시 녹음한다
+  if (src.report) await fillVoices(src.report, warn, (m) => notices.push(m), {stale: !isMd && !(report.version && newerThan('1.10.0', report.version))});
   const done = await renderChecked(src, opts, warn); // 문서 CSS는 새로 만든 판도 실패할 때만 버린다
   let to = wanted;
   if (!inPlace) to = placeOutput(wanted, notices, opts);
@@ -380,13 +385,15 @@ export async function apply(bodyFile, file, opts = {}) {
     const after = src.pages[0] ? pageTitleOf(src.pages[0]) : '';
     if (src.docTitle === old.docTitle && old.docTitle === before && after && after !== before) src.docTitle = after;
   }
+  const notices = [];
+  if (src.report) await fillVoices(src.report, warn, (m) => notices.push(m));
   const {html, c6} = await renderChecked(src, opts, warn);
   const saved = fs.existsSync(file) ? backup(file) : null;
   put(file, html);
   recordInput(bodyFile, file, !!src.report);
   const shrunk = oldCount !== null && src.pages.length < oldCount;
   if (shrunk) warn(`${oldCount}쪽이 ${src.pages.length}쪽으로 줄었습니다. 일부 쪽만 담은 본문이었다면 extract로 전체를 꺼내 다시 apply 하세요(일부러 지운 것이면 --shrink). 백업: ${saved}`);
-  return {file, warnings: [...warnings, ...reportNotes(src.report, c6).warnings, ...c6.warnings], notices: [], c6, changed: true, shrunk: shrunk && !opts.shrink};
+  return {file, warnings: [...warnings, ...reportNotes(src.report, c6).warnings, ...c6.warnings], notices, c6, changed: true, shrunk: shrunk && !opts.shrink};
 }
 
 // 설명 대본에 목소리를 담는다. 고를 것이 없으면 지금 담긴 목소리를 보여 준다
@@ -400,7 +407,7 @@ export async function voice(file, opts = {}, log) {
   const src = readSourceText(source, dirOf(file), false, {}, (m) => warnings.push(m));
   const done = await giveVoice(src.report, file, opts, log);
   const list = voiceList(src.report);
-  if (!done.put?.length) return {file, warnings, notices: [], changed: false, list, ...done, c6: {status: 'pass', warnings: []}};
+  if (!done.put?.length && !done.small) return {file, warnings, notices: [], changed: false, list, ...done, c6: {status: 'pass', warnings: []}};
   const {html, c6} = await renderChecked(src, opts, (m) => warnings.push(m));
   const saved = backup(file);
   put(file, html);

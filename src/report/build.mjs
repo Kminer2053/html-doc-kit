@@ -62,7 +62,6 @@ export function carry(src, old, warn, same = false) {
     if (has.length) warn(`같은 이름의 파일에 있던 "${old.report.doc.title}" 보고서와 안건이 달라 ${has.join('과 ')}을 옮기지 않았습니다`);
     return {...src, other: old.report.doc.title};
   }
-  let kept = 0;
   for (const c of doc.cues) {
     const has = old.report.doc.cues.filter((x) => x.voice && old.report.audio[x.id]);
     // 글이 바뀐 조각은 옛 음성을 틀지 않지만, 어느 목소리로 다시 만들어야 하는지 남겨 둔다
@@ -71,10 +70,7 @@ export function carry(src, old, warn, same = false) {
     c.voice = o.voice;
     audio[c.id] = old.report.audio[o.id];
     estimate(c);
-    if (fresh(c)) kept++;
   }
-  const lost = old.report.doc.cues.filter((c) => fresh(c)).length - kept;
-  if (lost > 0) warn(`글이 바뀐 설명 ${lost}개는 담긴 음성을 쓰지 못해 PC 목소리로 읽습니다. voice 명령으로 다시 합성하세요`);
   // 표의 숫자만 고치고 본문이나 자막에는 옛 숫자를 남겼는지
   const was = {};
   for (const t of tablesOf(doc)) {
@@ -142,5 +138,5 @@ export function reportParts(r) {
 export function auditReport(r) {
   const rec = reconcile(r.doc);
   const stale = r.doc.cues.filter((c) => c.voice && !fresh(c)).map((c) => c.id);
-  return {bad: rec.bad.map((b) => b.m), notes: [...rec.notes, ...(stale.length ? [`글을 고친 뒤 다시 합성하지 않은 설명이 있습니다: ${stale.join(', ')}. 그 부분만 PC 목소리로 읽습니다`] : [])], count: rec.count};
+  return {bad: rec.bad.map((b) => b.m), notes: [...rec.notes, ...(stale.length ? [`글을 고친 뒤 다시 녹음하지 않은 설명이 있습니다: ${stale.join(', ')}. 그 부분만 여는 기기의 목소리로 읽습니다`] : [])], count: rec.count};
 }
