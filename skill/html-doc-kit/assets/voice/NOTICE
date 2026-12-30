@@ -1,0 +1,75 @@
+한국어 음성 엔진 1.0.0 — 태강과 단아
+
+태강과 단아는 기계가 만든 가상의 목소리입니다. 이 엔진이 읽는 소리는
+실제 사람의 목소리가 아닙니다.
+
+배포하는 코드와 가중치
+
+이 꾸러미의 코드와 한국어 모델 가중치에는 Apache License, Version 2.0을
+적용합니다. 사용권 원문은 함께 배포하는 LICENSE에 있습니다. 아래에는
+사용한 원작과 변경 사항, 학습과 검증에 이용한 자료를 구분해 적었습니다.
+
+• tiny-voca — Muhammed Nazeem (2026), n4ze3m/tiny-voca, Apache-2.0
+  https://github.com/n4ze3m/tiny-voca/tree/f55334983d4fbce523bb51b0bc01e190f3453b40
+  원작의 모델 구조, 학습 코드, js/tiny-voca.js와 js/pack.mjs를 바탕으로
+  한국어 자모와 두 화자를 지원하도록 수정했습니다. 영어 발음 변환기를
+  한국어판으로 교체하고 문장 분할, 쉼과 어절별 시간 정보를 추가했습니다.
+  한국어 모델을 처음부터 130,000걸음 학습해 가중치를 얻었습니다.
+  voice.gguf에는 일부 행렬을 32개씩 묶어 8비트로 변환한 가중치와
+  한국어 발음 표를 넣었습니다. 원작의 영어 가중치와 학습 자료는 제외했습니다.
+
+• PulipTTS (풀잎TTS) — heavyrain39/PulipTTS, Apache-2.0
+  https://github.com/heavyrain39/PulipTTS/tree/947fe318e2e0fe24c64dd33b3a66f301e7a6df78
+  한국어 발음 변환 예제와 영문 읽기 자료를 활용했습니다. 숫자와 단위,
+  연음과 소리 변화 규칙, 낱말 경계 처리를 수정했습니다. 풀잎TTS의 모델
+  가중치와 캐릭터 그림은 포함하지 않았습니다. 맨 아래에 원 고지를 실었습니다.
+
+학습과 검증에 사용한 모델 및 자료
+
+다음 모델들은 학습용 음성을 만들거나 확인할 때 사용했습니다.
+해당 모델의 가중치와 실행 도구는 이 꾸러미에 들어 있지 않습니다.
+
+• 선생 모델 — Qwen/Qwen3-TTS-12Hz-1.7B-Base의 MLX 8비트판, Apache-2.0
+  https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base
+  https://huggingface.co/mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit/tree/e7dd0585652209fa0d7783659aad4e8a324de11c
+  학습용 문장을 두 가상 목소리로 합성했습니다. 실행 도구는 mlx-audio
+  0.6.1(MIT)입니다.
+
+• 자모와 음성의 시간 맞춤 — kresnik/wav2vec2-large-xlsr-korean, Apache-2.0
+  https://huggingface.co/kresnik/wav2vec2-large-xlsr-korean/tree/629c9a3501c10ba128bf3fa1eebb12af3be03f61
+
+• 받아쓰기 검사 — OpenAI Whisper와 mlx-whisper 0.4.3(MIT)
+  https://github.com/openai/whisper
+  https://huggingface.co/mlx-community/whisper-large-v3-turbo/tree/a4aaeec0636e6fef84abdcbe3544cb2bf7e9f6fb
+
+• Common Voice — 한국어 문장, CC0 1.0
+  https://github.com/common-voice/common-voice/blob/5c3af468d1480b984b585c29069efae1315c387c/server/data/ko/sentence-collector.txt
+  https://creativecommons.org/publicdomain/zero/1.0/
+  직접 작성한 학습 글에 커먼보이스의 한국어 문장 일부를 섞었습니다.
+  커먼보이스 참여자의 녹음은 사용하지 않았습니다.
+
+• 국립국어원 표준 발음법을 참고하고, 표준국어대사전과 한국어기초사전에서
+  개별 낱말의 발음을 대조했습니다. 사전의 뜻풀이, 용례, 녹음과 사전
+  데이터베이스는 포함하지 않았습니다.
+  https://www.korean.go.kr/kornorms/regltn/regltnView.do?regltn_code=0002
+  https://kdict.korean.go.kr/
+  https://krdict.korean.go.kr/
+
+풀잎TTS의 NOTICE 원문
+────────────────────
+
+PulipTTS (풀잎TTS)
+
+The PulipTTS model weights, web demo code and inference examples are released
+under the Apache License, Version 2.0. See LICENSE.
+
+The character illustrations are not covered by that license.
+See CHARACTER_ART.md for their terms.
+
+Third-party acknowledgments:
+- The model uses the tiny-voca architecture (Apache-2.0, n4ze3m/tiny-voca).
+- The synthetic training voices were designed from text descriptions with
+  Qwen3-TTS (Apache-2.0, QwenLM/Qwen3-TTS). No recordings or clones of real
+  people were used.
+- The web demo loads ONNX Runtime Web (MIT), Wanted Sans (SIL OFL 1.1) and
+  Hahmlet (SIL OFL 1.1) from public CDNs. They are not bundled here.

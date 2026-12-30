@@ -26,7 +26,7 @@ const check = (name, ok, extra = '') => {
   console.log((ok ? 'PASS ' : 'FAIL ') + name + (!ok && extra !== '' ? '  → ' + (typeof extra === 'string' ? extra : JSON.stringify(extra)) : ''));
 };
 const at = (n) => path.join(OUT, n);
-const env = {...process.env, DOC_KIT_NO_UPDATE: '1'};
+const env = {...process.env, DOC_KIT_NO_UPDATE: '1', DOC_KIT_VOICE: 'none'};
 const cli = (args, more = {}, opts = {}) => {
   const r = spawnSync('node', [CLI, ...args], {encoding: 'utf-8', env: {...env, ...more}, cwd: OUT, ...opts});
   return {code: r.status, out: r.stdout || '', text: (r.stdout || '') + (r.stderr || '')};

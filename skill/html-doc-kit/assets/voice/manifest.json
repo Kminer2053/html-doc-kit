@@ -1,0 +1,43 @@
+{
+  "version": "1.0.0",
+  "created": "2026-12-30",
+  "step": 130000,
+  "sampleRate": 24000,
+  "voices": [
+    {
+      "id": "taegang",
+      "name": "태강"
+    },
+    {
+      "id": "danah",
+      "name": "단아"
+    }
+  ],
+  "size": 5518112,
+  "sha256": "58842cb983a3a28116d28852b2d850a5b99f053ee80ba3db1891565da1a7277d",
+  "files": {
+    "voice.js": {
+      "size": 58366,
+      "sha256": "1fbe7767b1e49fd8a3290de133ef5fdd4b019f892c9bc96dc28518240273c49e"
+    },
+    "voice.gguf": {
+      "size": 5518112,
+      "sha256": "58842cb983a3a28116d28852b2d850a5b99f053ee80ba3db1891565da1a7277d"
+    },
+    "LICENSE": {
+      "size": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    "NOTICE": {
+      "size": 4267,
+      "sha256": "7e21ed344cfa0dc58ab44a7b2b70294048bc622a5700f714e88aeadfb3d534a4"
+    }
+  },
+  "frontend": "3e6036221a5c43d8dfae7fe6f718128572392443803c39f31261f2fdbd411164",
+  "trainingFrontend": "233ef405a3514725d70a6c83b1f72f10703c3c7155552dc7a488ea05cbc57b2e",
+  "checkpoint": "e82e44d4e1e0f4367e2e0bdba5cdf6a44d14d36a3c647c9bb9fa6d60b73af0b6",
+  "teacher": {
+    "name": "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit",
+    "revision": "e7dd0585652209fa0d7783659aad4e8a324de11c"
+  }
+}

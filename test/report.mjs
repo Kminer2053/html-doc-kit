@@ -5,8 +5,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {open, sleep} from './lib/cdp.mjs';
+import {timesFrom, voiceState} from '../src/cli/speak.mjs';
 import {timesOf} from '../src/cli/voice.mjs';
 import {advise, attrs, itemsOf, leftovers, modelSource, parse, reconcile, tablesOf, toSource} from '../src/report/parse.mjs';
 import {make as makeHwpx} from '../src/report/hwpx.mjs';
@@ -18,11 +19,13 @@ import {lineCount} from '../src/report/measure.mjs';
 import {preset, wear} from './lib/grid.mjs';
 import {draw, knobOf} from '../src/report/figs.mjs';
 import {layout, rich, still} from '../src/report/pages.mjs';
+import {readSourceText} from '../src/cli/core.mjs';
 import {RANGES, ttfOf} from '../src/cli/font.mjs';
 import {parse as parseHtml} from '../src/cli/html.mjs';
 import {barData} from '../src/report/figs.mjs';
 import {checkSum, sayOf} from '../src/report/text.mjs';
 
+process.env.DOC_KIT_VOICE = 'none'; // 목소리 시험에서만 켠다
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT = path.join(here, 'out', 'report');
 fs.rmSync(OUT, {recursive: true, force: true});
@@ -210,7 +213,7 @@ for (const [name, a, b] of [
 }
 
 // ── 3. 숫자 읽기 ──
-for (const [a, b] of [['378억 7천만 원', '삼백칠십팔억 칠천만 원'], ['263명', '이백육십삼 명'], ['84명', '여든네 명'], ['79%', '칠십구 퍼센트'], ['5년', '오 년'], ['235.1백만 원', '이억 삼천오백십만 원'], ['21시', '이십일 시'], ['9시', '아홉 시'], ['1억 4천4백만 원', '일억 사천사백만 원'], ['3백5십만 원', '삼백오십만 원'], ['2,500, 3,000', '이천오백, 삼천']]) check(`읽기: ${a}`, sayOf(a) === b, sayOf(a));
+for (const [a, b] of [['378억 7천만 원', '삼백칠십팔억 칠천만 원'], ['263명', '이백육십삼 명'], ['84명', '여든네 명'], ['79%', '칠십구 퍼센트'], ['5년', '오 년'], ['235.1백만 원', '이억 삼천오백십만 원'], ['21시', '이십일 시'], ['9시', '아홉 시'], ['1억 4천4백만 원', '일억 사천사백만 원'], ['3백5십만 원', '삼백오십만 원'], ['2,500, 3,000', '이천오백, 삼천'], ['3월 2일(월)부터', '삼월 이일 월요일부터'], ['1/4분기', '일사분기'], ['6·25 전쟁', '육이오 전쟁'], ['(주)한결', '주식회사 한결'], ['10대 청소년', '십 대 청소년'], ['승합차 10대', '승합차 열 대']]) check(`읽기: ${a}`, sayOf(a) === b, sayOf(a));
 
 // ── 4. 만들고 확인하고 꺼내고 되돌리기 ──
 {
@@ -303,6 +306,80 @@ for (const [a, b] of [['378억 7천만 원', '삼백칠십팔억 칠천만 원']
   server.close();
   const t = timesOf('가 나, 다', [{text: '가', start: 0, end: 0.2}, {text: '나', start: 0.3, end: 0.5}, {text: '다', start: 0.9, end: 1.1}], 1.3);
   check('글자마다 시작 시각을 맞춘다', t.ok && t.at[0] === 0 && t.at[2] === 0.3 && t.at[5] === 0.9 && t.at[6] === 1.1, t);
+}
+
+// ── 6-1. 키트에 든 목소리(1.10.0): 만들 때 PC 안에서 녹음해 담는다 ──
+{
+  const on = {DOC_KIT_VOICE: '', TYPECAST_API_KEY: '', TYPECAST_API_URL: 'http://127.0.0.1:9'};
+  const make = (name, md, env = {}) => {
+    fs.writeFileSync(at(`${name}.md`), md);
+    return cli(['build', at(`${name}.md`), '-o', at(`${name}.html`), '--no-browser'], {...on, ...env});
+  };
+  const read = (name) => readSourceText(fs.readFileSync(at(name), 'utf-8'), OUT, false, {}, () => {}).report;
+  const meta = (line) => swap(ONE, '\n---\n', `\n${line}\n---\n`);
+  const r = make('kit', ONE);
+  const one = read('kit.html');
+  check('보고서를 만들면 설명마다 태강 목소리가 저절로 담긴다', r.code === 0 && one.doc.cues.length === 7 && one.doc.cues.every((c) => c.voice?.name === '태강' && c.voice.made === 'kit' && one.audio[c.id]?.length > 5000), r.text);
+  check('AI 목소리이고 글이 밖으로 나가지 않았다고 알린다', r.text.includes('AI로 만든 가상 목소리') && r.text.includes('PC 밖으로 나가지 않았습니다'), r.text);
+  check('글자마다 시작 시각이 있고 뒤로 가지 않는다', one.doc.cues.every((c) => c.voice.at.length === c.say.length + 1 && c.voice.at.every((t, i, a) => Number.isFinite(t) && t <= c.voice.dur && (!i || t >= a[i - 1])) && c.voice.at.at(-1) > c.voice.dur * 0.7), one.doc.cues.map((c) => [c.voice.at.length, c.say.length, c.voice.dur, c.voice.at.at(-1)]));
+  check('목소리를 담은 1쪽 보고서는 3MB보다 작다', process.platform !== 'darwin' || fs.statSync(at('kit.html')).size < 3e6, fs.statSync(at('kit.html')).size);
+  check('목소리를 담은 보고서도 완성으로 본다', cli(['check', at('kit.html')]).code === 0);
+  cli(['extract', at('kit.html'), '-o', at('kit.body.md')]);
+  fs.writeFileSync(at('kit.body.md'), swap(fs.readFileSync(at('kit.body.md'), 'utf-8'), '월급도 연금도 없습니다', '월급과 연금이 모두 없습니다'));
+  const again = cli(['apply', at('kit.body.md'), at('kit.html'), '--no-browser'], on);
+  const two = read('kit.html');
+  const changed = two.doc.cues.filter((c) => two.audio[c.id] !== one.audio[c.id]).map((c) => c.id);
+  check('글을 고친 설명만 다시 녹음한다', again.code === 0 && changed.join() === '공백' && two.doc.cues.every((c) => c.voice.say === c.say) && again.text.includes('설명 1개(공백)'), again.text + changed);
+  make('danah', meta('목소리: 단아'));
+  check('앞머리에 적은 목소리로 담는다', read('danah.html').doc.cues.every((c) => c.voice?.name === '단아'));
+  const quiet = make('quiet', meta('목소리: 없음'));
+  check('앞머리에 "목소리: 없음"을 적으면 담지 않는다', quiet.code === 0 && read('quiet.html').doc.cues.every((c) => !c.voice) && !quiet.text.includes('목소리로 녹음해'), quiet.text);
+  const turn = cli(['voice', at('kit.html'), '--voice', '단아', '--no-browser'], on);
+  cli(['extract', at('kit.html'), '-o', at('kit.turn.md')]);
+  check('voice --voice 단아는 묻지 않고 바꾸고, 원고에도 남긴다', turn.code === 0 && read('kit.html').doc.cues.every((c) => c.voice.name === '단아') && fs.readFileSync(at('kit.turn.md'), 'utf-8').includes('목소리: 단아'), turn.text);
+  const lost = make('lost', ONE, {DOC_KIT_VOICE: at('없는폴더')});
+  check('목소리 파일이 없어도 보고서는 만들고 까닭을 알린다', lost.code === 0 && read('lost.html').doc.cues.every((c) => !c.voice) && lost.text.includes('목소리 파일이 없습니다'), lost.text);
+  // 키트가 손본 글을 엔진이 끝에서 어떻게 읽는지. 숫자는 엔진이 읽으므로 둘을 이어서 본다
+  const house = fileURLToPath(new URL('../skill/html-doc-kit/assets/voice/', import.meta.url));
+  const {loadVoice} = await import(pathToFileURL(path.join(house, 'voice.js')).href);
+  const v = loadVoice(fs.readFileSync(path.join(house, 'voice.gguf')));
+  for (const [a, b] of [['상담은 1588-0247로 합니다.', '상담은 일오팔팔 공이사칠로 합니다.'], ['1만 6,240명입니다.', '만 육천이백사십 명입니다.'], ['3대 과제와 버스 3대입니다.', '삼대 과제와 버스 세 대입니다.'], ['30대 직원입니다.', '삼십 대 직원입니다.'], ['3월 2일(월)에 엽니다.', '삼 월 이 일 월요일에 엽니다.'], ['09:00~18:00에 엽니다.', '아홉 시에서 십팔 시에 엽니다.'], ['235.1백만 원입니다.', '이억 삼천오백십만 원입니다.']]) {
+    const {spoken} = v.speak(sayOf(a, {digits: true}), {voice: 'taegang'});
+    check(`키트 목소리로 읽기: ${a}`, spoken === b, spoken);
+  }
+  // 직접 녹음을 담은 보고서에서 글을 고치면, 그 설명만 키트 목소리로 채우고 어느 것인지 알린다
+  fs.copyFileSync(at('one.html'), at('mix.html'));
+  cli(['extract', at('mix.html'), '-o', at('mix.body.md')]);
+  fs.writeFileSync(at('mix.body.md'), swap(fs.readFileSync(at('mix.body.md'), 'utf-8'), '84명만 계속 일합니다', '84명만 남아 일합니다'));
+  const mix = cli(['apply', at('mix.body.md'), at('mix.html'), '--no-browser'], on);
+  const named = read('mix.html').doc.cues.map((c) => c.voice.name);
+  check('다른 목소리와 섞이면 어느 설명인지 알린다', mix.code === 0 && named.filter((n) => n === '태강').length === 1 && named.includes('시험 목소리') && /설명 1개\(인원\).*나머지는/.test(mix.text), mix.text + named);
+  // 맥이 아닌 PC에서는 브라우저가 소리를 줄인다
+  const web = make('web', ONE, {DOC_KIT_SHRINK: 'browser'});
+  const w = read('web.html');
+  const size = w.doc.cues.reduce((a, c) => a + w.audio[c.id].length * 0.75, 0) / w.doc.cues.reduce((a, c) => a + c.voice.dur, 0);
+  check('맥의 도구 없이도 브라우저로 소리를 줄인다', web.code === 0 && w.doc.cues.every((c) => c.voice.mime === 'audio/mp4') && size < 20000, [web.text, size]);
+  const t = timesFrom('안은 3.5% 늘어', [{i: 0, n: 2, start: 0.1, end: 0.4}, {i: 3, n: 4, start: 0.5, end: 1.5}, {i: 8, n: 2, start: 1.6, end: 2}], '안은 삼 점 오 퍼센트 늘어', 2.2);
+  check('숫자를 말로 푼 글에도 어절의 시각을 맞춘다', t.length === 16 && t[0] === 0.1 && t[3] === 0.5 && t[13] === 1.6 && t[15] === 2, t);
+  // 설치: 목소리는 한곳에만 두고, 설치한 키트로 만들어도 담긴다. 지우면 함께 없어진다
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dk-voice-home-'));
+  const env = {...on, DOC_KIT_HOME: home};
+  const put = cli(['install', '--home', home, '--agents', 'claude,codex'], env);
+  const spot = path.join(home, '.doc-kit', 'voice');
+  check('목소리는 ~/.doc-kit/voice 한곳에만 깔린다', voiceState(spot).ok && fs.existsSync(path.join(spot, 'NOTICE')) && ['.claude', '.agents'].every((d) => !fs.existsSync(path.join(home, d, 'skills', 'html-doc-kit', 'assets', 'voice'))) && /정상 {2}보고서 목소리 태강·단아/.test(put.text), put.text);
+  const bin = path.join(home, '.doc-kit', 'bin', 'doc-kit.mjs');
+  const kit = (...a) => spawnSync('node', [bin, ...a], {encoding: 'utf-8', env: {...process.env, DOC_KIT_NO_UPDATE: '1', ...env}});
+  const made = kit('build', at('kit.md'), '-o', at('home.html'), '--no-browser');
+  check('설치한 키트로 만들어도 목소리가 담긴다', made.status === 0 && read('home.html').doc.cues.every((c) => c.voice?.name === '태강'), made.stdout + made.stderr);
+  fs.writeFileSync(path.join(spot, 'voice.gguf'), 'x');
+  check('목소리 파일이 깨지면 doctor가 알린다', /주의 {2}보고서 목소리.*온전하지 않습니다/.test(kit('doctor', '--home', home).stdout));
+  kit('install', '--home', home, '--agents', 'claude');
+  check('스킬에 목소리가 없는 채로 다시 설치하면 깨진 것을 정상이라 하지 않는다', !voiceState(spot).ok);
+  cli(['install', '--home', home, '--agents', 'claude,codex'], env);
+  check('받은 묶음으로 다시 설치하면 되살아난다', voiceState(spot).ok);
+  cli(['uninstall', '--home', home], env);
+  check('지우면 목소리도 함께 없어진다', !fs.existsSync(spot));
+  fs.rmSync(home, {recursive: true, force: true});
 }
 
 // ── 7. 훅: 넘치거나 숫자가 어긋난 보고서는 끝날 때 모델에게 한 번 돌려보낸다 ──
