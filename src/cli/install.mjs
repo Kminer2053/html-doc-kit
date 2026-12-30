@@ -563,7 +563,10 @@ export function doctor({home = os.homedir(), agents, platform = process.platform
   say(...nodeNote());
   const chrome = findChrome();
   say(chrome ? true : null, chrome ? `브라우저 시험: ${chrome}` : '브라우저를 찾지 못해 C6이 미실행됩니다');
-  say(fs.existsSync(p.bin), `실행 파일 ${p.bin} (키트 ${VERSION})`);
+  // 다른 폴더의 키트로 살펴볼 수 있으니, 돌린 키트가 아니라 깔린 파일에 적힌 버전을 적는다
+  const put = fs.existsSync(p.bin) ? /^var VERSION = "([\d.]+)"/m.exec(fs.readFileSync(p.bin, 'utf-8'))?.[1] : null;
+  say(fs.existsSync(p.bin), `실행 파일 ${p.bin}${put ? ` (키트 ${put})` : ''}`);
+  if (put && put !== VERSION) say(null, `지금 실행한 키트는 ${VERSION}입니다. 깔린 키트를 바꾸려면 이 키트로 install을 실행하세요`);
   if (fs.existsSync(p.bin)) say(fontsInstalled({home, platform, env}) ? true : null, fontsInstalled({home, platform, env}) ? `글꼴 DocKit Sans KR ${fontDir({home, platform, env})}` : '글꼴 DocKit Sans KR이 이 PC에 없습니다. 브라우저에서 새로 친 글자가 다른 글꼴로 보입니다. install을 다시 실행하세요');
   if (fs.existsSync(p.bin)) {
     const v = voiceState(fs.existsSync(voiceHome(home)) ? voiceHome(home) : null);

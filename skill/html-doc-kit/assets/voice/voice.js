@@ -756,6 +756,7 @@ const stemLengths = [...new Set([...vowelStems].map(s => s.length))];
 const modifier = new RegExp(rules.modifier);
 const nonModifier = new RegExp(rules.nonModifier);
 const dependent = new RegExp(rules.dependent);
+const duration = new RegExp(rules.duration);
 const modifierEnding = new RegExp(rules.modifierEnding);
 const nasalEnding = new RegExp(rules.nasalEnding);
 const nominalNasal = new RegExp(rules.nominalNasal);
@@ -826,6 +827,9 @@ function isModifier(left, right) {
   return modifier.test(left);
 }
 
+// 때를 나타내는 말 뒤의 '동안'은 된소리로 읽는다. 오 년 동안[오 년 똥안]. '그동안, 하는 동안'은 그대로 둔다.
+const lasting = (left, right) => /^동안(?!구)/.test(right) && duration.test(left);
+
 function insertN(word, i) {
   // 제29항. 숫자의 '육'과 고유어 수사의 결합.
   if (word[i] === "육" && "십백천만억".includes(word[i - 1])) return true;
@@ -834,7 +838,7 @@ function insertN(word, i) {
 }
 
 function shouldTense(word, i, final, onset, rule) {
-  if (rule === "tense") return true;
+  if (rule === "tense" || lasting(word.slice(0, i), word.slice(i))) return true;
   if (final === "ㄹ") {
     // 제26항은 한자어로 분류된 결합만, 제27항 붙임은 어미에 적용한다.
     if ("ㄷㅅㅈ".includes(onset) && rules.sinoLiquid[word[i - 1]]?.includes(word[i])) return true;
@@ -920,7 +924,7 @@ function pronounceWord(word, previous) {
   word = word.replaceAll("\t", "");
   const syllables = Array.from(word, splitSyllable);
   const first = syllables[0];
-  if (tense[first[0]] && isModifier(previous, word)) first[0] = tense[first[0]];
+  if (tense[first[0]] && (isModifier(previous, word) || lasting(previous, word))) first[0] = tense[first[0]];
   for (const [i, s] of syllables.entries()) {
     // 제5항. 연음으로 초성이 생기기 전에 본래의 위치를 본다.
     if (s[1] === "ㅢ" && (s[0] !== "ㅇ" || i)) {

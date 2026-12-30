@@ -407,7 +407,7 @@ export async function voice(file, opts = {}, log) {
   const src = readSourceText(source, dirOf(file), false, {}, (m) => warnings.push(m));
   const done = await giveVoice(src.report, file, opts, log);
   const list = voiceList(src.report);
-  if (!done.put?.length) return {file, warnings, notices: [], changed: false, list, ...done, c6: {status: 'pass', warnings: []}};
+  if (!done.put?.length && !done.small) return {file, warnings, notices: [], changed: false, list, ...done, c6: {status: 'pass', warnings: []}};
   const {html, c6} = await renderChecked(src, opts, (m) => warnings.push(m));
   const saved = backup(file);
   put(file, html);

@@ -362,6 +362,16 @@ for (const [a, b] of [['378억 7천만 원', '삼백칠십팔억 칠천만 원']
   const alone = make('alone', ONE, {DOC_KIT_SHRINK: 'mac'});
   const w = read('alone.html');
   check('브라우저로 소리를 줄이지 못해도 담긴다', alone.code === 0 && w.doc.cues.every((c) => c.voice.mime === (process.platform === 'darwin' ? 'audio/mp4' : 'audio/wav') && w.audio[c.id]?.length > 5000), alone.text);
+  // 줄이지 못한 녹음은 까닭과 크기를 알리고, 나중에 브라우저가 되는 곳에서 다시 읽지 않고 줄인다
+  const fat = make('fat', ONE, {DOC_KIT_SHRINK: 'none'});
+  const f0 = read('fat.html');
+  check('소리를 줄이지 못하면 크기를 알린다', fat.code === 0 && f0.doc.cues.every((c) => c.voice.mime === 'audio/wav') && /녹음 \d+개를 줄이지 못했습니다\(문서에서 약 [\d.]+MB\)/.test(fat.text), fat.text);
+  fs.copyFileSync(at('fat.html'), at('fat2.html'));
+  const slim = make('fat', ONE);
+  const f1 = read('fat.html');
+  check('다시 만들면 담긴 녹음을 줄인다', slim.code === 0 && f1.doc.cues.every((c, i) => c.voice.mime === 'audio/webm' && f1.audio[c.id].length * 5 < f0.audio[c.id].length && Math.abs(c.voice.dur - f0.doc.cues[i].voice.dur) < 0.05 && c.voice.at.length === f0.doc.cues[i].voice.at.length) && !slim.text.includes('줄이지 못했습니다'), slim.text);
+  const same = cli(['voice', at('fat2.html'), '--voice', '태강', '--no-browser'], on);
+  check('voice로 같은 목소리를 골라도 줄인다', same.code === 0 && read('fat2.html').doc.cues.every((c) => c.voice.mime === 'audio/webm') && /담긴 녹음 \d+개를 줄였습니다/.test(same.text), same.text);
   const t = timesFrom('안은 3.5% 늘어', [{i: 0, n: 2, start: 0.1, end: 0.4}, {i: 3, n: 4, start: 0.5, end: 1.5}, {i: 8, n: 2, start: 1.6, end: 2}], '안은 삼 점 오 퍼센트 늘어', 2.2);
   check('숫자를 말로 푼 글에도 어절의 시각을 맞춘다', t.length === 16 && t[0] === 0.1 && t[3] === 0.5 && t[13] === 1.6 && t[15] === 2, t);
   // 설치: 목소리는 한곳에만 두고, 설치한 키트로 만들어도 담긴다. 지우면 함께 없어진다
@@ -374,6 +384,12 @@ for (const [a, b] of [['378억 7천만 원', '삼백칠십팔억 칠천만 원']
   const kit = (...a) => spawnSync('node', [bin, ...a], {encoding: 'utf-8', env: {...process.env, DOC_KIT_NO_UPDATE: '1', ...env}});
   const made = kit('build', at('kit.md'), '-o', at('home.html'), '--no-browser');
   check('설치한 키트로 만들어도 목소리가 담긴다', made.status === 0 && read('home.html').doc.cues.every((c) => c.voice?.name === '태강'), made.stdout + made.stderr);
+  // 깔린 키트가 옛 버전이면 돌린 키트의 버전이 아니라 깔린 버전을 적는다
+  const now = fs.readFileSync(bin, 'utf-8');
+  fs.writeFileSync(bin, now.replace(/^var VERSION = "[\d.]+"/m, 'var VERSION = "1.0.0"'));
+  const old = cli(['doctor', '--home', home], env).text;
+  check('doctor는 깔린 파일의 버전을 적는다', /정상 {2}실행 파일 .*\(키트 1\.0\.0\)/.test(old) && old.includes('주의  지금 실행한 키트는'), old);
+  fs.writeFileSync(bin, now);
   fs.writeFileSync(path.join(spot, 'voice.gguf'), 'x');
   check('목소리 파일이 깨지면 doctor가 알린다', /주의 {2}보고서 목소리.*온전하지 않습니다/.test(kit('doctor', '--home', home).stdout));
   kit('install', '--home', home, '--agents', 'claude');

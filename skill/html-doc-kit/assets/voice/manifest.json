@@ -13,16 +13,16 @@
       "name": "단아"
     }
   ],
-  "size": 5518112,
-  "sha256": "58842cb983a3a28116d28852b2d850a5b99f053ee80ba3db1891565da1a7277d",
+  "size": 5518432,
+  "sha256": "37e2ca49250b0b9fb40c1b6659aae0b87878af38f963780281dbd53dd3082564",
   "files": {
     "voice.js": {
-      "size": 58366,
-      "sha256": "1fbe7767b1e49fd8a3290de133ef5fdd4b019f892c9bc96dc28518240273c49e"
+      "size": 58721,
+      "sha256": "c276513ebf470575a1a244c44e197932e06322a79661a41a6ee82d59a8981fd2"
     },
     "voice.gguf": {
-      "size": 5518112,
-      "sha256": "58842cb983a3a28116d28852b2d850a5b99f053ee80ba3db1891565da1a7277d"
+      "size": 5518432,
+      "sha256": "37e2ca49250b0b9fb40c1b6659aae0b87878af38f963780281dbd53dd3082564"
     },
     "LICENSE": {
       "size": 11358,
@@ -33,7 +33,7 @@
       "sha256": "7e21ed344cfa0dc58ab44a7b2b70294048bc622a5700f714e88aeadfb3d534a4"
     }
   },
-  "frontend": "3e6036221a5c43d8dfae7fe6f718128572392443803c39f31261f2fdbd411164",
+  "frontend": "3b77b372e6e55b4cc2e8c70badca1895390c3f56656005d1652f1658f0c683cb",
   "trainingFrontend": "233ef405a3514725d70a6c83b1f72f10703c3c7155552dc7a488ea05cbc57b2e",
   "checkpoint": "e82e44d4e1e0f4367e2e0bdba5cdf6a44d14d36a3c647c9bb9fa6d60b73af0b6",
   "teacher": {

@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {decodeRecordings} from './browser.mjs';
-import {HOUSE, houseSynth, putVoices, shrink} from './speak.mjs';
+import {HOUSE, houseSynth, putVoices, shrink, tighten} from './speak.mjs';
 import {fresh} from '../report/parse.mjs';
 
 const API = () => process.env.TYPECAST_API_URL || 'https://api.typecast.ai';
@@ -150,16 +150,18 @@ export async function giveVoice(report, file, opts, log = () => {}) {
   }
   let out = [];
   let lost = [];
+  let small = 0;
   if (opts.from) ({out, lost} = await recordings(picked, opts.from, opts.name || '직접 녹음', file));
   else if (opts.voice) {
     // 글이 그대로이고 같은 목소리인 조각은 다시 합성하지 않는다
     const kit = HOUSE.find((n) => n === squash(opts.voice));
     const todo = picked.filter((c) => opts.all || !(fresh(c) && c.voice.name === (kit || opts.voice) && audio[c.id]));
+    small = await tighten(report, todo);
     if (todo.length) out = kit ? await houseSynth(todo, kit) : await synth(todo, doc.cues, opts.voice, {...opts, file}, log);
     // 다음에 원고를 고쳐 만들 때도 같은 목소리를 쓴다
     if (kit && !only) doc.meta['목소리'] = kit;
   }
   putVoices(report, out);
-  return {put: out.map((x) => x.c.id), lost};
+  return {put: out.map((x) => x.c.id), lost, small};
 }
 export const voiceList = (report) => report.doc.cues.map((c) => ({id: c.id, name: c.voice && report.audio[c.id] ? c.voice.name : '', fresh: fresh(c), dur: Math.round(c.dur * 10) / 10, bytes: Math.round((report.audio[c.id]?.length || 0) * 0.75)}));

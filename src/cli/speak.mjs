@@ -137,7 +137,7 @@ export function wavOf(pcm, rate = RATE) {
 }
 // 맥에 든 도구로 wav를 m4a로 줄인다. 다른 PC에서는 null
 export function shrink(wav) {
-  if (process.platform !== 'darwin') return null;
+  if (process.platform !== 'darwin' || process.env.DOC_KIT_SHRINK === 'none') return null;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doc-kit-voice-'));
   const drop = guardTemp(dir);
   try {
@@ -152,7 +152,7 @@ export function shrink(wav) {
 }
 // 소리 → {b64, mime, late}. late는 줄이면서 앞에 붙은 무음(초). 브라우저가 줄이고, 못 줄이면 맥의 도구로, 그것도 없으면 wav 그대로 둔다
 async function packAll(list) {
-  const got = process.env.DOC_KIT_SHRINK === 'mac' ? null : await encodeSpeech(list, RATE).catch(() => null);
+  const got = process.env.DOC_KIT_SHRINK ? null : await encodeSpeech(list, RATE).catch(() => null);
   return list.map((pcm, i) => {
     if (got?.[i]) return {b64: got[i].b64, mime: 'audio/webm', late: got[i].late};
     const wav = wavOf(pcm);
@@ -160,6 +160,33 @@ async function packAll(list) {
     return small ? {b64: small.toString('base64'), mime: 'audio/mp4', late: 0} : {b64: wav.toString('base64'), mime: 'audio/wav', late: 0};
   });
 }
+
+const looseOf = ({doc, audio}) => doc.cues.filter((c) => c.voice?.made === 'kit' && c.voice.mime === 'audio/wav' && audio[c.id]);
+// 브라우저가 없던 곳에서 줄이지 못한 채(wav) 담은 녹음을 줄인다. 다시 읽지 않고 담긴 소리를 그대로 쓴다. 줄인 개수를 준다
+export async function tighten(report, skip = []) {
+  const {audio} = report;
+  const loose = looseOf(report).filter((c) => !skip.includes(c));
+  if (!loose.length || process.env.DOC_KIT_SHRINK) return 0;
+  const got = await encodeSpeech(loose.map((c) => {
+    const b = Buffer.from(audio[c.id], 'base64').subarray(44);
+    return Float32Array.from({length: b.length >> 1}, (_, i) => b.readInt16LE(i * 2) / 32767);
+  }), RATE).catch(() => null);
+  let n = 0;
+  loose.forEach((c, i) => {
+    if (!got?.[i]) return;
+    const shift = (t) => Math.round((t + got[i].late) * 100) / 100;
+    c.voice = {...c.voice, mime: 'audio/webm', dur: shift(c.voice.dur), at: c.voice.at.map(shift)};
+    audio[c.id] = got[i].b64;
+    estimate(c);
+    n++;
+  });
+  return n;
+}
+const looseNote = (report) => {
+  const loose = looseOf(report);
+  const mb = loose.reduce((a, c) => a + report.audio[c.id].length, 0) / 1e6;
+  return loose.length ? `크롬이나 엣지를 띄우지 못해 녹음 ${loose.length}개를 줄이지 못했습니다(문서에서 약 ${mb.toFixed(1)}MB). 브라우저를 띄울 수 있는 곳에서 같은 명령을 다시 실행하면 5분의 1 아래로 줄어듭니다` : '';
+};
 
 // 조각들을 키트 목소리로 읽어 [{c, b64, voice}]로 준다
 export async function houseSynth(cues, name) {
@@ -203,6 +230,7 @@ export async function fillVoices(report, warn, note, {stale = false} = {}) {
   } else if (!muted()) {
     const name = mine || houseName(doc.cues.find((c) => c.voice?.made === 'kit')?.voice.name) || HOUSE_DEFAULT;
     const todo = doc.cues.filter((c) => (stale ? c.voice && !fresh(c) : !fresh(c) || !audio[c.id]) || (mine && c.voice?.made === 'kit' && c.voice.name !== mine));
+    await tighten(report, todo);
     if (todo.length) {
       if (said && !mine) warn(`앞머리에 적은 목소리(${doc.meta['목소리']})는 키트에 든 목소리(${HOUSE.join(', ')})가 아니어서 ${josa(name, '으로로')} 담습니다. 타입캐스트 목소리는 voice 명령으로 담습니다`);
       try {
@@ -216,6 +244,8 @@ export async function fillVoices(report, warn, note, {stale = false} = {}) {
       }
     }
   }
+  const loose = looseNote(report);
+  if (loose) warn(loose);
   const old = doc.cues.filter((c) => c.voice && !fresh(c));
   if (old.length) warn(`글이 바뀐 설명 ${old.length}개(${old.map((c) => c.id).join(', ')})는 담긴 음성을 쓰지 못해 여는 기기의 목소리로 읽습니다. voice 명령으로 다시 담으세요`);
 }

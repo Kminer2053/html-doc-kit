@@ -174,7 +174,7 @@ try {
     else {
       for (const c of r.list) console.log(`- ${c.id}: ${c.name ? `${c.name}${c.fresh ? '' : ' (글이 바뀌어 다시 합성 필요)'}` : '여는 기기의 목소리'} ${c.dur}초`);
       report(r);
-      if (r.changed) console.log(`음성 ${r.put.length}개를 담았습니다. 파일 크기 ${(r.size / 1048576).toFixed(1)}MB`);
+      if (r.changed) console.log(`${[r.put.length && `음성 ${r.put.length}개를 담았습니다`, r.small && `담긴 녹음 ${r.small}개를 줄였습니다`].filter(Boolean).join('. ')}. 파일 크기 ${(r.size / 1048576).toFixed(1)}MB`);
     }
   } else if (cmd === 'install') {
     console.log(`설치: ${install(o).join(', ')}`);

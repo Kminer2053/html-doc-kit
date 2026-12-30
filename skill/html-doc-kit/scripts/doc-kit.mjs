@@ -16834,7 +16834,7 @@ function wavOf(pcm, rate = RATE2) {
   return b;
 }
 function shrink(wav) {
-  if (process.platform !== "darwin") return null;
+  if (process.platform !== "darwin" || process.env.DOC_KIT_SHRINK === "none") return null;
   const dir = fs4.mkdtempSync(path3.join(os2.tmpdir(), "doc-kit-voice-"));
   const drop = guardTemp(dir);
   try {
@@ -16848,7 +16848,7 @@ function shrink(wav) {
   }
 }
 async function packAll(list2) {
-  const got = process.env.DOC_KIT_SHRINK === "mac" ? null : await encodeSpeech(list2, RATE2).catch(() => null);
+  const got = process.env.DOC_KIT_SHRINK ? null : await encodeSpeech(list2, RATE2).catch(() => null);
   return list2.map((pcm, i) => {
     if (got?.[i]) return { b64: got[i].b64, mime: "audio/webm", late: got[i].late };
     const wav = wavOf(pcm);
@@ -16856,6 +16856,31 @@ async function packAll(list2) {
     return small ? { b64: small.toString("base64"), mime: "audio/mp4", late: 0 } : { b64: wav.toString("base64"), mime: "audio/wav", late: 0 };
   });
 }
+var looseOf = ({ doc, audio }) => doc.cues.filter((c2) => c2.voice?.made === "kit" && c2.voice.mime === "audio/wav" && audio[c2.id]);
+async function tighten(report2, skip = []) {
+  const { audio } = report2;
+  const loose = looseOf(report2).filter((c2) => !skip.includes(c2));
+  if (!loose.length || process.env.DOC_KIT_SHRINK) return 0;
+  const got = await encodeSpeech(loose.map((c2) => {
+    const b = Buffer.from(audio[c2.id], "base64").subarray(44);
+    return Float32Array.from({ length: b.length >> 1 }, (_2, i) => b.readInt16LE(i * 2) / 32767);
+  }), RATE2).catch(() => null);
+  let n = 0;
+  loose.forEach((c2, i) => {
+    if (!got?.[i]) return;
+    const shift = (t) => Math.round((t + got[i].late) * 100) / 100;
+    c2.voice = { ...c2.voice, mime: "audio/webm", dur: shift(c2.voice.dur), at: c2.voice.at.map(shift) };
+    audio[c2.id] = got[i].b64;
+    estimate(c2);
+    n++;
+  });
+  return n;
+}
+var looseNote = (report2) => {
+  const loose = looseOf(report2);
+  const mb = loose.reduce((a3, c2) => a3 + report2.audio[c2.id].length, 0) / 1e6;
+  return loose.length ? `\uD06C\uB86C\uC774\uB098 \uC5E3\uC9C0\uB97C \uB744\uC6B0\uC9C0 \uBABB\uD574 \uB179\uC74C ${loose.length}\uAC1C\uB97C \uC904\uC774\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4(\uBB38\uC11C\uC5D0\uC11C \uC57D ${mb.toFixed(1)}MB). \uBE0C\uB77C\uC6B0\uC800\uB97C \uB744\uC6B8 \uC218 \uC788\uB294 \uACF3\uC5D0\uC11C \uAC19\uC740 \uBA85\uB839\uC744 \uB2E4\uC2DC \uC2E4\uD589\uD558\uBA74 5\uBD84\uC758 1 \uC544\uB798\uB85C \uC904\uC5B4\uB4ED\uB2C8\uB2E4` : "";
+};
 async function houseSynth(cues, name) {
   const st2 = voiceState();
   if (!st2.ok) throw new Error(st2.why);
@@ -16893,6 +16918,7 @@ async function fillVoices(report2, warn, note, { stale = false } = {}) {
   } else if (!muted()) {
     const name = mine || houseName(doc.cues.find((c2) => c2.voice?.made === "kit")?.voice.name) || HOUSE_DEFAULT;
     const todo = doc.cues.filter((c2) => (stale ? c2.voice && !fresh(c2) : !fresh(c2) || !audio[c2.id]) || mine && c2.voice?.made === "kit" && c2.voice.name !== mine);
+    await tighten(report2, todo);
     if (todo.length) {
       if (said && !mine) warn(`\uC55E\uBA38\uB9AC\uC5D0 \uC801\uC740 \uBAA9\uC18C\uB9AC(${doc.meta["\uBAA9\uC18C\uB9AC"]})\uB294 \uD0A4\uD2B8\uC5D0 \uB4E0 \uBAA9\uC18C\uB9AC(${HOUSE.join(", ")})\uAC00 \uC544\uB2C8\uC5B4\uC11C ${josa(name, "\uC73C\uB85C\uB85C")} \uB2F4\uC2B5\uB2C8\uB2E4. \uD0C0\uC785\uCE90\uC2A4\uD2B8 \uBAA9\uC18C\uB9AC\uB294 voice \uBA85\uB839\uC73C\uB85C \uB2F4\uC2B5\uB2C8\uB2E4`);
       try {
@@ -16906,6 +16932,8 @@ async function fillVoices(report2, warn, note, { stale = false } = {}) {
       }
     }
   }
+  const loose = looseNote(report2);
+  if (loose) warn(loose);
   const old = doc.cues.filter((c2) => c2.voice && !fresh(c2));
   if (old.length) warn(`\uAE00\uC774 \uBC14\uB010 \uC124\uBA85 ${old.length}\uAC1C(${old.map((c2) => c2.id).join(", ")})\uB294 \uB2F4\uAE34 \uC74C\uC131\uC744 \uC4F0\uC9C0 \uBABB\uD574 \uC5EC\uB294 \uAE30\uAE30\uC758 \uBAA9\uC18C\uB9AC\uB85C \uC77D\uC2B5\uB2C8\uB2E4. voice \uBA85\uB839\uC73C\uB85C \uB2E4\uC2DC \uB2F4\uC73C\uC138\uC694`);
 }
@@ -17049,15 +17077,17 @@ async function giveVoice(report2, file, opts, log = () => {
   }
   let out = [];
   let lost = [];
+  let small = 0;
   if (opts.from) ({ out, lost } = await recordings(picked, opts.from, opts.name || "\uC9C1\uC811 \uB179\uC74C", file));
   else if (opts.voice) {
     const kit = HOUSE.find((n) => n === squash2(opts.voice));
     const todo = picked.filter((c2) => opts.all || !(fresh(c2) && c2.voice.name === (kit || opts.voice) && audio[c2.id]));
+    small = await tighten(report2, todo);
     if (todo.length) out = kit ? await houseSynth(todo, kit) : await synth(todo, doc.cues, opts.voice, { ...opts, file }, log);
     if (kit && !only) doc.meta["\uBAA9\uC18C\uB9AC"] = kit;
   }
   putVoices(report2, out);
-  return { put: out.map((x3) => x3.c.id), lost };
+  return { put: out.map((x3) => x3.c.id), lost, small };
 }
 var voiceList = (report2) => report2.doc.cues.map((c2) => ({ id: c2.id, name: c2.voice && report2.audio[c2.id] ? c2.voice.name : "", fresh: fresh(c2), dur: Math.round(c2.dur * 10) / 10, bytes: Math.round((report2.audio[c2.id]?.length || 0) * 0.75) }));
 
@@ -17415,7 +17445,7 @@ async function voice(file, opts = {}, log) {
   const src = readSourceText(source2, dirOf(file), false, {}, (m2) => warnings.push(m2));
   const done = await giveVoice(src.report, file, opts, log);
   const list2 = voiceList(src.report);
-  if (!done.put?.length) return { file, warnings, notices: [], changed: false, list: list2, ...done, c6: { status: "pass", warnings: [] } };
+  if (!done.put?.length && !done.small) return { file, warnings, notices: [], changed: false, list: list2, ...done, c6: { status: "pass", warnings: [] } };
   const { html, c6 } = await renderChecked(src, opts, (m2) => warnings.push(m2));
   const saved = backup(file);
   put(file, html);
@@ -17937,7 +17967,9 @@ function doctor({ home: home2 = os4.homedir(), agents, platform = process.platfo
   say2(...nodeNote());
   const chrome = findChrome();
   say2(chrome ? true : null, chrome ? `\uBE0C\uB77C\uC6B0\uC800 \uC2DC\uD5D8: ${chrome}` : "\uBE0C\uB77C\uC6B0\uC800\uB97C \uCC3E\uC9C0 \uBABB\uD574 C6\uC774 \uBBF8\uC2E4\uD589\uB429\uB2C8\uB2E4");
-  say2(fs7.existsSync(p.bin), `\uC2E4\uD589 \uD30C\uC77C ${p.bin} (\uD0A4\uD2B8 ${VERSION})`);
+  const put2 = fs7.existsSync(p.bin) ? /^var VERSION = "([\d.]+)"/m.exec(fs7.readFileSync(p.bin, "utf-8"))?.[1] : null;
+  say2(fs7.existsSync(p.bin), `\uC2E4\uD589 \uD30C\uC77C ${p.bin}${put2 ? ` (\uD0A4\uD2B8 ${put2})` : ""}`);
+  if (put2 && put2 !== VERSION) say2(null, `\uC9C0\uAE08 \uC2E4\uD589\uD55C \uD0A4\uD2B8\uB294 ${VERSION}\uC785\uB2C8\uB2E4. \uAE54\uB9B0 \uD0A4\uD2B8\uB97C \uBC14\uAFB8\uB824\uBA74 \uC774 \uD0A4\uD2B8\uB85C install\uC744 \uC2E4\uD589\uD558\uC138\uC694`);
   if (fs7.existsSync(p.bin)) say2(fontsInstalled({ home: home2, platform, env }) ? true : null, fontsInstalled({ home: home2, platform, env }) ? `\uAE00\uAF34 DocKit Sans KR ${fontDir({ home: home2, platform, env })}` : "\uAE00\uAF34 DocKit Sans KR\uC774 \uC774 PC\uC5D0 \uC5C6\uC2B5\uB2C8\uB2E4. \uBE0C\uB77C\uC6B0\uC800\uC5D0\uC11C \uC0C8\uB85C \uCE5C \uAE00\uC790\uAC00 \uB2E4\uB978 \uAE00\uAF34\uB85C \uBCF4\uC785\uB2C8\uB2E4. install\uC744 \uB2E4\uC2DC \uC2E4\uD589\uD558\uC138\uC694");
   if (fs7.existsSync(p.bin)) {
     const v = voiceState(fs7.existsSync(voiceHome(home2)) ? voiceHome(home2) : null);
@@ -20097,7 +20129,7 @@ try {
     else {
       for (const c2 of r.list) console.log(`- ${c2.id}: ${c2.name ? `${c2.name}${c2.fresh ? "" : " (\uAE00\uC774 \uBC14\uB00C\uC5B4 \uB2E4\uC2DC \uD569\uC131 \uD544\uC694)"}` : "\uC5EC\uB294 \uAE30\uAE30\uC758 \uBAA9\uC18C\uB9AC"} ${c2.dur}\uCD08`);
       report(r);
-      if (r.changed) console.log(`\uC74C\uC131 ${r.put.length}\uAC1C\uB97C \uB2F4\uC558\uC2B5\uB2C8\uB2E4. \uD30C\uC77C \uD06C\uAE30 ${(r.size / 1048576).toFixed(1)}MB`);
+      if (r.changed) console.log(`${[r.put.length && `\uC74C\uC131 ${r.put.length}\uAC1C\uB97C \uB2F4\uC558\uC2B5\uB2C8\uB2E4`, r.small && `\uB2F4\uAE34 \uB179\uC74C ${r.small}\uAC1C\uB97C \uC904\uC600\uC2B5\uB2C8\uB2E4`].filter(Boolean).join(". ")}. \uD30C\uC77C \uD06C\uAE30 ${(r.size / 1048576).toFixed(1)}MB`);
     }
   } else if (cmd === "install") {
     console.log(`\uC124\uCE58: ${install(o).join(", ")}`);
